@@ -8,8 +8,8 @@ version = "0.0.0"
 description = "The modular-factory platform's cli package: the mfactory command line."
 requires-python = ">=3.15"
 license = "GPL-3.0-only"
-# Standard library plus core. A package that needs a third-party library says so here, with the plan item.
-dependencies = ["mfactory-core"]
+# Core, plus Click for the command line (plan D5). A package that needs another library says so here.
+dependencies = ["click>=8.2", "mfactory-core"]
 
 [project.scripts]
 mfactory = "mfactory_cli.__main__:main"

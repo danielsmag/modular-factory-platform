@@ -1,0 +1,274 @@
+"""Pipes in factory/pipes/, written in YAML or Python (plan A0, D8)."""
+
+from collections.abc import Sequence
+from pathlib import Path
+from textwrap import dedent
+
+import pytest
+
+from mfactory_core.pipes import (
+    Pipe,
+    PipeDefinitionError,
+    PipeNotFoundError,
+    PythonReader,
+    agent,
+    dump_yaml,
+    load_pipes,
+)
+from mfactory_core.pipes.python_format import RunResult
+
+REVIEW_YAML = """
+pipes:
+  review-only:
+    description: An agent builds, a person reviews.
+    start: build
+    escalate_to: escalated
+    steps:
+      build:
+        type: agent
+        tools: [Edit, Bash]
+        on:
+          DONE: review
+      review:
+        type: human
+        who: maintainer
+        on:
+          APPROVE: done
+          CHANGES: { to: build, max: 3 }
+      escalated:
+        type: human
+        who: maintainer
+        on:
+          DONE: done
+"""
+
+REVIEW_PY = """
+from mfactory_core.pipes import Pipe, agent, human
+
+with Pipe("review-only", description="An agent builds, a person reviews.", escalate_to="escalated"):
+    build = agent("build", tools=("Edit", "Bash"))
+    review = human("review", who="maintainer")
+    escalated = human("escalated", who="maintainer")
+    build.on("DONE", review)
+    review.on("APPROVE", "done").on("CHANGES", build, max=3)
+    escalated.on("DONE", "done")
+"""
+
+
+def write(repo: Path, name: str, text: str) -> Path:
+    path: Path = repo / "factory" / "pipes" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(dedent(text).lstrip())
+    return path
+
+
+# ---- Discovery and YAML ----------------------------------------------------
+
+
+def test_the_built_in_pipe_is_there_without_a_pipes_folder(tmp_path: Path) -> None:
+    pipes = load_pipes(tmp_path)
+    assert pipes.problems == ()
+    default = pipes.get("default")
+    assert (default.file, default.start, default.escalate_to) == ("built-in", "intake", "escalated")
+    assert default.steps["intake"].on["NEEDS-INFO"].max == 2
+
+
+def test_a_yaml_pipe_extends_the_default_step_by_step(tmp_path: Path) -> None:
+    write(
+        tmp_path,
+        "hotfix.yaml",
+        """
+        pipes:
+          hotfix:
+            extends: default
+            steps:
+              spec: { enabled: false, skip: DONE }
+        """,
+    )
+    pipes = load_pipes(tmp_path)
+    assert pipes.problems == ()
+    hotfix, default = pipes.get("hotfix"), pipes.get("default")
+    assert hotfix.file == "factory/pipes/hotfix.yaml"
+    assert hotfix.steps["spec"].enabled is False and hotfix.steps["spec"].skip == "DONE"
+    assert hotfix.steps["spec"].type == default.steps["spec"].type
+    assert hotfix.digest != default.digest
+
+
+def test_yaml_keeps_no_as_a_word_and_refuses_a_key_given_twice(tmp_path: Path) -> None:
+    write(tmp_path, "words.yaml", REVIEW_YAML.replace("An agent builds, a person reviews.", "no"))
+    write(tmp_path, "twice.yaml", "pipes:\n  a: {}\n  a: {}\n")
+    pipes = load_pipes(tmp_path)
+    assert pipes.get("review-only").description == "no"
+    assert any("twice.yaml" in p and "given twice" in p for p in pipes.problems)
+
+
+def test_files_starting_with_an_underscore_or_a_dot_are_not_pipes(tmp_path: Path) -> None:
+    write(tmp_path, "_draft.yaml", "not: a pipe file")
+    write(tmp_path, ".hidden.yaml", "not: a pipe file")
+    write(tmp_path, "_helpers.py", "raise RuntimeError('never loaded as a pipe')")
+    assert load_pipes(tmp_path).problems == ()
+
+
+def test_a_name_declared_twice_names_both_files_whatever_their_format(tmp_path: Path) -> None:
+    write(tmp_path, "a.yaml", REVIEW_YAML)
+    write(tmp_path, "b.py", REVIEW_PY)
+    pipes = load_pipes(tmp_path)
+    assert pipes.problems == ('factory/pipes/b.py: pipe "review-only" is also declared in factory/pipes/a.yaml',)
+
+
+def test_extends_problems_are_reported_and_the_pipe_left_out(tmp_path: Path) -> None:
+    write(
+        tmp_path,
+        "bad.yaml",
+        """
+        pipes:
+          one: { extends: two }
+          two: { extends: one }
+          lost: { extends: nowhere }
+        """,
+    )
+    pipes = load_pipes(tmp_path)
+    assert list(pipes.pipelines) == ["default"]
+    assert any("loop: one -> two -> one" in p for p in pipes.problems)
+    assert any('extends "nowhere", which is not a pipe' in p for p in pipes.problems)
+    with pytest.raises(PipeNotFoundError, match="Pipes: default"):
+        pipes.get("one")
+
+
+# ---- Python ----------------------------------------------------------------
+
+
+def test_the_same_pipe_in_yaml_and_python_has_one_digest(tmp_path: Path) -> None:
+    yaml_repo, python_repo = tmp_path / "y", tmp_path / "p"
+    write(yaml_repo, "review.yaml", REVIEW_YAML)
+    write(python_repo, "review.py", REVIEW_PY)
+    from_yaml, from_python = load_pipes(yaml_repo), load_pipes(python_repo)
+    assert from_yaml.problems == () and from_python.problems == ()
+    assert from_python.get("review-only").digest == from_yaml.get("review-only").digest
+
+
+def test_a_python_pipe_prints_as_yaml_that_loads_back_the_same(tmp_path: Path) -> None:
+    write(tmp_path / "p", "review.py", REVIEW_PY)
+    pipe = load_pipes(tmp_path / "p").get("review-only")
+    write(tmp_path / "y", "review.yaml", dump_yaml(pipe))
+    assert load_pipes(tmp_path / "y").get("review-only").digest == pipe.digest
+
+
+def test_a_python_file_builds_many_pipes_with_its_helpers(tmp_path: Path) -> None:
+    write(tmp_path, "_services.py", "SERVICES = ('billing', 'auth')\n")
+    steps: Path = tmp_path / "factory" / "steps"
+    steps.mkdir(parents=True)
+    (steps / "prompts.py").write_text("def scope(svc):\n    return f'Only touch services/{svc}/.'\n")
+    write(
+        tmp_path,
+        "services.py",
+        """
+        from _services import SERVICES
+        from steps.prompts import scope
+        from mfactory_core.pipes import Pipe, agent, override
+
+        for svc in SERVICES:
+            with Pipe(f"{svc}-hotfix", extends="default"):
+                override("spec", enabled=False, skip="DONE")
+                override("build", context=scope(svc))
+        """,
+    )
+    pipes = load_pipes(tmp_path)
+    assert pipes.problems == ()
+    assert list(pipes.pipelines) == ["default", "billing-hotfix", "auth-hotfix"]
+    assert pipes.get("auth-hotfix").steps["build"].options["context"] == "Only touch services/auth/."
+
+
+def test_a_python_file_that_crashes_hangs_or_prints_breaks_only_itself(tmp_path: Path) -> None:
+    write(tmp_path, "crash.py", "x = 1\nraise ValueError('bad pipe')\n")
+    write(tmp_path, "hang.py", "import time\ntime.sleep(60)\n")
+    write(tmp_path, "noisy.py", "print('hello from a pipe file')\n" + REVIEW_PY)
+    pipes = load_pipes(tmp_path, timeout=2)
+    assert "review-only" in pipes.pipelines
+    assert "factory/pipes/crash.py: ValueError (line 2): bad pipe" in pipes.problems
+    assert "factory/pipes/hang.py: took longer than 2s to load, so it was stopped" in pipes.problems
+
+
+def test_a_python_pipe_file_cannot_read_the_callers_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MF_SECRET", "s3cret")
+    write(
+        tmp_path,
+        "env.py",
+        """
+        import os
+        from mfactory_core.pipes import Pipe
+        with Pipe("env", extends="default", description=os.environ.get("MF_SECRET", "unseen")):
+            pass
+        """,
+    )
+    assert load_pipes(tmp_path).get("env").description == "unseen"
+
+
+def test_a_python_pipe_is_checked_against_the_same_schema(tmp_path: Path) -> None:
+    write(
+        tmp_path,
+        "odd.py",
+        """
+        from mfactory_core.pipes import Pipe, agent
+        with Pipe("odd", escalate_to="escalated"):
+            agent("build", colour="blue")
+        """,
+    )
+    pipes = load_pipes(tmp_path)
+    assert "odd" not in pipes.pipelines
+    assert any("odd.py" in p and "colour" in p for p in pipes.problems)
+
+
+# ---- The Python API in process ---------------------------------------------
+
+
+def test_a_step_outside_a_pipe_is_refused() -> None:
+    with pytest.raises(PipeDefinitionError, match=r"inside `with Pipe"):
+        agent("build")
+
+
+def test_the_python_api_refuses_what_yaml_could_not_hold() -> None:
+    with Pipe("p") as pipe:
+        build = agent("build")
+        with pytest.raises(PipeDefinitionError, match='already has a step "build"'):
+            agent("build")
+        build.on("DONE", "done")
+        with pytest.raises(PipeDefinitionError, match="already has an edge for DONE"):
+            build.on("DONE", "elsewhere")
+    with pytest.raises(PipeDefinitionError, match="needs `extends=`"):
+        pipe.override("build", context="x")
+    assert pipe.declaration() == {"start": "build", "steps": {"build": {"type": "agent", "on": {"DONE": "done"}}}}
+
+
+# ---- The cache ---------------------------------------------------------------
+
+
+class CountingRunner:
+    """Answers with one pipe and reports ``helper`` as imported."""
+
+    def __init__(self, helper: Path) -> None:
+        self.helper = helper
+        self.calls = 0
+
+    def run(self, path: Path, roots: Sequence[Path], timeout: float) -> RunResult:
+        self.calls += 1
+        document = {"pipes": {"p": {"extends": "default"}}}
+        return RunResult(document=document, imports=(self.helper,))
+
+
+def test_a_python_file_runs_again_only_when_it_or_a_helper_changes(tmp_path: Path) -> None:
+    pipe_file, helper = tmp_path / "p.py", tmp_path / "_helper.py"
+    pipe_file.write_text("# v1")
+    helper.write_text("# v1")
+    runner = CountingRunner(helper)
+    reader = PythonReader((tmp_path,), runner=runner)
+    for _ in range(3):
+        assert reader.read(pipe_file, "p.py").errors == ()
+    assert runner.calls == 1
+    helper.write_text("# v2")
+    reader.read(pipe_file, "p.py")
+    pipe_file.write_text("# v2")
+    reader.read(pipe_file, "p.py")
+    assert runner.calls == 3

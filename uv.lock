@@ -193,16 +193,26 @@ name = "mfactory-cli"
 version = "0.0.0"
 source = { editable = "packages/cli" }
 dependencies = [
+    { name = "click" },
     { name = "mfactory-core" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "mfactory-core", editable = "packages/core" }]
+requires-dist = [
+    { name = "click", specifier = ">=8.2" },
+    { name = "mfactory-core", editable = "packages/core" },
+]
 
 [[package]]
 name = "mfactory-core"
 version = "0.0.0"
 source = { editable = "packages/core" }
+dependencies = [
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pyyaml", specifier = ">=6" }]
 
 [[package]]
 name = "mfactory-evals"
