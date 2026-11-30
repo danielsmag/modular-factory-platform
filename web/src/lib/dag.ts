@@ -1,4 +1,5 @@
-"use strict";
+// @ts-nocheck
+import { el, svg } from "./dom";
 // A pipeline drawn as a directed graph, left to right, the way a workflow scheduler draws a DAG.
 // Steps sit in layers by the longest forward path from the start step. Edges that go back to an
 // earlier layer (a review sending a job back to build) are drawn as arcs under the graph. With a
@@ -10,7 +11,7 @@ const DAG_H = 54;
 const DAG_GAP_X = 62;
 const DAG_GAP_Y = 26;
 const DAG_PAD = 28;
-const DAG_STATES = {
+export const DAG_STATES = {
   success: { label: "succeeded", glyph: "✓" },
   running: { label: "running", glyph: "" },
   waiting: { label: "waiting for a person", glyph: "…" },
@@ -190,7 +191,7 @@ function dagNodeState(name, opts) {
 }
 
 // The graph as an element. opts: { states, taken, counts(name), selected, onSelect(name), label }.
-function dagView(graph, opts) {
+export function dagView(graph, opts) {
   opts = opts || {};
   let layout;
   try {
@@ -346,7 +347,7 @@ function dagFrame(root, layout, opts) {
   return el("div", { class: "dag-frame" }, bar, stage);
 }
 
-function dagLegend(job) {
+export function dagLegend(job) {
   if (!job) {
     return el("div", { class: "legend dag-legend" },
       el("span", {}, el("i", { class: "ln" }), "main path"),

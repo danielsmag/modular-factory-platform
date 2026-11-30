@@ -1,7 +1,11 @@
-"use strict";
+// @ts-nocheck
+// The dashboard's imperative renderer, carried over from modular-factory unchanged. It is being
+// replaced view by view with React components; until then App mounts it with start().
+import { el, svg } from "../lib/dom";
+import { dagLegend, dagView, DAG_STATES } from "../lib/dag";
+import { renderMarkdown, splitHeader } from "../lib/markdown";
 // Everything shown here may come from a GitHub issue, so no markup is ever built
 // from strings: nodes are created one by one and text goes in as text.
-const SVG = "http://www.w3.org/2000/svg";
 const REFRESH_MS = 5000;
 const QUEUE_MS = 15000;
 const PLANNER_MS = 15000;
@@ -131,27 +135,6 @@ const state = {
 };
 if (queryProject()) writeChoice(state.selected);
 
-function el(tag, props, ...kids) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props || {})) {
-    if (value === null || value === undefined || value === false) continue;
-    if (key === "class") node.className = value;
-    else if (key === "text") node.textContent = value;
-    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
-    else node.setAttribute(key, value === true ? "" : String(value));
-  }
-  for (const kid of kids.flat(Infinity)) if (kid !== null && kid !== undefined && kid !== false) node.append(kid);
-  return node;
-}
-function svg(tag, attrs, ...kids) {
-  const node = document.createElementNS(SVG, tag);
-  for (const [key, value] of Object.entries(attrs || {})) {
-    if (key === "text") node.textContent = value;
-    else if (value !== null && value !== undefined) node.setAttribute(key, String(value));
-  }
-  for (const kid of kids.flat(Infinity)) if (kid) node.append(kid);
-  return node;
-}
 // An issue as people write it: a GitHub number gets "#", a named key such as PROJ-123 is shown as it is.
 function issueRef(key) {
   const text = key == null ? "" : String(key);
@@ -1283,9 +1266,6 @@ function queueCard(row) {
       row.author ? el("span", { text: person(row.author, null, row.project, row.issue) }) : null,
       labelChips(row.labels)) : null,
     row.action === "hold" && row.title && row.note ? el("p", { class: "hint", text: row.note }) : null);
-}
-function plural(count, word) {
-  return count + " " + word + (count === 1 ? "" : "s");
 }
 function issueBody(drawer) {
   const box = (...kids) => el("div", { class: "d-doc d-issue", tabindex: 0, "data-focus": "drawer-issue" }, kids);
@@ -4054,46 +4034,51 @@ async function refresh() {
   }
 }
 /* boot */
-const SIDE_KEY = "mfactory.side.open";
-function sideOpen() {
-  return prefs.get(SIDE_KEY, true) !== false;
-}
-function applySide() {
-  const open = sideOpen();
-  document.documentElement.classList.toggle("side-closed", !open);
-  const button = document.getElementById("side-toggle");
-  if (!button) return;
-  button.setAttribute("aria-expanded", open ? "true" : "false");
-  button.setAttribute("aria-label", open ? "Close sidebar" : "Open sidebar");
-}
-applySide();
-document.getElementById("side-toggle").addEventListener("click", () => {
-  prefs.set(SIDE_KEY, !sideOpen());
+let started = false;
+export function start() {
+  if (started) return;
+  started = true;
+  const SIDE_KEY = "mfactory.side.open";
+  function sideOpen() {
+    return prefs.get(SIDE_KEY, true) !== false;
+  }
+  function applySide() {
+    const open = sideOpen();
+    document.documentElement.classList.toggle("side-closed", !open);
+    const button = document.getElementById("side-toggle");
+    if (!button) return;
+    button.setAttribute("aria-expanded", open ? "true" : "false");
+    button.setAttribute("aria-label", open ? "Close sidebar" : "Open sidebar");
+  }
   applySide();
-});
-const search = document.getElementById("search");
-if (/Mac|iPhone|iPad/.test(navigator.platform)) document.getElementById("hotkey").textContent = "⌘ K";
-let searchTimer = 0;
-search.addEventListener("input", () => {
-  state.query = search.value;
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(render, 150);
-});
-document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); search.focus(); search.select(); }
-  else if (e.key === "Escape" && state.jiraPicker) { e.preventDefault(); closePicker(); }
-  else if (e.key === "Escape" && document.activeElement === search) { search.value = ""; state.query = ""; search.blur(); render(); }
-  else if (e.key === "Escape" && state.drawer && route().view === "board") closeDrawer();
-});
-window.addEventListener("hashchange", () => {
-  if (route().view === "config") refresh();
-  if (state.jiraPicker && route().view !== "board") { state.jiraPicker = null; renderPicker(); }
+  document.getElementById("side-toggle").addEventListener("click", () => {
+    prefs.set(SIDE_KEY, !sideOpen());
+    applySide();
+  });
+  const search = document.getElementById("search");
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) document.getElementById("hotkey").textContent = "⌘ K";
+  let searchTimer = 0;
+  search.addEventListener("input", () => {
+    state.query = search.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(render, 150);
+  });
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); search.focus(); search.select(); }
+    else if (e.key === "Escape" && state.jiraPicker) { e.preventDefault(); closePicker(); }
+    else if (e.key === "Escape" && document.activeElement === search) { search.value = ""; state.query = ""; search.blur(); render(); }
+    else if (e.key === "Escape" && state.drawer && route().view === "board") closeDrawer();
+  });
+  window.addEventListener("hashchange", () => {
+    if (route().view === "config") refresh();
+    if (state.jiraPicker && route().view !== "board") { state.jiraPicker = null; renderPicker(); }
+    render();
+    refreshFeeds(false);
+    if (route().view === "board") refreshNow();
+  });
+  if (typeof matchMedia !== "undefined") matchMedia("(max-width: 700px)").addEventListener("change", () => render());
   render();
-  refreshFeeds(false);
-  if (route().view === "board") refreshNow();
-});
-if (typeof matchMedia !== "undefined") matchMedia("(max-width: 700px)").addEventListener("change", () => render());
-render();
-refresh();
-setInterval(refresh, REFRESH_MS);
-setInterval(paintLive, 1000);
+  refresh();
+  setInterval(refresh, REFRESH_MS);
+  setInterval(paintLive, 1000);
+}

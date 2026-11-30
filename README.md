@@ -3,8 +3,8 @@
 The multi-service form of [modular-factory](https://github.com/danielsmag/modular-factory): one core
 library and the ways in to it — a CLI, MCP tools, workers, an API and a web frontend.
 
-> **Status: skeleton.** Only the frontend is here, copied from modular-factory. Every other folder is
-> empty and says what it will hold. Nothing runs yet.
+> **Status: skeleton.** Only the frontend is here, and it needs an API from elsewhere. Every other
+> folder is empty and says what it will hold.
 
 ## Layout
 
@@ -26,14 +26,30 @@ library and the ways in to it — a CLI, MCP tools, workers, an API and a web fr
 
 ## The frontend
 
-`web/` is modular-factory's dashboard, copied unchanged from `web/` at commit `e4cd91b` (v0.53.0):
-`dashboard.html`, `dashboard.js`, `dashboard.css`, `dag.js` and `markdown.js`.
+`web/` is modular-factory's dashboard (copied from commit `e4cd91b`, v0.53.0) on React, TypeScript and Vite.
 
-It is a static page with no build step. It needs a server that answers the dashboard's GET routes
-(`/projects.json`, `/queue.json`, `/planner.json`, `/projects/<p>/jobs/<job>/…` and the others listed
-in modular-factory's `docs/design.md`, "Dashboard API"). In modular-factory that server is
-`core/lib/modfactory/workspace/service.py`. Here, `packages/api` will serve the same routes, so the
-page works unchanged.
+- `src/App.tsx`, `src/components/`: the page shell (sidebar, top bar, footer) as React components.
+- `src/legacy/dashboard.ts`: the views, still the original imperative renderer (`// @ts-nocheck`).
+  It is being replaced view by view with components; `App` mounts it once the shell is in the page.
+- `src/lib/`: `dom.ts` (typed `el`/`svg` helpers), `markdown.ts`, `dag.ts`.
+- `src/styles/dashboard.css`: the stylesheet, unchanged.
+
+The page needs a server that answers the dashboard's GET routes (`/projects.json`, `/queue.json`,
+`/planner.json`, `/projects/<p>/…`, listed in modular-factory's `docs/design.md`, "Dashboard API").
+In modular-factory that is `core/lib/modfactory/workspace/service.py`; here `packages/api` will
+serve them. Until then, point the frontend at any server that does.
+
+```bash
+# Development: http://127.0.0.1:5173, routes forwarded to API_URL (default http://127.0.0.1:4747)
+cd web && npm install
+API_URL=http://127.0.0.1:4747 npm run dev
+
+# Docker: http://127.0.0.1:8484 (WEB_PORT to change), routes forwarded to API_URL
+docker compose -f deploy/docker-compose.yml up --build
+```
+
+The API only answers a `Host` of `127.0.0.1` or `localhost`, so nginx sends `Host: 127.0.0.1`. A
+server bound to `127.0.0.1` on the host is reached from the container as `host.docker.internal`.
 
 ## Plans
 
