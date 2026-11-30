@@ -31,7 +31,14 @@ def test_every_top_level_folder_has_a_readme():
 
 
 def test_the_core_package_is_complete():
-    for name in ("pyproject.toml", "src/mfactory_core/settings.py", "src/mfactory_core/dashboard.py"):
+    for name in (
+        "pyproject.toml",
+        "src/mfactory_core/settings.py",
+        "src/mfactory_core/dashboard.py",
+        "src/mfactory_core/pipes/__init__.py",
+        "src/mfactory_core/pipes/schema/pipe.schema.json",
+        "src/mfactory_core/pipes/builtin/default.yaml",
+    ):
         assert (ROOT / "packages" / "core" / name).is_file(), f"packages/core/{name} is missing"
 
 
