@@ -6,4 +6,4 @@ first; MLflow can be added as an optional backend.
 
 Plan item: A6.
 
-Status: empty.
+Status: skeleton. The package imports and holds no logic yet.

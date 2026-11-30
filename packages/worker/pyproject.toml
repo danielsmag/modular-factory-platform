@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mfactory-worker"
+version = "0.0.0"
+description = "The modular-factory platform's worker package: runs jobs from the queue in a sandbox."
+requires-python = ">=3.15"
+license = "GPL-3.0-only"
+# Standard library plus core. A package that needs a third-party library says so here, with the plan item.
+dependencies = ["mfactory-core"]
+
+[tool.uv.sources]
+mfactory-core = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mfactory_worker"]

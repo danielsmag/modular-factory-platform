@@ -4,12 +4,12 @@ The multi-service form of [modular-factory](https://github.com/danielsmag/modula
 library and the ways in to it — a CLI, MCP tools, workers, an API and a web frontend.
 
 > **Status: skeleton.** The frontend, a first core library and a first API are here; the API answers the dashboard's routes
-> with an empty workspace until core and the store exist. Every other folder is empty and says what it
-> will hold.
+> with an empty workspace until core and the store exist. `cli`, `mcp`, `executors`, `store`, `worker` and
+> `evals` are packages that import and hold no logic yet; each README says what it will hold.
 
 ## Layout
 
-| Folder | What it will hold |
+| Folder | What it holds, or will hold |
 | --- | --- |
 | `packages/core` | Settings and the dashboard's read models now; pipes, engine, contracts and rules, python steps, job state and claims later |
 | `packages/cli` | The `mfactory` command line |
