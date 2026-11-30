@@ -1,0 +1,57 @@
+"""What the dashboard reads, and where it comes from.
+
+The shapes follow modular-factory's docs/design.md, "Dashboard API". Only the fields the page needs
+to open are modelled; the rest arrive with the data. Callers ask a ``DashboardSource`` and never read
+jobs themselves. Until jobs and state exist, ``EmptyDashboardSource`` answers with no projects.
+"""
+
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+
+@dataclass(frozen=True, slots=True)
+class Projects:
+    projects: list[dict[str, Any]] = field(default_factory=list)
+    plan_usage: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Queue:
+    rows: list[dict[str, Any]] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class PlannerCounts:
+    open: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class Planner:
+    findings: list[dict[str, Any]] = field(default_factory=list)
+    counts: PlannerCounts = field(default_factory=PlannerCounts)
+    alert_at: str = "high"
+    scanned_at: str | None = None
+    next_due: str | None = None
+    errors: list[str] = field(default_factory=list)
+
+
+class DashboardSource(Protocol):
+    def projects(self) -> Projects: ...
+
+    def queue(self) -> Queue: ...
+
+    def planner(self) -> Planner: ...
+
+
+class EmptyDashboardSource:
+    """A workspace with no projects, no queue and no findings."""
+
+    def projects(self) -> Projects:
+        return Projects()
+
+    def queue(self) -> Queue:
+        return Queue()
+
+    def planner(self) -> Planner:
+        return Planner()

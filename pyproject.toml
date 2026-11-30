@@ -1,5 +1,27 @@
-# Tool settings only, for now. The packages under packages/ get their own
-# project metadata when they get code.
+# The uv workspace root. It holds no code of its own: the packages under packages/ are the
+# members, and the dev tools below serve the tests in tests/. `uv sync --all-packages` installs
+# them all, editable, into .venv.
+[project]
+name = "modular-factory-platform"
+version = "0.0.0"
+requires-python = ">=3.15"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+# uv rejects a member without a pyproject.toml, so each package is added here when it gets code.
+members = ["packages/core", "packages/api"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29",
+    "pytest>=9",
+    "pytest-xdist>=3.8",
+    "pyyaml>=6",
+    "ruff>=0.17",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -7,8 +29,13 @@ addopts = "-q -n auto"
 
 [tool.ruff]
 line-length = 120
-target-version = "py311"
+src = ["packages/core/src", "packages/api/src"]
+target-version = "py315"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM"]
 ignore = ["SIM108"]
+
+[tool.ruff.lint.per-file-ignores]
+# The release workflow runs these scripts on Python 3.13, where annotations are still evaluated.
+"scripts/*" = ["UP037"]

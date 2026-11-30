@@ -1,10 +1,23 @@
-# The platform's services, run locally. Today that is the frontend only: the API folder is still
-# empty, so `web` forwards the dashboard's routes to API_URL. Point it at any server that answers
-# them, for example modular-factory's `mfactory dashboard`.
+# The platform's services, run locally: the API and the frontend. `web` forwards the dashboard's
+# routes to the API. To use another server instead (for example modular-factory's
+# `mfactory dashboard`), set API_URL and the API container is simply not needed.
 #
 #   docker compose -f deploy/docker-compose.yml up --build      # http://127.0.0.1:8484
 #   API_URL=http://host.docker.internal:4748 WEB_PORT=9000 docker compose -f deploy/docker-compose.yml up --build
 services:
+  api:
+    build:
+      # api is a uv workspace member: the build starts at the repository root.
+      context: ..
+      dockerfile: packages/api/Dockerfile
+    image: modular-factory-api:dev
+    environment:
+      # nginx sends Host: 127.0.0.1; `api` is for calls between containers.
+      MFACTORY_API_ALLOWED_HOSTS: "127.0.0.1,localhost,api"
+    ports:
+      - "127.0.0.1:${API_PORT:-4747}:4747"
+    restart: unless-stopped
+
   web:
     build:
       context: ../web
@@ -12,7 +25,9 @@ services:
     ports:
       - "127.0.0.1:${WEB_PORT:-8484}:80"
     environment:
-      API_URL: ${API_URL:-http://host.docker.internal:4747}
+      API_URL: ${API_URL:-http://api:4747}
+    depends_on:
+      - api
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
