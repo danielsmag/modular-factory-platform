@@ -1,9 +1,10 @@
 # docs
 
-Architecture notes for this repository. The plans this repository follows live in modular-factory:
+Architecture notes and plans for this repository.
 
-- `docs/hub/components-plan.md`: every component, its state and the decisions it needs
-- `docs/superpowers/plans/2026-11-30-phase-a-skeletons.md`: the skeletons, task by task
-- `docs/hub/implementation-plan.md` and `docs/adr/`: the Hub plan and its decision records
+- [components-plan.md](components-plan.md): every component, its state, where it lands, and the
+  decisions it needs (D1 to D8)
 
-Status: empty.
+The Hub plan and its decision records live in modular-factory:
+[docs/hub/implementation-plan.md](https://github.com/danielsmag/modular-factory/blob/master/docs/hub/implementation-plan.md)
+and [docs/adr/](https://github.com/danielsmag/modular-factory/tree/master/docs/adr).
