@@ -1,7 +1,31 @@
 # api
 
-The FastAPI service: REST under `/api/v1`, live updates (SSE), GitHub and Jira webhooks, login
-(OIDC) and roles, and MCP over HTTP. Built only when a need shows the single-repo setup can't
-meet it.
+The FastAPI service. It answers the dashboard's GET routes (`/projects.json`, `/queue.json`,
+`/planner.json`) and the versioned API under `/api/v1`. Later: live updates (SSE), GitHub and Jira
+webhooks, login (OIDC) and roles, and MCP over HTTP.
 
-Status: empty.
+Status: skeleton. It depends on `packages/core` for settings and what the dashboard reads. The routes work and return the right shapes, with no projects, because core and
+the store are still empty. `DashboardSource` (in `mfactory_core`) is where they plug in, and `container.py` (a `dependency-injector` container, the composition root) is the only place that picks the implementation.
+
+| Route | Answer |
+| --- | --- |
+| `GET /projects.json` | `projects`, `plan_usage` |
+| `GET /queue.json` | `rows`, `errors` |
+| `GET /planner.json` | `findings`, `counts`, `alert_at`, `scanned_at`, `next_due`, `errors` |
+| `GET /api/v1/health` | `status`, `version` |
+| `GET /api/v1/docs` | the interactive OpenAPI page |
+
+Like modular-factory's dashboard server, it answers only a `Host` of `127.0.0.1` or `localhost`.
+
+```bash
+uv sync --all-packages        # from the repository root
+uv run mfactory-api                      # http://127.0.0.1:4747
+```
+
+| Variable | Default |
+| --- | --- |
+| `MFACTORY_API_HOST` | `127.0.0.1` |
+| `MFACTORY_API_PORT` | `4747` |
+| `MFACTORY_API_ALLOWED_HOSTS` | `127.0.0.1,localhost` (comma-separated) |
+
+With the frontend: `cd web && npm run dev` forwards the dashboard's routes to port 4747 by default.

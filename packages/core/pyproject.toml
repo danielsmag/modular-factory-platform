@@ -1,0 +1,15 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mfactory-core"
+version = "0.0.0"
+description = "The modular-factory platform's domain library: settings, and what the dashboard reads."
+requires-python = ">=3.15"
+license = "GPL-3.0-only"
+# Standard library only. A package that needs a third-party library lives outside core.
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mfactory_core"]

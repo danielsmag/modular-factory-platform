@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mfactory-api"
+version = "0.0.0"
+description = "The modular-factory platform API: the dashboard's routes and /api/v1."
+requires-python = ">=3.15"
+license = "GPL-3.0-only"
+dependencies = [
+    "dependency-injector>=4.49",
+    "fastapi>=0.165",
+    "mfactory-core",
+    "uvicorn>=0.55",
+]
+
+[project.scripts]
+mfactory-api = "mfactory_api.__main__:main"
+
+[tool.uv.sources]
+mfactory-core = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mfactory_api"]

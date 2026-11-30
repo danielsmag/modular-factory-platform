@@ -3,20 +3,21 @@
 The multi-service form of [modular-factory](https://github.com/danielsmag/modular-factory): one core
 library and the ways in to it — a CLI, MCP tools, workers, an API and a web frontend.
 
-> **Status: skeleton.** Only the frontend is here, and it needs an API from elsewhere. Every other
-> folder is empty and says what it will hold.
+> **Status: skeleton.** The frontend, a first core library and a first API are here; the API answers the dashboard's routes
+> with an empty workspace until core and the store exist. Every other folder is empty and says what it
+> will hold.
 
 ## Layout
 
 | Folder | What it will hold |
 | --- | --- |
-| `packages/core` | Pipes, engine, contracts and rules, python steps, job state and claims |
+| `packages/core` | Settings and the dashboard's read models now; pipes, engine, contracts and rules, python steps, job state and claims later |
 | `packages/cli` | The `mfactory` command line |
 | `packages/mcp` | The factory as MCP tools (stdio, then HTTP) |
 | `packages/executors` | Who carries out an agent step: Claude Code, a plain model call, others |
 | `packages/store` | Job state: a git branch first, PostgreSQL and object storage later |
 | `packages/worker` | Runs jobs from the queue in a sandbox |
-| `packages/api` | FastAPI: REST, live updates, webhooks, login and roles |
+| `packages/api` | FastAPI: the dashboard's routes and `/api/v1` now; live updates, webhooks, login and roles later |
 | `packages/evals` | `mfactory eval`: datasets, scorers, compare and gate |
 | `web` | The frontend (see below) |
 | `plugin` | The Claude Code plugin |
@@ -36,15 +37,18 @@ library and the ways in to it — a CLI, MCP tools, workers, an API and a web fr
 
 The page needs a server that answers the dashboard's GET routes (`/projects.json`, `/queue.json`,
 `/planner.json`, `/projects/<p>/…`, listed in modular-factory's `docs/design.md`, "Dashboard API").
-In modular-factory that is `core/lib/modfactory/workspace/service.py`; here `packages/api` will
-serve them. Until then, point the frontend at any server that does.
+`packages/api` answers the first three (empty for now). For real data, point the frontend at
+modular-factory's `mfactory dashboard` through `API_URL`.
 
 ```bash
+# API: http://127.0.0.1:4747 (see packages/api/README.md)
+uv sync --all-packages && uv run mfactory-api
+
 # Development: http://127.0.0.1:5173, routes forwarded to API_URL (default http://127.0.0.1:4747)
 cd web && npm install
 API_URL=http://127.0.0.1:4747 npm run dev
 
-# Docker: http://127.0.0.1:8484 (WEB_PORT to change), routes forwarded to API_URL
+# Docker (api and web): http://127.0.0.1:8484 (WEB_PORT to change); API_URL points web elsewhere
 docker compose -f deploy/docker-compose.yml up --build
 ```
 
@@ -65,7 +69,8 @@ The same flow as modular-factory:
 
 - Work on a branch named `<type>/<topic>` (`feat/…`, `fix/…`, `chore/…`, `docs/…` …) and open a pull
   request into `master`. CI rejects other branch names.
-- `make check` runs what CI runs: ruff and pytest.
+- `make install` (`uv sync --all-packages`) sets up `.venv` for every package and the dev tools; `make check` runs what CI runs: ruff and pytest.
+- The Python packages form a uv workspace (root `pyproject.toml`, one `uv.lock`). A package joins by getting a `pyproject.toml` and a line in `[tool.uv.workspace] members`; depend on a sibling with `[tool.uv.sources] name = { workspace = true }`.
 - The pull request title carries a conventional prefix (`feat:`, `fix:`, `chore:` …). After it merges
   and CI passes, the release workflow bumps `VERSION`, tags `vX.Y.Z` and publishes a GitHub release.
   `.claude/skills/open-pr/SKILL.md` has the details.

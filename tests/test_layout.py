@@ -29,9 +29,23 @@ def test_every_top_level_folder_has_a_readme():
         assert (ROOT / name / "README.md").is_file(), f"{name}/README.md is missing"
 
 
+def test_the_core_package_is_complete():
+    for name in ("pyproject.toml", "src/mfactory_core/settings.py", "src/mfactory_core/dashboard.py"):
+        assert (ROOT / "packages" / "core" / name).is_file(), f"packages/core/{name} is missing"
+
+
+def test_the_api_package_is_complete():
+    for name in ("pyproject.toml", "Dockerfile", "src/mfactory_api/app.py", "src/mfactory_api/__main__.py"):
+        assert (ROOT / "packages" / "api" / name).is_file(), f"packages/api/{name} is missing"
+
+
 def test_the_frontend_is_complete():
     for name in WEB:
         assert (ROOT / "web" / name).is_file(), f"web/{name} is missing"
+
+
+def test_the_uv_workspace_is_locked():
+    assert (ROOT / "uv.lock").is_file(), "uv.lock is missing: run `uv sync --all-packages`"
 
 
 def test_the_version_file_is_a_plain_version():

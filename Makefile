@@ -13,13 +13,17 @@ endif
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check lint test
+.PHONY: help install check lint test
 
 help: ## list the checks
+	@echo "  make install  uv sync --all-packages (the workspace and the dev tools into .venv)"
 	@echo "checks (same as CI)"
 	@echo "  make check    ruff and pytest"
 	@echo "  make lint     ruff check ."
 	@echo "  make test     pytest. ARGS=\"-k name\""
+
+install: ## uv sync --all-packages
+	uv sync --all-packages
 
 check: lint test ## everything CI runs
 
