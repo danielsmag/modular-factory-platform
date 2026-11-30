@@ -43,6 +43,17 @@ This repository follows the plans in modular-factory:
 - `docs/superpowers/plans/2026-11-30-phase-a-skeletons.md`: the skeletons, task by task
 - `docs/hub/implementation-plan.md` and `docs/adr/`: the Hub plan and its decision records
 
+## Development
+
+The same flow as modular-factory:
+
+- Work on a branch named `<type>/<topic>` (`feat/…`, `fix/…`, `chore/…`, `docs/…` …) and open a pull
+  request into `master`. CI rejects other branch names.
+- `make check` runs what CI runs: ruff and pytest.
+- The pull request title carries a conventional prefix (`feat:`, `fix:`, `chore:` …). After it merges
+  and CI passes, the release workflow bumps `VERSION`, tags `vX.Y.Z` and publishes a GitHub release.
+  `.claude/skills/open-pr/SKILL.md` has the details.
+
 ## Licence
 
 GPL-3.0-only, the same as modular-factory. See `LICENSE` and `NOTICE`.
