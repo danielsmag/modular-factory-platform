@@ -1,3 +1,23 @@
 {
-  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python"
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+  "python.analysis.extraPaths": [
+    "packages/core/src",
+    "packages/api/src",
+    "packages/cli/src",
+    "packages/mcp/src",
+    "packages/executors/src",
+    "packages/store/src",
+    "packages/worker/src",
+    "packages/evals/src"
+  ],
+  "cursorpyright.analysis.extraPaths": [
+    "packages/core/src",
+    "packages/api/src",
+    "packages/cli/src",
+    "packages/mcp/src",
+    "packages/executors/src",
+    "packages/store/src",
+    "packages/worker/src",
+    "packages/evals/src"
+  ]
 }
