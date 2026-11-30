@@ -1,0 +1,17 @@
+modular-factory-platform
+Copyright (C) 2026 the modular-factory contributors
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, version 3. It is distributed without any warranty. See LICENSE.
+
+Copied work
+-----------
+
+The files in web/ were copied unchanged from modular-factory, web/, at commit
+e4cd91b (v0.53.0), released under the GPLv3:
+
+  https://github.com/danielsmag/modular-factory
+
+modular-factory is itself derived from "Software Factory for Claude Code (v2)"
+by ZazenCodes, released under the GPLv3; its NOTICE file says which parts.
