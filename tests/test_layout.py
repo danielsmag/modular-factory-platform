@@ -6,7 +6,17 @@ from pathlib import Path
 ROOT: Path = Path(__file__).resolve().parent.parent
 PACKAGES: tuple[str, ...] = ("core", "cli", "mcp", "executors", "store", "worker", "api", "evals")
 FOLDERS: tuple[str, ...] = ("plugin", "deploy", "docs", "tests")
-WEB: tuple[str, ...] = ("dashboard.html", "dashboard.js", "dashboard.css", "dag.js", "markdown.js")
+WEB: tuple[str, ...] = (
+    "index.html",
+    "package.json",
+    "Dockerfile",
+    "src/main.tsx",
+    "src/App.tsx",
+    "src/legacy/dashboard.ts",
+    "src/lib/dag.ts",
+    "src/lib/markdown.ts",
+    "src/styles/dashboard.css",
+)
 
 
 def test_every_package_has_a_readme():
