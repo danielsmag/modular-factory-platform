@@ -1,0 +1,116 @@
+"""The mfactory commands: init, pipes and settings."""
+
+import json
+from pathlib import Path
+
+from click.testing import CliRunner
+
+from mfactory_cli.__main__ import cli
+from mfactory_core.config import LOCAL_SETTINGS_FILE, SETTINGS_FILE
+
+STARTER: tuple[str, ...] = (
+    "factory/.gitignore",
+    "factory/pipes/_example.py",
+    "factory/pipes/hotfix.yaml",
+    LOCAL_SETTINGS_FILE,
+    SETTINGS_FILE,
+    "factory/steps/__init__.py",
+)
+
+
+def run(repo: Path, *argv: str, env: dict[str, str] | None = None) -> tuple[int, str, str]:
+    """Exit code, stdout and stderr. ``env`` replaces the process's environment for the command."""
+    result = CliRunner().invoke(cli, ["-C", str(repo), *argv], obj=env or {})
+    if result.exception is not None and not isinstance(result.exception, SystemExit):
+        raise result.exception
+    return result.exit_code, result.stdout, result.stderr
+
+
+def test_init_writes_the_starter_files_and_never_overwrites(tmp_path: Path) -> None:
+    code, out, _ = run(tmp_path, "init")
+    assert code == 0
+    for relative in STARTER:
+        assert (tmp_path / relative).is_file(), relative
+        assert f"created  {relative}" in out
+    assert "factory.local.toml" in (tmp_path / "factory/.gitignore").read_text()
+
+    (tmp_path / SETTINGS_FILE).write_text("# mine\n")
+    code, out, _ = run(tmp_path, "init")
+    assert code == 0 and "nothing changed" in out
+    assert (tmp_path / SETTINGS_FILE).read_text() == "# mine\n"
+
+
+def test_init_puts_back_a_missing_file(tmp_path: Path) -> None:
+    run(tmp_path, "init")
+    (tmp_path / "factory/pipes/hotfix.yaml").unlink()
+    _, out, _ = run(tmp_path, "init")
+    assert "created  factory/pipes/hotfix.yaml" in out and "kept     factory/factory.toml" in out
+
+
+def test_after_init_the_pipes_load_with_no_problems(tmp_path: Path) -> None:
+    run(tmp_path, "init")
+    code, out, err = run(tmp_path, "pipes", "list")
+    assert (code, err) == (0, "")
+    assert "default *" in out and "factory/pipes/hotfix.yaml" in out
+    assert run(tmp_path, "pipes", "validate")[0] == 0
+
+
+def test_the_python_example_works_once_renamed(tmp_path: Path) -> None:
+    run(tmp_path, "init")
+    pipes: Path = tmp_path / "factory" / "pipes"
+    (pipes / "_example.py").rename(pipes / "example.py")
+    code, out, err = run(tmp_path, "pipes", "validate")
+    assert (code, err) == (0, "")
+    assert "ok     factory/pipes/example.py (python): docs-change, web-change" in out
+
+
+def test_validate_fails_on_a_broken_file_and_marks_it(tmp_path: Path) -> None:
+    run(tmp_path, "init")
+    (tmp_path / "factory/pipes/broken.yaml").write_text("pipes:\n  broken: { extends: nowhere }\n")
+    code, out, err = run(tmp_path, "pipes", "validate")
+    assert code == 1
+    assert "error  factory/pipes/broken.yaml" in out and "ok     factory/pipes/hotfix.yaml" in out
+    assert 'extends "nowhere"' in err
+    assert run(tmp_path, "pipes", "list")[0] == 0  # listing still works, with the problem on stderr
+
+
+def test_show_prints_a_pipe_as_yaml_or_json(tmp_path: Path) -> None:
+    run(tmp_path, "init")
+    code, out, _ = run(tmp_path, "pipes", "show", "hotfix")
+    assert code == 0 and "  hotfix:\n" in out and "enabled: false" in out
+    code, out, _ = run(tmp_path, "pipes", "show", "hotfix", "--format", "json")
+    document = json.loads(out)
+    assert document["file"] == "factory/pipes/hotfix.yaml"
+    assert document["pipes"]["hotfix"]["steps"]["spec"]["enabled"] is False
+
+
+def test_show_without_a_name_uses_the_default_setting(tmp_path: Path) -> None:
+    run(tmp_path, "init")
+    run(tmp_path, "settings", "set", "pipes.default", "hotfix")
+    assert "  hotfix:\n" in run(tmp_path, "pipes", "show")[1]
+    code, _, err = run(tmp_path, "pipes", "show", "nope")
+    assert code == 2 and 'no pipe is named "nope"' in err
+
+
+def test_settings_show_says_where_each_value_comes_from(tmp_path: Path) -> None:
+    run(tmp_path, "init")
+    run(tmp_path, "settings", "set", "pipes.load_timeout_seconds", "30", "--local")
+    code, out, _ = run(tmp_path, "settings", env={"MFACTORY_PIPES_FOLDER": "elsewhere"})
+    assert code == 0
+    assert "MFACTORY_PIPES_FOLDER" in out and LOCAL_SETTINGS_FILE in out and "default" in out
+    assert run(tmp_path, "settings", "get", "pipes.load_timeout_seconds")[1] == "30.0\n"
+
+
+def test_settings_set_warns_when_a_later_layer_wins(tmp_path: Path) -> None:
+    run(tmp_path, "settings", "set", "pipes.folder", "a", "--local")
+    code, _, err = run(tmp_path, "settings", "set", "pipes.folder", "b")
+    assert code == 0 and f"{LOCAL_SETTINGS_FILE} overrides it" in err
+
+
+def test_a_bad_setting_is_an_error_not_a_traceback(tmp_path: Path) -> None:
+    code, _, err = run(tmp_path, "settings", "set", "pipes.colour", "red")
+    assert code == 2 and err.startswith("Error: pipes.colour is not a setting")
+    (tmp_path / "factory").mkdir(exist_ok=True)
+    (tmp_path / SETTINGS_FILE).write_text("[pipes]\nfolder = 3\n")
+    code, _, err = run(tmp_path, "pipes", "list")
+    assert code == 2 and "factory/factory.toml" in err

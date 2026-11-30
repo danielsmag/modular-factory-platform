@@ -21,9 +21,7 @@ def test_the_distribution_is_named_after_its_folder(name: str) -> None:
 
 
 def test_the_cli_prints_its_version(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as exit_info:
-        main(["--version"])
-    assert exit_info.value.code == 0
+    assert main(["--version"]) == 0
     assert capsys.readouterr().out.startswith("mfactory ")
 
 

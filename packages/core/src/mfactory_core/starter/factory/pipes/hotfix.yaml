@@ -1,0 +1,18 @@
+# A pipe written in YAML. Every *.yaml, *.yml and *.py file in this folder is a pipe file;
+# a file whose name starts with _ is skipped, so helpers can sit next to the pipes.
+#
+# This pipe starts from the built-in `default` pipe and switches its spec step off.
+# Edit it, or delete it if you don't want it.
+#
+#   mfactory pipes list            every pipe, and where it is declared
+#   mfactory pipes show hotfix     this pipe with `default` merged in
+#   mfactory pipes validate        check every file in this folder
+
+pipes:
+  hotfix:
+    description: Small fixes. No spec; build, checks and review as in the default pipe.
+    extends: default
+    steps:
+      spec:
+        enabled: false
+        skip: DONE

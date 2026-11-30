@@ -1,6 +1,23 @@
 # cli
 
-The `mfactory` command line: `run`, `take`, `release`, `answer`, `eval`, `mcp` and the rest.
-One CLI, built on core.
+The `mfactory` command line, built with [Click](https://click.palletsprojects.com) (plan D5). One CLI,
+built on core: commands only parse arguments and print; the rules live in core.
 
-Status: skeleton. The package imports and holds no logic yet.
+Status: started.
+
+| Command | What it does |
+| --- | --- |
+| `mfactory init` | Writes `factory/factory.toml`, `factory/factory.local.toml`, `factory/pipes/` (a YAML starter pipe and a Python example) and `factory/steps/`. Never overwrites a file. |
+| `mfactory pipes list` | Every pipe, its file, what it extends, and its digest. |
+| `mfactory pipes validate` | Checks every pipe file; exits 1 on any problem, for CI. |
+| `mfactory pipes show [NAME] [--format yaml\|json]` | One pipe with what it extends merged in. |
+| `mfactory settings [show]` | Every setting, its value, and where the value comes from. |
+| `mfactory settings get KEY` / `set KEY VALUE [--local]` | Read or change one setting. |
+
+`-C PATH` runs a command on another project. Without it, the project is the nearest folder upward with
+`factory/factory.toml`, else `.git`.
+
+Exit codes: 0 done, 1 problems found (`pipes validate`), 2 the command could not run (a bad setting, an
+unknown pipe).
+
+Still to come: `run`, `take`, `release`, `answer`, `eval`, `mcp`.
