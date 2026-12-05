@@ -19,15 +19,19 @@ class Settings:
     allowed_hosts: tuple[str, ...] = LOCAL_HOSTS
     repo: Path | None = None
     """The project the dashboard shows, read from its files. None: an empty workspace."""
+    home: Path | None = None
+    """The home repository whose projects the dashboard shows, read from GitHub. It wins over ``repo``."""
 
     @classmethod
     def from_env(cls, values: Mapping[str, str]) -> Self:
-        """Build settings from MFACTORY_API_HOST, _PORT, _ALLOWED_HOSTS and _REPO."""
+        """Build settings from MFACTORY_API_HOST, _PORT, _ALLOWED_HOSTS, _REPO, and MFACTORY_HOME."""
         hosts = values.get("MFACTORY_API_ALLOWED_HOSTS")
         repo = values.get("MFACTORY_API_REPO")
+        home = values.get("MFACTORY_HOME")
         return cls(
             host=values.get("MFACTORY_API_HOST", DEFAULT_HOST),
             port=int(values.get("MFACTORY_API_PORT", DEFAULT_PORT)),
             allowed_hosts=tuple(h.strip() for h in hosts.split(",") if h.strip()) if hosts else LOCAL_HOSTS,
             repo=Path(repo).expanduser().resolve() if repo else None,
+            home=Path(home).expanduser().resolve() if home else None,
         )

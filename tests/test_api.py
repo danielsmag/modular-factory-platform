@@ -37,7 +37,7 @@ def client() -> TestClient:
 def test_projects_is_an_empty_workspace_by_default(client: TestClient) -> None:
     res = client.get("/projects.json")
     assert res.status_code == 200
-    assert res.json() == {"projects": [], "plan_usage": None}
+    assert res.json() == {"projects": [], "plan_usage": None, "problems": []}
     assert res.headers["cache-control"] == "no-store"
 
 
@@ -70,7 +70,7 @@ def test_another_host_is_refused() -> None:
 
 def test_the_composition_root_builds_a_working_app() -> None:
     client = TestClient(build_app({}), base_url="http://127.0.0.1")
-    assert client.get("/projects.json").json() == {"projects": [], "plan_usage": None}
+    assert client.get("/projects.json").json() == {"projects": [], "plan_usage": None, "problems": []}
     assert client.get("/api/v1/health").json()["status"] == "ok"
 
 

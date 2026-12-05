@@ -55,6 +55,17 @@ Python files run like Python pipe files (`mfactory_core.python_files`): their ow
 environment (so never a token), a time limit, cached by content. A name, or a repository, declared
 twice is a problem naming both files.
 
+### Reading the followed repositories
+
+`mfactory_core.github` reads GitHub's REST API with the standard library. The token comes from
+`MFACTORY_GITHUB_TOKEN`, else `GITHUB_TOKEN`, else `gh auth token`; without one only public
+repositories can be read, at 60 requests an hour. `mfactory_core.mirror` keeps each repository's
+`factory/` folder in the home's `.cache/repos/<owner>/<name>/<commit>/`, asks GitHub for the branch's
+tip at most once per `[refresh] seconds`, and downloads again only when the commit changed.
+`mfactory_core.home_source.HomeDashboardSource` turns each subscription into a dashboard row: the
+project's pipes and settings, plus its repository, org, tags, teams and owners. A followed project's
+settings come from its files only, never from the server's environment.
+
 ## Settings
 
 `mfactory_core.config` reads `factory/factory.toml`. Each layer overrides the one before, setting by

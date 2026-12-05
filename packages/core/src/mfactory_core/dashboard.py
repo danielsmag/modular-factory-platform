@@ -13,6 +13,8 @@ from typing import Any, Protocol
 class Projects:
     projects: list[dict[str, Any]] = field(default_factory=list)
     plan_usage: dict[str, Any] | None = None
+    problems: list[str] = field(default_factory=list)
+    """Problems with the workspace itself, such as a broken subscription file or no GitHub token."""
 
 
 @dataclass(frozen=True, slots=True)

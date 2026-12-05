@@ -1,7 +1,8 @@
 """The composition root: a ``dependency-injector`` container that builds the object graph.
 
-Providers say what is built from what. ``dashboard_source`` picks what the dashboard reads: one
-repository when ``MFACTORY_API_REPO`` names it, else an empty workspace. The store's source will
+Providers say what is built from what. ``dashboard_source`` picks what the dashboard reads: the
+projects a home repository follows (``MFACTORY_HOME``), one repository (``MFACTORY_API_REPO``), or an
+empty workspace. The store's source will
 plug in there and nowhere else. Tests keep the graph and swap one
 provider: ``container.source.override(providers.Object(fake))``.
 """
@@ -16,13 +17,16 @@ from mfactory_api.routes.dashboard import dashboard_router
 from mfactory_api.routes.v1 import v1_router
 from mfactory_api.version import package_version
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
+from mfactory_core.home_source import build_home_source
 
 
 def dashboard_source(settings: Settings, env: Mapping[str, str]) -> DashboardSource:
-    """The repository ``MFACTORY_API_REPO`` names, or an empty workspace."""
-    if settings.repo is None:
-        return EmptyDashboardSource()
-    return RepoDashboardSource(settings.repo, env)
+    """The home repository ``MFACTORY_HOME`` names, else the repository ``MFACTORY_API_REPO`` names, else nothing."""
+    if settings.home is not None:
+        return build_home_source(settings.home, env)
+    if settings.repo is not None:
+        return RepoDashboardSource(settings.repo, env)
+    return EmptyDashboardSource()
 
 
 class Container(containers.DeclarativeContainer):
