@@ -4,7 +4,10 @@ import { el, svg } from "./dom";
 // Steps sit in layers by the longest forward path from the start step. Edges that go back to an
 // earlier layer (a review sending a job back to build) are drawn as arcs under the graph. With a
 // job's step states, each node is coloured by what happened to it in that job.
-// Uses el() and svg() from dashboard.js; nothing here builds markup from strings.
+// Uses el() and svg() from dom.ts; nothing here builds markup from strings.
+
+// What the frames remember between redraws: the zoom of each graph, and which node was last scrolled to.
+const state = { dagZoom: {}, dagShown: "" };
 
 const DAG_W = 164;
 const DAG_H = 54;
