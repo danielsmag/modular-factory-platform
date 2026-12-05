@@ -125,3 +125,36 @@ def test_a_bad_setting_is_an_error_not_a_traceback(tmp_path: Path) -> None:
     (tmp_path / SETTINGS_FILE).write_text("[pipes]\nfolder = 3\n")
     code, _, err = run(tmp_path, "pipes", "list")
     assert code == 2 and "factory/factory.toml" in err
+
+
+# ---- home and projects -----------------------------------------------------
+
+
+def test_home_init_then_projects_list_and_filters(tmp_path: Path) -> None:
+    code, out, _ = run(tmp_path, "home", "init")
+    assert code == 0 and "created  platform.toml" in out
+    (tmp_path / "projects/_example.py").rename(tmp_path / "projects/acme.py")
+
+    code, out, err = run(tmp_path, "projects", "list")
+    assert (code, err) == (0, "")
+    assert "payments-api  acme/payments-api" in out and "hello-world" in out
+
+    out = run(tmp_path, "projects", "list", "--team", "acme/web", "--tag", "frontend")[1]
+    assert [line.split()[0] for line in out.splitlines()[1:]] == ["web", "admin", "docs-site"]
+    found = json.loads(run(tmp_path, "projects", "list", "--owner", "DANA", "--json")[1])
+    assert [p["name"] for p in found["projects"]] == ["payments-api"]
+    assert run(tmp_path, "projects", "list", "--org", "nobody")[1] == "No projects match.\n"
+
+
+def test_projects_validate_exits_1_on_a_problem_and_2_without_a_home(tmp_path: Path) -> None:
+    home: Path = tmp_path / "home"
+    run(tmp_path, "home", "init", str(home))
+    assert run(home, "projects", "validate")[0] == 0
+    (home / "projects/bad.yaml").write_text("projects:\n  web: { repo: acme }\n")
+    code, out, err = run(home, "projects", "validate")
+    assert code == 1
+    assert "error  projects/bad.yaml" in out and "repo must be owner/name" in err
+
+    code, _, err = run(tmp_path / "elsewhere", "projects", "list")
+    assert code == 2 and "Run `mfactory home init`" in err
+    assert run(tmp_path / "elsewhere", "projects", "list", env={"MFACTORY_HOME": str(home)})[0] == 0

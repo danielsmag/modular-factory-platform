@@ -8,6 +8,7 @@ import click
 
 from mfactory_core.config import LoadedSettings, load_settings
 from mfactory_core.errors import FactoryError
+from mfactory_core.home import find_home
 
 EXIT_OK = 0
 EXIT_PROBLEMS = 1  # the command ran and found problems, such as a broken pipe file
@@ -20,9 +21,15 @@ class Context:
 
     repo: Path
     env: Mapping[str, str]
+    start: Path | None = None
+    """Where commands look upward from for the home repository: ``-C``, else the current folder."""
 
     def settings(self) -> LoadedSettings:
         return load_settings(self.repo, self.env)
+
+    def home(self) -> Path:
+        """The home repository: ``MFACTORY_HOME``, else the nearest folder upward with ``platform.toml``."""
+        return find_home(self.start or self.repo, self.env)
 
     @staticmethod
     def say(text: str = "", *, newline: bool = True) -> None:

@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://danielsmag.github.io/modular-factory/schema/projects.schema.json
+#
+# Projects this home follows. Every *.yaml, *.yml and *.py file in this folder is a subscription
+# file; a file whose name starts with _ is skipped, so helpers can sit next to them.
+#
+#   repo      the GitHub repository, as owner/name (required). The owner is the project's org.
+#   tags      free labels for filtering
+#   teams     GitHub teams, as org/team-slug
+#   owners    GitHub usernames
+#   branch    where to read pipes and settings from (default: the repository's default branch)
+#
+# Edit this file, or delete it.
+
+projects:
+  hello-world:
+    repo: octocat/Hello-World
+    description: An example. Replace it with your own repositories.
+    tags: [example]
+    owners: [octocat]

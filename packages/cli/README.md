@@ -13,9 +13,13 @@ Status: started.
 | `mfactory pipes show [NAME] [--format yaml\|json]` | One pipe with what it extends merged in. |
 | `mfactory settings [show]` | Every setting, its value, and where the value comes from. |
 | `mfactory settings get KEY` / `set KEY VALUE [--local]` | Read or change one setting. |
+| `mfactory home init [PATH]` | Writes a home repository: `platform.toml`, `projects/` (a YAML example and a Python one) and `.gitignore`. Never overwrites a file. |
+| `mfactory projects list [--tag] [--org] [--team] [--owner] [--json]` | The projects the home follows. Filters repeat: any value of one kind, every kind given. |
+| `mfactory projects validate` | Checks `platform.toml` and every subscription file; exits 1 on any problem, for CI. |
 
 `-C PATH` runs a command on another project. Without it, the project is the nearest folder upward with
-`factory/factory.toml`, else `.git`.
+`factory/factory.toml`, else `.git`. `home` and `projects` commands use the home repository instead:
+`MFACTORY_HOME`, else the nearest folder upward (from `-C` or here) with `platform.toml`.
 
 Exit codes: 0 done, 1 problems found (`pipes validate`), 2 the command could not run (a bad setting, an
 unknown pipe).

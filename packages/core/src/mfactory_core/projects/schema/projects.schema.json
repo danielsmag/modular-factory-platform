@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "modular-factory project subscriptions",
+  "description": "The GitHub repositories the platform follows. Files live in the home repository's projects/ folder.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "projects"
+  ],
+  "properties": {
+    "projects": {
+      "description": "Projects by name. The name is how the dashboard and the CLI refer to the project.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/project"
+      }
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "description": "Must be lowercase letters, digits, dots, underscores and hyphens."
+    },
+    "handle": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$",
+      "description": "Must be a GitHub username: letters, digits and single hyphens, up to 39 characters."
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-9._-]+$",
+          "description": "Must be owner/name, as on GitHub. The owner is the project's org."
+        },
+        "description": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The branch to read pipes and settings from. Default: the repository's default branch."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]*$",
+            "description": "Must be lowercase letters, digits and _ . : -"
+          },
+          "description": "Free labels for filtering: lowercase letters, digits and _ . : -"
+        },
+        "teams": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-9_-]+$",
+            "description": "Must be org/team-slug, as on GitHub."
+          },
+          "description": "GitHub teams, as org/team-slug."
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/handle"
+          },
+          "description": "GitHub usernames of the people who own the project."
+        }
+      }
+    }
+  }
+}

@@ -32,6 +32,29 @@ for svc in ("billing", "auth"):
 - `Pipeline.digest` is the same for the same pipe in either format; `dump_yaml` prints any pipe as YAML.
 - `load_pipes(repo)` reads the main checkout. Never point it at a job's worktree, which agents edit.
 
+## Home repository and projects
+
+The home repository is where a user manages the platform, as `AIRFLOW_HOME` is for Airflow. It holds
+`platform.toml` (`mfactory_core.home`: `[server]`, `[github]`, `[refresh]`) and `projects/`, the GitHub
+repositories the platform follows. Commands find it by `MFACTORY_HOME`, else the nearest folder upward
+with `platform.toml`. No secret goes in it: it is meant for git.
+
+`mfactory_core.projects` reads `projects/` as pipes are read: every `*.yaml`, `*.yml` and `*.py`, a
+name starting with `_` skipped, a broken file reported while the others load. A subscription has a
+`repo` (`owner/name`; the owner is its org), and optional `description`, `branch`, `tags`, `teams`
+(`org/team-slug`) and `owners` (GitHub usernames). In Python:
+
+```python
+from mfactory_core.projects import Project
+
+for name in ("web", "admin"):
+    Project(f"acme/{name}", tags=["frontend"], teams=["acme/web"], owners=["noa"])
+```
+
+Python files run like Python pipe files (`mfactory_core.python_files`): their own process, no
+environment (so never a token), a time limit, cached by content. A name, or a repository, declared
+twice is a problem naming both files.
+
 ## Settings
 
 `mfactory_core.config` reads `factory/factory.toml`. Each layer overrides the one before, setting by
