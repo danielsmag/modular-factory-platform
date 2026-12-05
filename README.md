@@ -7,6 +7,28 @@ library and the ways in to it — a CLI, MCP tools, workers, an API and a web fr
 > with an empty workspace until core and the store exist. `cli`, `mcp`, `executors`, `store`, `worker` and
 > `evals` are packages that import and hold no logic yet; each README says what it will hold.
 
+## Install
+
+The CLI is on PyPI. It needs Python 3.15; `uv` fetches one if you have none.
+
+```bash
+uv tool install "mfactory-cli[server]"     # or: pipx install "mfactory-cli[server]"
+mfactory home init ~/my-home               # a home repository, with a docker-compose.yml
+cd ~/my-home && mfactory start             # http://127.0.0.1:4747
+```
+
+`[server]` adds the API and the web page that `mfactory start` serves; leave it out for a CLI that only
+manages a home. Upgrade with `uv tool upgrade mfactory-cli`. The same wheels are attached to each
+GitHub release.
+
+### Publishing (maintainers)
+
+The release workflow's `pypi` job uploads `mfactory-sdk`, `-core`, `-connections`, `-api` and `-cli` with
+PyPI trusted publishing, so no token is stored. Once, for each of those five names, on pypi.org
+(Account → Publishing → *Add a new pending publisher*): owner `danielsmag`, repository
+`modular-factory-platform`, workflow `release.yml`, environment `pypi`. Then create an environment
+named `pypi` in the GitHub repository's settings.
+
 ## Layout
 
 | Folder | What it holds, or will hold |

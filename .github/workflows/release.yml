@@ -43,9 +43,10 @@ jobs:
           RELEASE_SHA: ${{ inputs.sha }}
         run: python scripts/cut_release.py
 
-  # The wheels, attached to the GitHub release (not PyPI): the docker-compose.yml that
-  # `mfactory home init` writes installs them from there by version. The API's wheel
-  # carries the built web page, so `mfactory start` serves it.
+  # The wheels, attached to the GitHub release: the docker-compose.yml that `mfactory home init`
+  # writes installs them from there by version. The API's wheel carries the built web page, so
+  # `mfactory start` serves it. The five that make the CLI installable also go to PyPI (the
+  # `pypi` job below); the skeleton packages stay off it until they hold something.
   wheels:
     name: wheels ${{ inputs.version }}
     needs: release
@@ -72,6 +73,37 @@ jobs:
             git clean -fdxq -e web/node_modules
             make web
             sed -i "s/^version = \"0.0.0\"/version = \"$number\"/" packages/*/pyproject.toml
+            # Pin the sibling packages to this version, so `pip install mfactory-cli` never pairs
+            # a CLI with a core from another release. (`name = "…"` lines are left alone.)
+            NUMBER="$number" perl -pi -e 's/(?<!name = )"(mfactory-(?:sdk|core|connections|api))"/"$1==$ENV{NUMBER}"/g' packages/*/pyproject.toml
             uv build --all-packages --wheel --out-dir "$RUNNER_TEMP/wheels/$tag"
             gh release upload "$tag" "$RUNNER_TEMP/wheels/$tag"/*.whl --clobber
+            mkdir -p "$RUNNER_TEMP/pypi"
+            for name in sdk core connections api cli; do
+              cp "$RUNNER_TEMP/wheels/$tag"/mfactory_"$name"-*.whl "$RUNNER_TEMP/pypi/"
+            done
           done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pypi-wheels
+          path: ${{ runner.temp }}/pypi/*.whl
+          if-no-files-found: error
+
+  # Trusted publishing: PyPI trusts this workflow and the `pypi` environment, so no token is
+  # stored. Set that up once on pypi.org, for each of the five projects (see the README).
+  pypi:
+    name: pypi ${{ inputs.version }}
+    needs: wheels
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pypi-wheels
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+          skip-existing: true
