@@ -5,6 +5,7 @@ import { el, svg } from "../lib/dom";
 import { dagLegend, dagView, DAG_STATES } from "../lib/dag";
 import { renderMarkdown, splitHeader } from "../lib/markdown";
 import { connectionsView, isEditingConnection } from "../views/connections";
+import { homeBanner, projectsView } from "../views/projects";
 // Everything shown here may come from a GitHub issue, so no markup is ever built
 // from strings: nodes are created one by one and text goes in as text.
 const REFRESH_MS = 5000;
@@ -122,7 +123,7 @@ function writeSplit(px) {
 }
 const state = {
   index: null, graph: null, config: null, error: null, query: "", range: "30", file: null, source: "all", drawer: null,
-  workspace: false, projects: [], selected: readChoice(), queueRows: [], queueErrors: [], queueStale: false,
+  workspace: false, projects: [], homeProblems: [], selected: readChoice(), queueRows: [], queueErrors: [], queueStale: false,
   split: readSplit(), now: {}, nowSeq: 0, nowSeen: {}, raw: false, planUsage: null, unit: null,
   feeds: { jira: {}, github: {} }, jiraPicker: null,
   ghFilter: storedFilter(), collapsed: new Set(storedFolds()),
@@ -3505,6 +3506,15 @@ function configPipelines(project) {
   return el("div", { class: "panel pipes" }, head, info && info.legacy ? el("p", { class: "notice", text: "factory.toml still has [steps.*]: they override the default pipe. Run `mfactory migrate pipes` to move them to YAML." }) : null,
     el("div", { class: "pipes-body" }, el("div", { class: "pcards" }, rows), detail));
 }
+function projects() {
+  if (!state.workspace) {
+    return [el("h1", { text: "Projects" }), el("div", { class: "notice", text: "This server shows one project. Projects come from a home repository: start the platform with mfactory start, or set MFACTORY_HOME." })];
+  }
+  return projectsView(state.projects, state.homeProblems, {
+    choose: (id) => { chooseProject(id); location.hash = "#/overview"; },
+    rerender: render,
+  });
+}
 function pipeProblems() {
   // Each project whose pipes have problems, with its label when the workspace has more than one.
   if (!state.workspace) {
@@ -3572,7 +3582,7 @@ function generalSettings() {
 // ---- shell ----
 function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter((part) => part.length);
-  const view = ["board", "pipeline", "jobs", "overview", "config", "planner"].includes(parts[0]) ? parts[0] : "overview";
+  const view = ["board", "pipeline", "jobs", "overview", "config", "planner", "projects"].includes(parts[0]) ? parts[0] : "overview";
   if (view === "jobs" && state.workspace && parts.length >= 3) {
     return { view, project: decodeURIComponent(parts[1]), id: decodeURIComponent(parts[2]) };
   }
@@ -3855,15 +3865,15 @@ function render() {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = workspaceFoot();
     document.title = "factory · " + workspaceTitle();
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsView(id, project) : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsView(id, project) : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : board();
   } else {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = `factory ${state.index.version} · ${state.index.tools.join(", ")}`;
     document.title = `factory · ${state.index.repo}`;
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsView(id, project) : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsView(id, project) : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : board();
   }
-  const banner = ready ? pipeBanner(view) : null;
-  if (banner) content = [banner, ...content];
+  const banners = ready ? [homeBanner(state.homeProblems, view), pipeBanner(view)].filter(Boolean) : [];
+  if (banners.length) content = [...banners, ...content];
   target.replaceChildren(...content);
   [...target.querySelectorAll(scrollers)].forEach((n, i) => { if (scroll[i]) n.scrollTop = scroll[i]; });
   target.querySelectorAll("[data-scroll-key]").forEach((n) => {
@@ -3937,6 +3947,8 @@ function restoreFocus(root, token) {
   for (const node of nodes) {
     if (node.getAttribute("data-focus") === token) {
       node.focus({ preventScroll: true });
+      // A redrawn text box gets its cursor back at the end, so typing carries on where it was.
+      if (node instanceof HTMLInputElement && /^(text|search)$/.test(node.type)) node.setSelectionRange(node.value.length, node.value.length);
       return;
     }
   }
@@ -3994,9 +4006,11 @@ async function refreshWorkspace() {
   const body = await load("/projects.json");
   const next = body.projects || [];
   const plan = body.plan_usage || null;
-  const changed = JSON.stringify([next, plan]) !== JSON.stringify([state.projects, state.planUsage]);
+  const problems = body.problems || [];
+  const changed = JSON.stringify([next, plan, problems]) !== JSON.stringify([state.projects, state.planUsage, state.homeProblems]);
   state.projects = next;
   state.planUsage = plan;
+  state.homeProblems = problems;
   if (changed) state.jobsStamp += 1;
   const hadError = state.error;
   state.error = null;
@@ -4055,6 +4069,7 @@ async function refresh() {
         state.workspace = true;
         state.projects = found.projects;
         state.planUsage = found.plan_usage || null;
+        state.homeProblems = found.problems || [];
         state.error = null;
         render();
         refetchDrawer();
