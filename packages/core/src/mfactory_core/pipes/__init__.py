@@ -8,6 +8,7 @@ from mfactory_core.pipes.dsl import Pipe, PipeDefinitionError, StepRef, agent, h
 from mfactory_core.pipes.loader import DEFAULT_FOLDER, PipeLoader, PipeReader, build_loader, load_pipes
 from mfactory_core.pipes.model import Edge, PipeError, PipeFile, Pipeline, PipeNotFoundError, PipeSet, Step
 from mfactory_core.pipes.python_format import PythonReader, SubprocessRunner
+from mfactory_core.pipes.report import PipeFileReport, PipeReport, PipesReport, pipes_report
 from mfactory_core.pipes.yaml_format import YamlReader, dump_yaml
 
 __all__ = [
@@ -17,6 +18,9 @@ __all__ = [
     "PipeDefinitionError",
     "PipeError",
     "PipeFile",
+    "PipeFileReport",
+    "PipeReport",
+    "PipesReport",
     "PipeLoader",
     "PipeNotFoundError",
     "PipeReader",
@@ -33,5 +37,6 @@ __all__ = [
     "human",
     "load_pipes",
     "override",
+    "pipes_report",
     "step",
 ]

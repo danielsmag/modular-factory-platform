@@ -14,6 +14,7 @@ from mfactory_core.pipes import (
     agent,
     dump_yaml,
     load_pipes,
+    pipes_report,
 )
 from mfactory_core.pipes.python_format import RunResult
 
@@ -441,3 +442,48 @@ def test_a_python_file_runs_again_only_when_it_or_a_helper_changes(tmp_path: Pat
     pipe_file.write_text("# v2")
     reader.read(pipe_file, "p.py")
     assert runner.calls == 3
+
+
+# ---- The dashboard's view of the pipes -------------------------------------
+
+
+def test_the_report_lists_every_pipe_file_and_problem_for_the_banner(tmp_path: Path) -> None:
+    write(tmp_path, "review.yaml", REVIEW_YAML)
+    write(tmp_path, "broken.yaml", "pipes:\n  broken: { extends: nowhere }\n")
+    write(tmp_path, "typo.yaml", "pipes: [not, a, mapping]\n")
+    report = pipes_report(load_pipes(tmp_path), "factory/pipes", "default")
+
+    assert (report.folder, report.default, report.ask, report.legacy) == ("factory/pipes", "default", False, False)
+    assert [p.name for p in report.pipelines] == ["default", "review-only"]
+    assert [(f.path, f.names, bool(f.errors)) for f in report.files] == [
+        ("factory/pipes/broken.yaml", ["broken"], False),
+        ("factory/pipes/review.yaml", ["review-only"], False),
+        ("factory/pipes/typo.yaml", [], True),
+    ]
+    assert len(report.problems) == 2
+    assert any('extends "nowhere"' in p for p in report.problems)
+    assert any(p.startswith("factory/pipes/typo.yaml:") for p in report.problems)
+
+
+def test_the_report_draws_each_pipe_and_prints_its_yaml(tmp_path: Path) -> None:
+    write(tmp_path, "review.yaml", REVIEW_YAML)
+    report = pipes_report(load_pipes(tmp_path), "factory/pipes", "missing")
+    review = report.pipelines[1]
+
+    assert report.default is None and report.problems == []
+    assert (review.file, review.start, review.escalate_to, review.steps) == (
+        "factory/pipes/review.yaml",
+        "build",
+        "escalated",
+        3,
+    )
+    assert review.yaml.startswith("pipes:\n  review-only:\n")
+    assert review.graph["end_states"] == ["done", "failed", "rejected"]
+    assert review.graph["steps"][1] == {
+        "name": "review",
+        "type": "human",
+        "enabled": True,
+        "skip": None,
+        "who": "maintainer",
+        "edges": [{"outcome": "APPROVE", "to": "done", "max": None}, {"outcome": "CHANGES", "to": "build", "max": 3}],
+    }

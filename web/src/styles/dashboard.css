@@ -477,6 +477,11 @@ pre.file { font: var(--fs-body)/var(--lh-prose) var(--mono); white-space: pre-wr
 
 .notice { border: 1px solid var(--line); padding: 12px 16px; border-radius: var(--radius); color: var(--text-2); font-size: var(--fs-body); line-height: 1.5; max-width: var(--measure); }
 .notice code { font-family: var(--mono); color: var(--code); }
+.banner { display: grid; gap: 4px; border: 1px solid var(--line); padding: 10px 16px; border-radius: var(--radius); margin: 0 0 16px; color: var(--text-2); font-size: var(--fs-body); line-height: 1.5; }
+.banner.bad { border-color: color-mix(in srgb, var(--bad) 50%, transparent); background: color-mix(in srgb, var(--bad) 8%, transparent); }
+.banner.bad strong { color: var(--bad); }
+.banner code { font-family: var(--mono); color: var(--code); }
+.banner .wrap { overflow-wrap: anywhere; }
 .error { color: var(--bad); font: var(--fs-body)/var(--lh-prose) var(--sans); margin: 0 0 12px; }
 .stale { color: var(--warn); font: var(--fs-body)/var(--lh-prose) var(--sans); margin: 0 0 12px; }
 .block-title { margin: 20px 0 8px; font: 500 var(--fs-section) var(--sans); }
