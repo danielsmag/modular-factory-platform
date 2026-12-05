@@ -4,6 +4,7 @@
 import { el, svg } from "../lib/dom";
 import { dagLegend, dagView, DAG_STATES } from "../lib/dag";
 import { renderMarkdown, splitHeader } from "../lib/markdown";
+import { connectionsView, isEditingConnection } from "../views/connections";
 // Everything shown here may come from a GitHub issue, so no markup is ever built
 // from strings: nodes are created one by one and text goes in as text.
 const REFRESH_MS = 5000;
@@ -3527,7 +3528,23 @@ function pipeBanner(view) {
       el("a", { href: "#/config", text: "See them in Settings" }), el("span", { text: ", or run " }), el("code", { text: "mfactory pipes validate" }), el("span", { text: "." })),
     el("div", { class: "mono wrap dim", text: (first.who ? first.who + ": " : "") + first.problems[0] }));
 }
+function settingsTab() {
+  return location.hash.replace(/^#\/?/, "").split("/")[1] === "connections" ? "connections" : "general";
+}
+function settingsTabs() {
+  const tab = settingsTab();
+  const button = (id, label) => el("button", {
+    type: "button", role: "tab", "aria-selected": String(tab === id), "aria-pressed": tab === id ? "true" : "false", "data-focus": "settab:" + id,
+    onclick: () => { location.hash = id === "connections" ? "#/config/connections" : "#/config"; },
+  }, label);
+  return el("div", { class: "tabs settings-tabs", role: "tablist", "aria-label": "Settings" }, button("general", "Pipes and settings"), button("connections", "Connections"));
+}
 function configView() {
+  if (settingsTab() === "connections") return [el("h1", { text: "Settings" }), settingsTabs(), ...connectionsView(render)];
+  const [title, ...rest] = generalSettings();
+  return [title, settingsTabs(), ...rest];
+}
+function generalSettings() {
   const intro = [
     el("h1", { text: "Settings" }),
     el("p", { class: "sub", text: "The pipes, YAML files in factory/pipes/ with a JSON Schema, and factory/factory.toml merged over the defaults" }),
@@ -3983,7 +4000,9 @@ async function refreshWorkspace() {
   if (changed) state.jobsStamp += 1;
   const hadError = state.error;
   state.error = null;
-  if (changed || hadError || route().view === "config") {
+  // An open connection form is never redrawn under the cursor; the page catches up once it closes.
+  const editing = route().view === "config" && isEditingConnection();
+  if (!editing && (changed || hadError || route().view === "config")) {
     render();
     refetchDrawer();
   } else {
@@ -4003,7 +4022,9 @@ async function refreshSingle() {
     try { state.pipelines = await load("jobs/pipelines.json"); } catch (error) { state.pipelines = state.pipelines || { pipelines: [] }; }
   }
   // Re-drawing only on change keeps selections and scroll positions while you read.
-  if (changed || hadError || route().view === "config") {
+  // An open connection form is never redrawn under the cursor; the page catches up once it closes.
+  const editing = route().view === "config" && isEditingConnection();
+  if (!editing && (changed || hadError || route().view === "config")) {
     render();
     refetchDrawer();
   } else paintLive();

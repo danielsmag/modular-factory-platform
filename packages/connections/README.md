@@ -4,7 +4,7 @@ Named, typed credentials the platform uses, as Airflow's connections: GitHub, Ji
 API, and any HTTP service. Kept encrypted in PostgreSQL, in AWS Secrets Manager, or in environment
 variables.
 
-Status: started. The web page (Settings → Connections) comes next.
+Status: started. Managed from the CLI, or in the web under Settings → Connections.
 
 | Folder | What it holds |
 | --- | --- |
@@ -49,3 +49,14 @@ mfactory connections add github_default --type github   # asks for the token, hi
 mfactory connections add jira_main --type jira --set url=https://acme.atlassian.net --set email=me@acme.io --store aws
 mfactory connections list | get ID | test ID | delete ID
 ```
+
+## Web and API
+
+Settings → Connections (`#/config/connections`) lists, adds, edits, deletes and tests connections
+through `/api/v1/connections`. Secret values never reach the page: answers mask them as `***`, and an
+edit that leaves a secret empty sends `***`, which keeps the stored value. Writes need the header
+`X-Requested-By: mfactory`, so another site cannot make a browser write here.
+
+The platform reads followed GitHub repositories with the `github_default` connection when there is
+one, looked up before each request, so a change in the web applies at once. Without it, the token
+comes from `MFACTORY_GITHUB_TOKEN`, `GITHUB_TOKEN` or `gh auth token`.

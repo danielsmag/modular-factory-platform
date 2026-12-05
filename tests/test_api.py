@@ -115,3 +115,82 @@ def test_a_bad_setting_is_shown_on_the_project_and_the_pipes_still_load(tmp_path
     assert "factory/factory.toml" in project["error"] and "default settings" in project["error"]
     assert project["config"] is None
     assert [p["name"] for p in project["pipelines"]["pipelines"]] == ["default"]
+
+
+# ---- /api/v1/connections ---------------------------------------------------
+
+
+def test_connections_can_be_managed_and_secrets_never_come_back() -> None:
+    from typing import Any, Self
+
+    from mfactory_api.routes.connections import ConnectionsState
+    from mfactory_connections import Connection, Connections, ConnectionStore, StoreContext
+
+    class Memory(ConnectionStore):  # no `kind`, so it is not registered
+        label = "Memory"
+
+        def __init__(self) -> None:
+            self.records: dict[str, dict[str, Any]] = {}
+
+        @classmethod
+        def from_context(cls, context: StoreContext) -> Self:
+            return cls()
+
+        def get(self, conn_id: str) -> Connection | None:
+            r = self.records.get(conn_id)
+            return None if r is None else Connection.from_record(conn_id, r)
+
+        def list(self) -> list[Connection]:
+            return [Connection.from_record(k, r) for k, r in sorted(self.records.items())]
+
+        def save(self, connection: Connection) -> None:
+            self.records[connection.conn_id] = connection.to_record()
+
+        def delete(self, conn_id: str) -> bool:
+            return self.records.pop(conn_id, None) is not None
+
+    memory = Memory()
+    container = Container(env={})
+    container.connections.override(providers.Object(ConnectionsState(Connections({"memory": memory}, "memory"))))
+    client = TestClient(container.app(), base_url="http://127.0.0.1")
+    write = {"X-Requested-By": "mfactory"}
+    new = {
+        "conn_id": "jira_main",
+        "conn_type": "jira",
+        "values": {"url": "https://a.atlassian.net", "email": "a@b.c", "token": "s3cret"},
+    }
+
+    assert client.post("/api/v1/connections", json=new).status_code == 403  # no header: another site's form
+    created = client.post("/api/v1/connections", json=new, headers=write)
+    assert created.status_code == 201 and created.json()["values"]["token"] == "***"
+    assert client.post("/api/v1/connections", json=new, headers=write).status_code == 409
+
+    edited = client.put(
+        "/api/v1/connections/jira_main", json={"values": {"token": "***", "email": "c@d.e"}}, headers=write
+    )
+    assert edited.status_code == 200
+    assert memory.records["jira_main"]["values"] == {
+        "url": "https://a.atlassian.net",
+        "email": "c@d.e",
+        "token": "s3cret",
+    }
+
+    listing = client.get("/api/v1/connections").json()
+    assert listing["configured"] and listing["default"] == "memory"
+    assert listing["connections"] == [
+        {
+            "conn_id": "jira_main",
+            "conn_type": "jira",
+            "description": "",
+            "store": "memory",
+            "values": {"url": "https://a.atlassian.net", "email": "c@d.e", "token": "***"},
+        }
+    ]
+    assert "s3cret" not in client.get("/api/v1/connections").text
+    assert {t["conn_type"] for t in listing["types"]} == {"anthropic", "github", "http", "jira", "slack"}
+
+    assert client.delete("/api/v1/connections/jira_main", headers=write).status_code == 204
+    assert client.delete("/api/v1/connections/jira_main", headers=write).status_code == 404
+
+    unset = TestClient(build_app({}), base_url="http://127.0.0.1").get("/api/v1/connections").json()
+    assert (unset["configured"], unset["error"]) == (False, "Connections live in a home repository: set MFACTORY_HOME")
