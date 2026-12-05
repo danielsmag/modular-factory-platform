@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
+from mfactory_api.web import WebFiles
 from mfactory_core import Settings
 
 
@@ -14,4 +15,7 @@ def create_app(settings: Settings, routers: Sequence[APIRouter]) -> FastAPI:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
     for router in routers:
         app.include_router(router)
+    if settings.web_dir is not None:
+        # Mounted last, so every API route above wins over a file of the same path.
+        app.mount("/", WebFiles(directory=settings.web_dir, html=True), name="web")
     return app

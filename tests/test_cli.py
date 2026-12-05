@@ -158,3 +158,35 @@ def test_projects_validate_exits_1_on_a_problem_and_2_without_a_home(tmp_path: P
     code, _, err = run(tmp_path / "elsewhere", "projects", "list")
     assert code == 2 and "Run `mfactory home init`" in err
     assert run(tmp_path / "elsewhere", "projects", "list", env={"MFACTORY_HOME": str(home)})[0] == 0
+
+
+def test_start_serves_the_api_and_the_web_page_on_one_port(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from mfactory_api import build_app
+    from mfactory_cli.commands.start import plan_start
+    from mfactory_core.home import init_home
+
+    home: Path = tmp_path / "home"
+    init_home(home)
+    (home / "platform.toml").write_text("schema = 1\n[server]\nport = 9100\n")
+    web: Path = tmp_path / "dist"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text("<title>factory</title>")
+    (web / "assets" / "app-1a2b.js").write_text("console.log(1)")
+
+    plan = plan_start(
+        home, {"MFACTORY_GITHUB_TOKEN": "t"}, host=None, port=None, web_dir=None, web=True, default_web=web
+    )
+    assert (plan.url, plan.web_dir, plan.notes) == ("http://127.0.0.1:9100", web.resolve(), [])
+    assert plan.env["MFACTORY_HOME"] == str(home)
+
+    client = TestClient(build_app(plan.env), base_url="http://127.0.0.1")
+    page = client.get("/")
+    assert page.text == "<title>factory</title>" and page.headers["cache-control"] == "no-store"
+    assert client.get("/assets/app-1a2b.js").headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert client.get("/api/v1/health").json()["status"] == "ok"  # API routes win over files
+
+    bare = plan_start(home, {}, host="0.0.0.0", port=8000, web_dir=tmp_path / "none", web=True, default_web=web)
+    assert bare.web_dir is None and "MFACTORY_API_WEB_DIR" not in bare.env
+    assert [n.split(" (")[0].split(",")[0] for n in bare.notes] == ["The web page is not built", "Listening on 0.0.0.0"]

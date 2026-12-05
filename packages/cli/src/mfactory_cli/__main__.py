@@ -13,6 +13,7 @@ from mfactory_cli.commands.init import init
 from mfactory_cli.commands.pipes import pipes
 from mfactory_cli.commands.projects import projects
 from mfactory_cli.commands.settings import settings
+from mfactory_cli.commands.start import start
 from mfactory_cli.context import Context, FactoryGroup
 from mfactory_core.config import find_repo
 
@@ -52,6 +53,7 @@ cli.add_command(init)
 cli.add_command(pipes)
 cli.add_command(projects)
 cli.add_command(settings)
+cli.add_command(start)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
