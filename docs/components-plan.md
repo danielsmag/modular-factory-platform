@@ -66,7 +66,7 @@ State: **exists**, **partial**, **planned** (in the Hub plan), **new** (proposed
 | # | Component | What it is for | State today | Lands in | Trigger or gate |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Pipes and engine | Steps, edges, `max`, human steps | **exists** (`engine.py`, `pipelines.py`, `graph.py`, `pipe.schema.json`) | none | none |
-| 1a | Pipes folder, YAML or Python | Pipes found in `factory/pipes/`, written as YAML or as Python that builds the same pipe | **partial**: YAML in `factory/pipes/` (`pipelines.py`); Python is new | A0 | D8 |
+| 1a | Pipes folder, YAML or Python | Pipes found in `factory/pipes/`, written as YAML or as Python that builds the same pipe | **exists** in this repository (v0.4.0); graph checks still to do | A0 | D8 |
 | 2 | Contracts and rules | Typed hand-offs between steps; `requires` / `ensures` checks | **partial**: hard-coded in `engine.py` (`_intake_done`, `_require_clean`) | A1 | none |
 | 3 | Python steps | A step that calls a Python function and returns an outcome | **new** (`checks` runs shell commands, PASS/FAIL only) | A2 | none |
 | 4 | Shared job state | Job state that survives a human wait and moves between machines | **partial**: `factory-state` branch in the skeleton ([ADR 0006](https://github.com/danielsmag/modular-factory/blob/master/docs/adr/0006-build-vs-buy.md)) | A3 | none |
@@ -156,6 +156,14 @@ them in the scheduler's process, where top-level code is slow, can do anything, 
 5. Every resolved pipe has a digest. A job records the digest of the pipe it started with (A3), so
    editing a pipe does not change jobs already running.
 
+**D9: The engine in this repository.** This repository loads pipes (A0) but nothing runs them:
+`engine.py`, job state and job files exist only in modular-factory, and A1, A2 and A3 change that
+engine. *Recommendation:* port the engine and job state as they are, into `packages/core` and
+`packages/store`, with modular-factory's characterization tests copied first so the port is proven
+to behave the same. Porting is not rewriting: routing, `max` limits and human steps keep their
+behaviour. The alternative, calling modular-factory's engine from here, is faster now but leaves two
+codebases sharing one set of rules.
+
 ## 6. Phases
 
 Each item is a separate reviewable PR or a small series. Every PR keeps Local Mode working with no
@@ -165,7 +173,8 @@ network, and the existing tests pass without changed assertions.
 
 #### A0: Pipes folder, YAML or Python
 
-In `packages/core/src/mfactory_core/pipes/`. Ports modular-factory's `pipelines.py`,
+Shipped in v0.4.0 (pull request #7), except the graph checks. In
+`packages/core/src/mfactory_core/pipes/`. Ports modular-factory's `pipelines.py`,
 `jsonschema_lite.py`, `pipe.schema.json` and the built-in `default` pipe, without the 0.32.0 layout
 and the `factory.toml` steps that only old projects need.
 
@@ -194,8 +203,10 @@ and the `factory.toml` steps that only old projects need.
       `factory.local.toml`, then `MFACTORY_<SECTION>_<KEY>` environment variables. An unknown key or a
       wrong type is an error naming the file. `mfactory settings [show|get|set]` shows where each value
       comes from, and `set` edits one line and checks the file before writing.
-- [ ] Later in A0: the graph checks from `graph.py` (unknown targets, unreachable steps), and the
-      dashboard banner for broken files.
+- [ ] The graph checks from modular-factory's `graph.py`: an edge to a step that does not exist, a step
+      nothing can reach, an `escalate_to` that is not an enabled human step, a `start` that names no
+      step. Until then such a pipe loads with no error and `pipes validate` passes it.
+- [ ] The dashboard banner for broken pipe files.
 - Acceptance: the built-in pipe loads unchanged; a YAML pipe and the same pipe in Python get the same
   digest; a Python file that hangs, crashes or prints is reported and the others load; a pipe file
   cannot read the parent's environment.
@@ -373,18 +384,23 @@ Optional extras in `pyproject.toml`, never needed by Core: `mlflow` (A6 exporter
 6. Should `factory/pipes/` allow subfolders, and should a pipe's name then include the folder?
    It is flat for now, as in modular-factory.
 
-## 10. First tasks
+## 10. Next tasks
 
-0. Done: every Phase A service as a skeleton with no logic, in this repository
-   (`packages/`, pull request #5).
-1. Write ADRs for D1 to D8, or record the maintainer's decision on each.
-1a. A0 pipes folder, YAML or Python: the core loader first, then the CLI commands.
-2. Close the ADR 0007 accepted gaps that block A3: two developers, and atomic job numbers.
-3. A1 contracts and rules, starting with characterization tests.
-4. A3 shared state and handoff.
-5. A4 MCP over stdio, then A5 plugin.
-6. A2 python steps.
-7. A6 evals, role level first.
-8. A7 Ask panel.
+Updated 2026-12-05. Done: the Phase A skeletons (pull request #5); A0 pipes folder, `factory.toml`
+settings and the Click CLI (v0.4.0, pull request #7).
 
-Do not rewrite the engine, add a workflow engine, or add a third-party dependency to Core.
+1. Finish A0: the graph checks (about half a day), then the dashboard banner for broken pipe files.
+2. Decide D9, the engine in this repository, and write its ADR. Write ADRs for D1 to D8 too, or
+   record the maintainer's decision on each (D5 and D8 are decided).
+3. Port the engine and job state (if D9 is decided as recommended): characterization tests first,
+   then `engine.py` into `packages/core` and the state carrier into `packages/store`.
+4. Close the ADR 0007 accepted gaps that block A3: two developers, and atomic job numbers.
+5. A1 contracts and rules, starting with characterization tests.
+6. A3 shared state and handoff.
+7. A4 MCP over stdio, then A5 plugin.
+8. A2 python steps.
+9. A6 evals, role level first.
+10. A7 Ask panel.
+
+Port the engine as it is; do not rewrite it, add a workflow engine, or add a third-party dependency
+to Core beyond PyYAML.
