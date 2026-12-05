@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Self
 
 DEFAULT_HOST = "127.0.0.1"
@@ -16,13 +17,17 @@ class Settings:
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
     allowed_hosts: tuple[str, ...] = LOCAL_HOSTS
+    repo: Path | None = None
+    """The project the dashboard shows, read from its files. None: an empty workspace."""
 
     @classmethod
     def from_env(cls, values: Mapping[str, str]) -> Self:
-        """Build settings from MFACTORY_API_HOST, MFACTORY_API_PORT and MFACTORY_API_ALLOWED_HOSTS."""
+        """Build settings from MFACTORY_API_HOST, _PORT, _ALLOWED_HOSTS and _REPO."""
         hosts = values.get("MFACTORY_API_ALLOWED_HOSTS")
+        repo = values.get("MFACTORY_API_REPO")
         return cls(
             host=values.get("MFACTORY_API_HOST", DEFAULT_HOST),
             port=int(values.get("MFACTORY_API_PORT", DEFAULT_PORT)),
             allowed_hosts=tuple(h.strip() for h in hosts.split(",") if h.strip()) if hosts else LOCAL_HOSTS,
+            repo=Path(repo).expanduser().resolve() if repo else None,
         )

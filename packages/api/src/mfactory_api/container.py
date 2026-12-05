@@ -1,7 +1,8 @@
 """The composition root: a ``dependency-injector`` container that builds the object graph.
 
-Providers say what is built from what. When core and the store exist, the real
-``DashboardSource`` replaces ``source`` here and nowhere else. Tests keep the graph and swap one
+Providers say what is built from what. ``dashboard_source`` picks what the dashboard reads: one
+repository when ``MFACTORY_API_REPO`` names it, else an empty workspace. The store's source will
+plug in there and nowhere else. Tests keep the graph and swap one
 provider: ``container.source.override(providers.Object(fake))``.
 """
 
@@ -14,14 +15,21 @@ from mfactory_api.app import create_app
 from mfactory_api.routes.dashboard import dashboard_router
 from mfactory_api.routes.v1 import v1_router
 from mfactory_api.version import package_version
-from mfactory_core import EmptyDashboardSource, Settings
+from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
+
+
+def dashboard_source(settings: Settings, env: Mapping[str, str]) -> DashboardSource:
+    """The repository ``MFACTORY_API_REPO`` names, or an empty workspace."""
+    if settings.repo is None:
+        return EmptyDashboardSource()
+    return RepoDashboardSource(settings.repo, env)
 
 
 class Container(containers.DeclarativeContainer):
     env = providers.Dependency(instance_of=Mapping)
 
     settings = providers.Singleton(Settings.from_env, env)
-    source = providers.Singleton(EmptyDashboardSource)
+    source = providers.Singleton(dashboard_source, settings=settings, env=env)
     version = providers.Callable(package_version)
 
     dashboard = providers.Singleton(dashboard_router, source=source)
