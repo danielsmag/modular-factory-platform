@@ -1,12 +1,14 @@
-"""Runs one Python pipe file in its own process and prints its pipes as JSON.
+"""Runs one Python file in its own process and prints what it declares as JSON.
 
-``PythonReader`` starts it as ``python -I -m mfactory_core.pipes._runner FILE ROOT...``, with no
-inherited environment. The ROOTs go on the import path. The output on stdout is one JSON object:
-``{"document": {...} | null, "error": str | null, "imports": [paths]}``. ``imports`` lists the files
-under the ROOTs that the pipe file imported, so the reader knows when to run it again. Anything
-the file prints goes to stderr, so it cannot break the output.
+``SubprocessRunner`` starts it as ``python -I -m mfactory_core._python_runner KIND FILE ROOT...``,
+with no inherited environment. KIND (``pipes`` or ``projects``) picks the module whose
+``collecting()`` gathers the declarations. The ROOTs go on the import path. The output on stdout is
+one JSON object: ``{"document": {...} | null, "error": str | null, "imports": [paths]}``.
+``imports`` lists the files under the ROOTs that the file imported, so the caller knows when to run
+it again. Anything the file prints goes to stderr, so it cannot break the output.
 """
 
+import importlib
 import json
 import runpy
 import sys
@@ -15,7 +17,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
 
-from mfactory_core.pipes.dsl import collecting
+# Each kind of file, and the module whose ``collecting()`` gathers what it declares.
+_COLLECTORS: dict[str, str] = {"pipes": "mfactory_core.pipes.dsl", "projects": "mfactory_core.projects.dsl"}
 
 
 def _describe(error: BaseException, path: Path) -> str:
@@ -41,14 +44,15 @@ def _imports(roots: list[Path]) -> list[str]:
     return sorted(found)
 
 
-def run(path: Path, roots: list[Path]) -> dict[str, Any]:
+def run(kind: str, path: Path, roots: list[Path]) -> dict[str, Any]:
+    collecting: Any = importlib.import_module(_COLLECTORS[kind]).collecting
     for root in reversed(roots):
         sys.path.insert(0, str(root))
     document: dict[str, Any] | None = None
     error: str | None = None
     with collecting() as registry, redirect_stdout(sys.stderr):
         try:
-            runpy.run_path(str(path), run_name="__mfactory_pipe__")
+            runpy.run_path(str(path), run_name=f"__mfactory_{kind}__")
             document = registry.document()
         except (Exception, SystemExit) as e:  # the file's own errors are what the user needs to see
             error = _describe(e, path)
@@ -56,9 +60,10 @@ def run(path: Path, roots: list[Path]) -> dict[str, Any]:
 
 
 def main(argv: list[str]) -> int:
-    path: Path = Path(argv[1]).resolve()
-    roots: list[Path] = [Path(arg).resolve() for arg in argv[2:]]
-    json.dump(run(path, roots), sys.stdout)
+    kind: str = argv[1]
+    path: Path = Path(argv[2]).resolve()
+    roots: list[Path] = [Path(arg).resolve() for arg in argv[3:]]
+    json.dump(run(kind, path, roots), sys.stdout)
     return 0
 
 
