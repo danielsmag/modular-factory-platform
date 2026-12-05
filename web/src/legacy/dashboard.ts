@@ -1,5 +1,5 @@
 // @ts-nocheck
-// The dashboard's imperative renderer, carried over from modular-factory unchanged. It is being
+// The dashboard's imperative renderer, carried over unchanged from the project named in NOTICE. It is being
 // replaced view by view with React components; until then App mounts it with start().
 import { el, svg } from "../lib/dom";
 import { dagLegend, dagView, DAG_STATES } from "../lib/dag";

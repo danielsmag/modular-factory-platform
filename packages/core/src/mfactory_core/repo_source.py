@@ -1,7 +1,7 @@
 """The dashboard for one project, read from its repository: its settings and its pipes.
 
 The API uses it when ``MFACTORY_API_REPO`` names a repository. The project row has the shape of a
-project in modular-factory's ``/projects.json``, with no jobs: jobs come with the engine and job
+project in ``/projects.json``, with no jobs: jobs come with the engine and job
 state (plan D9). Each call reads the files again, so an edit shows on the page's next poll.
 """
 

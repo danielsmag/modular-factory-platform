@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mfactory-core"
 version = "0.0.0"
-description = "The modular-factory platform's domain library: settings, pipes, and what the dashboard reads."
+description = "The mfactory platform's domain library: settings, pipes, and what the dashboard reads."
 requires-python = ">=3.15"
 license = "GPL-3.0-only"
 # Standard library plus PyYAML, for pipe files (plan principle 8), and the SDK that user files import.

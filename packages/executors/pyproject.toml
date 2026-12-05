@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mfactory-executors"
 version = "0.0.0"
-description = "The modular-factory platform's executors package: who carries out an agent step."
+description = "The mfactory platform's executors package: who carries out an agent step."
 requires-python = ">=3.15"
 license = "GPL-3.0-only"
 # Standard library plus core. A package that needs a third-party library says so here, with the plan item.

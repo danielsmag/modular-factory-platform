@@ -1,6 +1,6 @@
 # The platform's services, run locally: the API and the frontend. `web` forwards the dashboard's
-# routes to the API. To use another server instead (for example modular-factory's
-# `mfactory dashboard`), set API_URL and the API container is simply not needed.
+# routes to the API. To use another server instead (any server with the same routes),
+# set API_URL and the API container is simply not needed.
 #
 #   docker compose -f deploy/docker-compose.yml up --build      # http://127.0.0.1:8484
 #   API_URL=http://host.docker.internal:4748 WEB_PORT=9000 docker compose -f deploy/docker-compose.yml up --build

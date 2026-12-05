@@ -26,7 +26,7 @@ const Shell = memo(ShellView);
 
 export function App() {
   useEffect(() => {
-    // The views are the imperative renderer from modular-factory. It looks nodes up by id, so it
+    // The views are the legacy imperative renderer (src/legacy/dashboard.ts). It looks nodes up by id, so it
     // starts only after the shell is in the document.
     let cancelled = false;
     void import("./legacy/dashboard").then((legacy) => {
