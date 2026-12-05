@@ -1,7 +1,7 @@
 """What the dashboard reads, and where it comes from.
 
-The shapes follow modular-factory's docs/design.md, "Dashboard API". Only the fields the page needs
-to open are modelled; the rest arrive with the data. Callers ask a ``DashboardSource`` and never read
+The shapes are the dashboard's ``/projects.json``, ``/queue.json`` and ``/planner.json``. Only the fields the
+page needs to open are modelled; the rest arrive with the data. Callers ask a ``DashboardSource`` and never read
 jobs themselves. Until jobs and state exist, ``EmptyDashboardSource`` answers with no projects.
 """
 

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mfactory-connections"
 version = "0.0.0"
-description = "The modular-factory platform's connections: typed credentials kept encrypted in PostgreSQL or in a secrets manager."
+description = "The mfactory platform's connections: typed credentials kept encrypted in PostgreSQL or in a secrets manager."
 requires-python = ">=3.15"
 license = "GPL-3.0-only"
 # Outside core because encryption needs `cryptography`. Each secrets manager's SDK is an optional extra.

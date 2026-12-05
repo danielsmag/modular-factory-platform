@@ -1,6 +1,6 @@
 # modular-factory-platform
 
-The multi-service form of [modular-factory](https://github.com/danielsmag/modular-factory): one core
+mfactory is a platform for running agent pipelines: one core
 library and the ways in to it — a CLI, MCP tools, workers, an API and a web frontend.
 
 > **Status: skeleton.** The frontend, a first core library and a first API are here; the API answers the dashboard's routes
@@ -28,7 +28,7 @@ library and the ways in to it — a CLI, MCP tools, workers, an API and a web fr
 
 ## The frontend
 
-`web/` is modular-factory's dashboard (copied from commit `e4cd91b`, v0.53.0) on React, TypeScript and Vite.
+`web/` is the dashboard, on React, TypeScript and Vite. Part of it was copied from another GPLv3 project; `NOTICE` says which.
 
 - `src/App.tsx`, `src/components/`: the page shell (sidebar, top bar, footer) as React components.
 - `src/legacy/dashboard.ts`: the views, still the original imperative renderer (`// @ts-nocheck`).
@@ -37,9 +37,9 @@ library and the ways in to it — a CLI, MCP tools, workers, an API and a web fr
 - `src/styles/dashboard.css`: the stylesheet, unchanged.
 
 The page needs a server that answers the dashboard's GET routes (`/projects.json`, `/queue.json`,
-`/planner.json`, `/projects/<p>/…`, listed in modular-factory's `docs/design.md`, "Dashboard API").
-`packages/api` answers the first three (empty for now). For real data, point the frontend at
-modular-factory's `mfactory dashboard` through `API_URL`.
+`/planner.json`, `/projects/<p>/…`).
+`packages/api` answers the first three (empty for now). To use another server with the same routes,
+point the frontend at it through `API_URL`.
 
 ```bash
 # Everything in one process, for a home repository (`mfactory home init` makes one): http://127.0.0.1:4747
@@ -67,11 +67,10 @@ server bound to `127.0.0.1` on the host is reached from the container as `host.d
 ## Plans
 
 - [`docs/components-plan.md`](docs/components-plan.md): every component, its state and the decisions it needs
-- modular-factory's `docs/hub/implementation-plan.md` and `docs/adr/`: the Hub plan and its decision records
 
 ## Development
 
-The same flow as modular-factory:
+How to work here:
 
 - Work on a branch named `<type>/<topic>` (`feat/…`, `fix/…`, `chore/…`, `docs/…` …) and open a pull
   request into `master`. CI rejects other branch names.
@@ -83,4 +82,4 @@ The same flow as modular-factory:
 
 ## Licence
 
-GPL-3.0-only, the same as modular-factory. See `LICENSE` and `NOTICE`.
+GPL-3.0-only. See `LICENSE` and `NOTICE`.

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mfactory-cli"
 version = "0.0.0"
-description = "The modular-factory platform's cli package: the mfactory command line."
+description = "The mfactory platform's cli package: the mfactory command line."
 requires-python = ">=3.15"
 license = "GPL-3.0-only"
 # Core, plus Click for the command line (plan D5). A package that needs another library says so here.

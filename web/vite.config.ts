@@ -3,7 +3,7 @@ import { defineConfig, loadEnv } from "vite";
 
 // The dashboard asks its own origin for /projects.json, /queue.json, /planner.json,
 // /projects/<id>/… and, for one project, /jobs/…. In development Vite answers the page and
-// forwards those routes to the API (packages/api, or modular-factory's `mfactory dashboard`).
+// forwards those routes to the API (packages/api, or any server with the same routes).
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   const target = env.API_URL || "http://127.0.0.1:4747";

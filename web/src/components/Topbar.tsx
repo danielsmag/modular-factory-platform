@@ -16,7 +16,7 @@ function TopbarView() {
           <kbd id="hotkey">Ctrl K</kbd>
         </label>
         <div className="live" id="live"><span className="live-k">Factory</span><span id="live-readout"><span id="live-status" role="status">connecting</span><span id="clock" aria-hidden="true"></span></span></div>
-        <a className="cta" href="https://danielsmag.github.io/modular-factory/docs/" target="_blank" rel="noopener noreferrer">Docs</a>
+        <a className="cta" href="https://github.com/danielsmag/modular-factory-platform/tree/master/docs" target="_blank" rel="noopener noreferrer">Docs</a>
       </div>
     </header>
   );

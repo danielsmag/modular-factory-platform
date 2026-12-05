@@ -1,6 +1,6 @@
 """A project's pipes as the dashboard reads them: each pipe's graph and YAML, each file, and every problem.
 
-The shape is the ``pipelines`` field of a project in ``/projects.json``, as modular-factory's
+The shape is the ``pipelines`` field of a project in ``/projects.json``, as the
 dashboard serves it. The page draws the Settings pipes panel from it, and shows a banner on every
 other view while ``problems`` is not empty.
 """

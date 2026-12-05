@@ -1,4 +1,4 @@
-"""The checks that keep a pipe's graph runnable and finite, ported from modular-factory's ``graph.py``.
+"""The checks that keep a pipe's graph runnable and finite.
 
 The schema checks each step on its own. These checks look at the pipe as a whole, once ``extends``
 is merged: every edge leads somewhere, ``start`` and ``escalate_to`` name the right steps, every

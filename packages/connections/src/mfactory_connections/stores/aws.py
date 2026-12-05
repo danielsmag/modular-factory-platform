@@ -57,7 +57,7 @@ class AwsSecretsManagerStore(ConnectionStore):
         try:
             self._client.put_secret_value(SecretId=name, SecretString=text)
         except self._client.exceptions.ResourceNotFoundException:
-            self._client.create_secret(Name=name, SecretString=text, Description="modular-factory connection")
+            self._client.create_secret(Name=name, SecretString=text, Description="mfactory connection")
 
     def delete(self, conn_id: str) -> bool:
         try:

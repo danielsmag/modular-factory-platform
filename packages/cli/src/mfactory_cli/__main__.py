@@ -38,7 +38,7 @@ def package_version() -> str:
 )
 @click.pass_context
 def cli(ctx: click.Context, repo: Path | None) -> None:
-    """The modular-factory platform command line."""
+    """The mfactory platform command line."""
     # A caller (a test) may pass the environment as ``obj``; otherwise it is the process's.
     env: Mapping[str, str] = ctx.obj if isinstance(ctx.obj, Mapping) else os.environ
     start: Path = (repo or Path.cwd()).resolve()

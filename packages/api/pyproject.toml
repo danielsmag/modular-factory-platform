@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mfactory-api"
 version = "0.0.0"
-description = "The modular-factory platform API: the dashboard's routes and /api/v1."
+description = "The mfactory platform API: the dashboard's routes and /api/v1."
 requires-python = ">=3.15"
 license = "GPL-3.0-only"
 dependencies = [

@@ -11,7 +11,7 @@ from mfactory_core import Settings
 
 def create_app(settings: Settings, routers: Sequence[APIRouter]) -> FastAPI:
     """Assemble the app from its settings and routers. The container chooses both."""
-    app = FastAPI(title="modular-factory platform API", docs_url="/api/v1/docs", openapi_url="/api/v1/openapi.json")
+    app = FastAPI(title="mfactory platform API", docs_url="/api/v1/docs", openapi_url="/api/v1/openapi.json")
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
     for router in routers:
         app.include_router(router)

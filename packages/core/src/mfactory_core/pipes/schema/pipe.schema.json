@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://danielsmag.github.io/modular-factory/schema/pipe.schema.json",
-  "title": "modular-factory pipes",
+  "$id": "https://raw.githubusercontent.com/danielsmag/modular-factory-platform/master/packages/core/src/mfactory_core/pipes/schema/pipe.schema.json",
+  "title": "mfactory pipes",
   "description": "One or more pipes: the steps a job goes through and where each outcome leads. Files live in the project's factory/pipes/ folder.",
   "type": "object",
   "additionalProperties": false,

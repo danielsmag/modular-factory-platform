@@ -207,7 +207,7 @@ def toml_literal(value: Scalar) -> str:
 def render_settings_template() -> str:
     """The starter ``factory/factory.toml``: every setting with its help and default, commented out."""
     lines: list[str] = [
-        "# modular-factory settings for this project. Commit this file.",
+        "# mfactory settings for this project. Commit this file.",
         "#",
         "# Every setting is listed with its default, commented out. Uncomment a line to change it.",
         f"# Personal overrides go in {LOCAL_SETTINGS_FILE}, which is not committed.",

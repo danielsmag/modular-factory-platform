@@ -100,7 +100,7 @@ def start(context: Context, host: str | None, port: int | None, web_dir: Path | 
         home, context.env, host=host, port=port, web_dir=web_dir, web=not no_web, default_web=default_web_dir()
     )
     found = load_projects(home)
-    context.say(f"modular-factory platform  {plan.url}")
+    context.say(f"mfactory platform  {plan.url}")
     context.say(f"  home      {home}")
     context.say(
         f"  projects  {len(found.subscriptions)}" + (f", {len(found.problems)} problem(s)" if found.problems else "")

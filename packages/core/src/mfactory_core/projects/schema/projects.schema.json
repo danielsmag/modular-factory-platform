@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "modular-factory project subscriptions",
+  "title": "mfactory project subscriptions",
   "description": "The GitHub repositories the platform follows. Files live in the home repository's projects/ folder.",
   "type": "object",
   "additionalProperties": false,

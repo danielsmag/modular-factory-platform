@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://danielsmag.github.io/modular-factory/schema/projects.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/danielsmag/modular-factory-platform/master/packages/core/src/mfactory_core/projects/schema/projects.schema.json
 #
 # Projects this home follows. Every *.yaml, *.yml and *.py file in this folder is a subscription
 # file; a file whose name starts with _ is skipped, so helpers can sit next to them.

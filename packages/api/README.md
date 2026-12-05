@@ -17,7 +17,7 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | `POST /api/v1/connections`, `PUT`/`DELETE /api/v1/connections/{id}`, `POST …/{id}/test` | add, edit, delete, test. Need `X-Requested-By: mfactory` |
 | `GET /api/v1/docs` | the interactive OpenAPI page |
 
-Like modular-factory's dashboard server, it answers only a `Host` of `127.0.0.1` or `localhost`.
+Like the dashboard's own server, it answers only a `Host` of `127.0.0.1` or `localhost`.
 
 ```bash
 uv sync --all-packages        # from the repository root
