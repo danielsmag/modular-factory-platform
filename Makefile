@@ -13,7 +13,9 @@ endif
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install check lint test
+.PHONY: help install check lint test web
+
+WEB_TARGET := packages/api/src/mfactory_api/ui
 
 help: ## list the checks
 	@echo "  make install  uv sync --all-packages (the workspace and the dev tools into .venv)"
@@ -21,6 +23,8 @@ help: ## list the checks
 	@echo "  make check    ruff and pytest"
 	@echo "  make lint     ruff check ."
 	@echo "  make test     pytest. ARGS=\"-k name\""
+	@echo "build"
+	@echo "  make web      build web/ into the API package, which serves it and ships it in its wheel"
 
 install: ## uv sync --all-packages
 	uv sync --all-packages
@@ -32,3 +36,8 @@ lint: ## ruff check .
 
 test: ## pytest. ARGS="-k name"
 	$(PYTHON) -m pytest $(ARGS)
+
+web: ## build web/ into the API package, which serves it and ships it in its wheel
+	cd web && npm ci && npm run build
+	rm -rf $(WEB_TARGET)
+	cp -R web/dist $(WEB_TARGET)
