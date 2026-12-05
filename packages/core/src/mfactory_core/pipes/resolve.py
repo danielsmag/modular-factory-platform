@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from mfactory_core.pipes.graph import graph_problems
 from mfactory_core.pipes.model import (
     BUILTIN_FILE_LABEL,
     Declaration,
@@ -150,7 +151,8 @@ def _build(merged: _Merged) -> tuple[Pipeline | None, list[str]]:
         steps=steps,
         extends=merged.extends,
     )
-    return pipeline, []
+    found = graph_problems(pipeline, where)
+    return (None, found) if found else (pipeline, [])
 
 
 def resolve(builtin: PipeFile, files: Sequence[PipeFile]) -> PipeSet:
