@@ -135,6 +135,175 @@ def test_extends_problems_are_reported_and_the_pipe_left_out(tmp_path: Path) -> 
         pipes.get("one")
 
 
+# ---- Graph checks ----------------------------------------------------------
+
+GRAPH_CASES: dict[str, tuple[str, str]] = {
+    "edge to an unknown step": (
+        """
+        start: build
+        escalate_to: escalated
+        steps:
+          build: { type: agent, on: { DONE: reviw } }
+          escalated: { type: human, on: { DONE: done } }
+        """,
+        'the DONE edge points at unknown step "reviw". Steps: build, escalated; end states: done, failed, rejected',
+    ),
+    "step with no edges": (
+        """
+        start: build
+        escalate_to: escalated
+        steps:
+          build: { type: agent }
+          escalated: { type: human, on: { DONE: done } }
+        """,
+        'step "build" has no edges',
+    ),
+    "disabled step with no skip": (
+        """
+        start: build
+        escalate_to: escalated
+        steps:
+          build: { type: agent, enabled: false, on: { DONE: done } }
+          escalated: { type: human, on: { DONE: done } }
+        """,
+        'step "build" is off, so `skip` must name the outcome it continues with: DONE',
+    ),
+    "start names no step": (
+        """
+        start: intake
+        escalate_to: escalated
+        steps:
+          build: { type: agent, on: { DONE: done } }
+          escalated: { type: human, on: { DONE: done } }
+        """,
+        'start = "intake" is not a step',
+    ),
+    "escalate_to is not a human step": (
+        """
+        start: build
+        escalate_to: build
+        steps:
+          build: { type: agent, on: { DONE: done } }
+        """,
+        'escalate_to = "build" must be an enabled human step',
+    ),
+    "escalate_to is a disabled human step": (
+        """
+        start: build
+        escalate_to: escalated
+        steps:
+          build: { type: agent, on: { DONE: done } }
+          escalated: { type: human, enabled: false, skip: DONE, on: { DONE: done } }
+        """,
+        'escalate_to = "escalated" must be an enabled human step',
+    ),
+    "unreachable step": (
+        """
+        start: build
+        escalate_to: escalated
+        steps:
+          build: { type: agent, on: { DONE: done } }
+          orphan: { type: agent, on: { DONE: done } }
+          escalated: { type: human, on: { DONE: done } }
+        """,
+        'step "orphan" can\'t be reached from start = "build"',
+    ),
+    "loop with no max": (
+        """
+        start: build
+        escalate_to: escalated
+        steps:
+          build: { type: agent, on: { READY: gate } }
+          gate: { type: checks, on: { PASS: done, FAIL: build } }
+          escalated: { type: human, on: { DONE: done } }
+        """,
+        "the loop build -> gate -> build has no edge with max",
+    ),
+    "loop through a disabled step ignores its max": (
+        """
+        start: build
+        escalate_to: escalated
+        steps:
+          build: { type: agent, on: { READY: gate } }
+          gate: { type: checks, enabled: false, skip: FAIL, on: { PASS: done, FAIL: { to: build, max: 2 } } }
+          escalated: { type: human, on: { DONE: done } }
+        """,
+        "the loop build -> gate -> build has no edge with max",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(GRAPH_CASES))
+def test_a_broken_graph_is_reported_and_the_pipe_left_out(tmp_path: Path, case: str) -> None:
+    body, expected = GRAPH_CASES[case]
+    indented: str = "\n".join("    " + line for line in dedent(body).splitlines())
+    write(tmp_path, "broken.yaml", "pipes:\n  broken:\n" + indented)
+    pipes = load_pipes(tmp_path)
+    assert list(pipes.pipelines) == ["default"]
+    assert [p for p in pipes.problems if expected in p], pipes.problems
+    assert all(p.startswith('factory/pipes/broken.yaml: pipe "broken"') for p in pipes.problems)
+
+
+def test_a_loop_through_a_human_step_or_an_edge_with_max_is_finite(tmp_path: Path) -> None:
+    write(tmp_path, "review.yaml", REVIEW_YAML)  # build -> review -> build, through a person
+    write(
+        tmp_path,
+        "gated.yaml",
+        """
+        pipes:
+          gated:
+            start: build
+            escalate_to: escalated
+            steps:
+              build: { type: agent, on: { READY: gate } }
+              gate: { type: checks, on: { PASS: done, FAIL: { to: build, max: 2 } } }
+              escalated: { type: human, on: { DONE: done } }
+        """,
+    )
+    pipes = load_pipes(tmp_path)
+    assert pipes.problems == ()
+    assert set(pipes.pipelines) == {"default", "review-only", "gated"}
+
+
+def test_a_hand_merge_reaches_the_step_after_a_disabled_merge(tmp_path: Path) -> None:
+    write(
+        tmp_path,
+        "merge.yaml",
+        """
+        pipes:
+          by-hand:
+            start: build
+            escalate_to: escalated
+            steps:
+              build: { type: agent, on: { READY: merge } }
+              merge: { type: merge, enabled: false, skip: MERGED, on: { MERGED: verify, FAILED: escalated } }
+              verify: { type: verify, on: { PASS: done, FAIL: failed, BLOCKED: escalated } }
+              escalated: { type: human, on: { DONE: done } }
+        """,
+    )
+    assert load_pipes(tmp_path).problems == ()
+
+
+def test_an_extending_pipe_is_checked_once_merged(tmp_path: Path) -> None:
+    write(
+        tmp_path,
+        "lint.yaml",
+        """
+        pipes:
+          lint:
+            extends: factory:default
+            steps:
+              lint: { type: checks, on: { PASS: review, FAIL: { to: build, max: 2 } } }
+        """,
+    )
+    pipes = load_pipes(tmp_path)
+    assert "lint" not in pipes.pipelines
+    assert pipes.problems == (
+        'factory/pipes/lint.yaml: pipe "lint" step "lint" can\'t be reached from start = "intake". '
+        "Point an edge at it, or set enabled: false",
+    )
+
+
 # ---- Python ----------------------------------------------------------------
 
 

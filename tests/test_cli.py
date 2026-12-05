@@ -74,6 +74,17 @@ def test_validate_fails_on_a_broken_file_and_marks_it(tmp_path: Path) -> None:
     assert run(tmp_path, "pipes", "list")[0] == 0  # listing still works, with the problem on stderr
 
 
+def test_validate_fails_on_a_pipe_whose_graph_is_broken(tmp_path: Path) -> None:
+    run(tmp_path, "init")
+    (tmp_path / "factory/pipes/typo.yaml").write_text(
+        "pipes:\n  typo:\n    extends: factory:default\n    steps:\n      spec: { on: { DONE: biuld } }\n"
+    )
+    code, out, err = run(tmp_path, "pipes", "validate")
+    assert code == 1
+    assert "error  factory/pipes/typo.yaml" in out
+    assert 'the DONE edge points at unknown step "biuld"' in err
+
+
 def test_show_prints_a_pipe_as_yaml_or_json(tmp_path: Path) -> None:
     run(tmp_path, "init")
     code, out, _ = run(tmp_path, "pipes", "show", "hotfix")
