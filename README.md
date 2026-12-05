@@ -42,6 +42,10 @@ The page needs a server that answers the dashboard's GET routes (`/projects.json
 modular-factory's `mfactory dashboard` through `API_URL`.
 
 ```bash
+# Everything in one process, for a home repository (`mfactory home init` makes one): http://127.0.0.1:4747
+uv sync --all-packages && (cd web && npm install && npm run build)
+cd ~/my-home && uv run --project ~/path/to/modular-factory-platform mfactory start
+
 # API: http://127.0.0.1:4747 (see packages/api/README.md)
 uv sync --all-packages && uv run mfactory-api
 

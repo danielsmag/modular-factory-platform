@@ -330,12 +330,19 @@ dependencies = [
     { name = "mfactory-core" },
 ]
 
+[package.optional-dependencies]
+server = [
+    { name = "mfactory-api" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.2" },
+    { name = "mfactory-api", marker = "extra == 'server'", editable = "packages/api" },
     { name = "mfactory-connections", editable = "packages/connections" },
     { name = "mfactory-core", editable = "packages/core" },
 ]
+provides-extras = ["server"]
 
 [[package]]
 name = "mfactory-connections"
