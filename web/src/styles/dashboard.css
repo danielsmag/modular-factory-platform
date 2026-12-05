@@ -880,3 +880,24 @@ button.kpi:hover { border-color: var(--accent); background: var(--hover); }
 .copy:hover { background: var(--btn-hover); }
 .notify-toggle { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px; color: var(--text-2); }
 .planner-flag { margin-left: 4px; }
+
+/* Settings tabs and the Connections page */
+.settings-tabs { margin: 0 0 16px; }
+.btn { font: 500 12px/20px var(--sans); color: var(--text); padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); white-space: nowrap; }
+.btn:hover { background: var(--hover); }
+.btn:disabled { opacity: .6; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.danger { color: var(--bad); }
+.conn-form { margin: 0 0 16px; }
+.conn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px 16px; margin: 8px 0 12px; }
+.conn-field { display: grid; gap: 4px; }
+.conn-label { font: 500 12px/16px var(--sans); color: var(--text-2); }
+.conn-req { color: var(--bad); }
+.conn-help { font-size: var(--fs-floor); }
+.conn-field input, .conn-field select { font: var(--fs-body)/20px var(--sans); color: var(--text); background: var(--bg, transparent); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 8px; }
+.conn-field input:focus, .conn-field select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.conn-actions { display: flex; gap: 8px; }
+.conn-row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.conn-table td { vertical-align: middle; }
+.conn-inline { margin: 0; }

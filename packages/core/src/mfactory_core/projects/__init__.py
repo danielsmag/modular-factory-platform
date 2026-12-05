@@ -1,10 +1,11 @@
 """Project subscriptions: the GitHub repositories the platform follows, in the home repository's ``projects/``.
 
-Subscription files import ``Project`` from here to declare projects in Python. Core calls
-``load_projects`` to read every subscription of a home repository.
+Subscription files declare projects in Python with ``mfactory.sdk.Project``, also exported here so
+files written before the SDK still load. Core calls ``load_projects`` to read every subscription of
+a home repository.
 """
 
-from mfactory_core.projects.dsl import Project, ProjectDefinitionError
+from mfactory.sdk.projects import Project, ProjectDefinitionError
 from mfactory_core.projects.loader import FOLDER, ProjectLoader, build_project_loader, load_projects
 from mfactory_core.projects.model import ProjectError, ProjectFile, ProjectNotFoundError, ProjectSet, Subscription
 

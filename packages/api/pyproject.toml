@@ -11,6 +11,7 @@ license = "GPL-3.0-only"
 dependencies = [
     "dependency-injector>=4.49",
     "fastapi>=0.165",
+    "mfactory-connections",
     "mfactory-core",
     "uvicorn>=0.55",
 ]
@@ -19,6 +20,7 @@ dependencies = [
 mfactory-api = "mfactory_api.__main__:main"
 
 [tool.uv.sources]
+mfactory-connections = { workspace = true }
 mfactory-core = { workspace = true }
 
 [tool.hatch.build.targets.wheel]

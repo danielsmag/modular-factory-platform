@@ -2,7 +2,7 @@
 
 A pipe file in ``factory/pipes/`` declares pipes the way ``with DAG(...)`` does::
 
-    from mfactory_core.pipes import Pipe, agent, human, override
+    from mfactory.sdk import Pipe, agent, human, override
 
     with Pipe("hotfix", extends="default", description="Small fixes, no spec"):
         override("spec", enabled=False, skip="DONE")
@@ -24,13 +24,13 @@ from contextvars import ContextVar, Token
 from types import TracebackType
 from typing import Any, Literal, Self
 
-from mfactory_core.pipes.model import PipeError
+from mfactory.sdk.errors import DefinitionError
 
 type StepKind = Literal["agent", "checks", "review", "human", "merge", "verify"]
 type Target = StepRef | str
 
 
-class PipeDefinitionError(PipeError):
+class PipeDefinitionError(DefinitionError):
     """A Python pipe file builds a pipe the wrong way."""
 
 
@@ -214,7 +214,7 @@ _REGISTRY: ContextVar[_Registry | None] = ContextVar("mfactory_pipe_registry", d
 
 @contextmanager
 def collecting() -> Iterator[_Registry]:
-    """Collect every ``Pipe`` created inside the block. The loader wraps a pipe file in it."""
+    """Collect every ``Pipe`` created inside the block. ``mfactory.sdk.runner`` wraps a pipe file in it."""
     registry = _Registry()
     token: Token[_Registry | None] = _REGISTRY.set(registry)
     try:

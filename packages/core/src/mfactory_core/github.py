@@ -1,7 +1,8 @@
 """Reading GitHub repositories through the REST API, with the standard library only.
 
-The token comes from ``MFACTORY_GITHUB_TOKEN``, else ``GITHUB_TOKEN``, else ``gh auth token`` when the
-GitHub CLI is installed and logged in. Without one, GitHub allows 60 requests an hour, and only public
+The API takes the token from the ``github_default`` connection when there is one. Otherwise it comes
+from ``MFACTORY_GITHUB_TOKEN``, else ``GITHUB_TOKEN``, else ``gh auth token`` when the GitHub CLI is
+installed and logged in. Without one, GitHub allows 60 requests an hour, and only public
 repositories can be read.
 """
 
@@ -22,7 +23,7 @@ API_VERSION: Final = "2022-11-28"
 USER_AGENT: Final = "mfactory-platform"
 TIMEOUT_SECONDS: Final = 15.0
 
-type TokenSource = Literal["MFACTORY_GITHUB_TOKEN", "GITHUB_TOKEN", "gh", "none"]
+type TokenSource = Literal["connection", "MFACTORY_GITHUB_TOKEN", "GITHUB_TOKEN", "gh", "none"]
 
 
 class GitHubError(FactoryError):
@@ -92,9 +93,12 @@ def _run_gh(command: list[str]) -> str | None:
 class HttpGitHubClient:
     """The REST API over ``urllib``. One request for a head; a few, only when the commit changed, for a folder."""
 
-    def __init__(self, api_url: str, token: str | None, *, timeout: float = TIMEOUT_SECONDS) -> None:
+    def __init__(
+        self, api_url: str, token: str | None | Callable[[], str | None], *, timeout: float = TIMEOUT_SECONDS
+    ) -> None:
+        """``token`` is the token, or a function asked before each request, so a changed connection is used at once."""
         self._api = api_url.rstrip("/")
-        self._token = token
+        self._token: Callable[[], str | None] = token if callable(token) else (lambda: token)
         self._timeout = timeout
 
     def head(self, repo: str, branch: str | None) -> str:
@@ -124,22 +128,25 @@ class HttpGitHubClient:
 
     def _get(self, path: str, accept: str, repo: str) -> bytes:
         headers: dict[str, str] = {"Accept": accept, "X-GitHub-Api-Version": API_VERSION, "User-Agent": USER_AGENT}
-        if self._token:
-            headers["Authorization"] = f"Bearer {self._token}"
+        token: str | None = self._token()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         request = urllib.request.Request(self._api + path, headers=headers)  # noqa: S310 - the configured API URL
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:  # noqa: S310
                 body: bytes = response.read()
                 return body
         except urllib.error.HTTPError as e:
-            raise GitHubError(_explain(repo, e.code, e.headers, self._token is not None), e.code) from None
+            raise GitHubError(_explain(repo, e.code, e.headers, token is not None), e.code) from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             reason: object = getattr(e, "reason", e)
             raise GitHubError(f"{repo}: could not reach {self._api}: {reason}") from None
 
 
 def _explain(repo: str, status: int, headers: Mapping[str, str], has_token: bool) -> str:
-    login: str = "set MFACTORY_GITHUB_TOKEN, or log in with `gh auth login`"
+    login: str = (
+        "update the github_default connection in Settings, set MFACTORY_GITHUB_TOKEN, or log in with `gh auth login`"
+    )
     if status == 401:
         return f"{repo}: GitHub refused the token (401). It may have expired: {login}"
     if status in (403, 429) and headers.get("x-ratelimit-remaining") == "0":

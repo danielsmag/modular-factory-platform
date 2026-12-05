@@ -6,16 +6,8 @@ from textwrap import dedent
 
 import pytest
 
-from mfactory_core.pipes import (
-    Pipe,
-    PipeDefinitionError,
-    PipeNotFoundError,
-    PythonReader,
-    agent,
-    dump_yaml,
-    load_pipes,
-    pipes_report,
-)
+from mfactory.sdk import Pipe, PipeDefinitionError, agent
+from mfactory_core.pipes import PipeNotFoundError, PythonReader, dump_yaml, load_pipes, pipes_report
 from mfactory_core.pipes.python_format import RunResult
 
 REVIEW_YAML = """
@@ -44,7 +36,7 @@ pipes:
 """
 
 REVIEW_PY = """
-from mfactory_core.pipes import Pipe, agent, human
+from mfactory.sdk import Pipe, agent, human
 
 with Pipe("review-only", description="An agent builds, a person reviews.", escalate_to="escalated"):
     build = agent("build", tools=("Edit", "Bash"))
@@ -335,7 +327,7 @@ def test_a_python_file_builds_many_pipes_with_its_helpers(tmp_path: Path) -> Non
         """
         from _services import SERVICES
         from steps.prompts import scope
-        from mfactory_core.pipes import Pipe, agent, override
+        from mfactory.sdk import Pipe, agent, override
 
         for svc in SERVICES:
             with Pipe(f"{svc}-hotfix", extends="default"):
@@ -368,7 +360,7 @@ def test_a_python_pipe_file_cannot_read_the_callers_environment(
         "env.py",
         """
         import os
-        from mfactory_core.pipes import Pipe
+        from mfactory.sdk import Pipe
         with Pipe("env", extends="default", description=os.environ.get("MF_SECRET", "unseen")):
             pass
         """,
@@ -381,7 +373,7 @@ def test_a_python_pipe_is_checked_against_the_same_schema(tmp_path: Path) -> Non
         tmp_path,
         "odd.py",
         """
-        from mfactory_core.pipes import Pipe, agent
+        from mfactory.sdk import Pipe, agent
         with Pipe("odd", escalate_to="escalated"):
             agent("build", colour="blue")
         """,

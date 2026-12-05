@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
       host: "127.0.0.1",
       port: 5173,
       proxy: {
-        "^/(projects|queue\\.json|planner\\.json|jobs/)": {
+        "^/(projects|queue\\.json|planner\\.json|jobs/|api/)": {
           target,
           changeOrigin: false,
         },

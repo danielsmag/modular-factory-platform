@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mfactory-sdk"
+version = "0.0.0"
+description = "What pipe and project files import: Pipe, Project and the step helpers, as mfactory.sdk."
+requires-python = ">=3.15"
+license = "GPL-3.0-only"
+# Standard library only: user files and the process that runs them need nothing else.
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+# mfactory is a namespace package (no __init__.py), as airflow is for airflow.sdk.
+packages = ["src/mfactory"]

@@ -2,7 +2,7 @@
 
 A file in the home repository's ``projects/`` folder creates ``Project`` objects::
 
-    from mfactory_core.projects import Project
+    from mfactory.sdk import Project
 
     Project("acme/payments-api", tags=["backend", "pci"], teams=["acme/payments"], owners=["dana"])
 
@@ -19,10 +19,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import Any
 
-from mfactory_core.projects.model import ProjectError
+from mfactory.sdk.errors import DefinitionError
 
 
-class ProjectDefinitionError(ProjectError):
+class ProjectDefinitionError(DefinitionError):
     """A Python subscription file declares a project the wrong way."""
 
 
@@ -93,7 +93,7 @@ _REGISTRY: ContextVar[_Registry | None] = ContextVar("mfactory_project_registry"
 
 @contextmanager
 def collecting() -> Iterator[_Registry]:
-    """Collect every ``Project`` created inside the block. The loader wraps a subscription file in it."""
+    """Collect every ``Project`` created inside the block. ``mfactory.sdk.runner`` wraps a file in it."""
     registry = _Registry()
     token: Token[_Registry | None] = _REGISTRY.set(registry)
     try:
