@@ -18,6 +18,7 @@ library and the ways in to it — a CLI, MCP tools, workers, an API and a web fr
 | `packages/store` | Job state: a git branch first, PostgreSQL and object storage later |
 | `packages/worker` | Runs jobs from the queue in a sandbox |
 | `packages/api` | FastAPI: the dashboard's routes and `/api/v1` now; live updates, webhooks, login and roles later |
+| `packages/connections` | Connections: typed credentials, encrypted in PostgreSQL or in AWS Secrets Manager |
 | `packages/evals` | `mfactory eval`: datasets, scorers, compare and gate |
 | `web` | The frontend (see below) |
 | `plugin` | The Claude Code plugin |
