@@ -1,0 +1,56 @@
+"""Connections: named, typed credentials, kept encrypted in PostgreSQL or in a secrets manager.
+
+A connection type is a ``Connection`` subclass in ``types/``; a store is a ``ConnectionStore``
+subclass in ``stores/``. Both register themselves when defined. The platform asks ``Connections``
+(``build_connections``) for a connection by id.
+"""
+
+from mfactory_connections import types as _types  # noqa: F401 - registers the connection types
+from mfactory_connections.base import (
+    CONNECTION_TYPES,
+    MASK,
+    Connection,
+    ConnectionNotFoundError,
+    ConnectionsError,
+    Field,
+    HttpGet,
+    HttpResponse,
+    TestResult,
+    describe_types,
+)
+from mfactory_connections.service import Connections, Listed, build_connections
+from mfactory_connections.stores import STORE_KINDS, ConnectionStore, ReadOnlyStoreError, StoreContext
+from mfactory_connections.stores.postgres import generate_key
+from mfactory_connections.types import (
+    AnthropicConnection,
+    GitHubConnection,
+    HttpConnection,
+    JiraConnection,
+    SlackConnection,
+)
+
+__all__ = [
+    "CONNECTION_TYPES",
+    "MASK",
+    "STORE_KINDS",
+    "AnthropicConnection",
+    "Connection",
+    "ConnectionNotFoundError",
+    "ConnectionStore",
+    "Connections",
+    "ConnectionsError",
+    "Field",
+    "GitHubConnection",
+    "HttpConnection",
+    "HttpGet",
+    "HttpResponse",
+    "JiraConnection",
+    "Listed",
+    "ReadOnlyStoreError",
+    "SlackConnection",
+    "StoreContext",
+    "TestResult",
+    "build_connections",
+    "describe_types",
+    "generate_key",
+]

@@ -8,7 +8,8 @@
     "packages/executors/src",
     "packages/store/src",
     "packages/worker/src",
-    "packages/evals/src"
+    "packages/evals/src",
+    "packages/connections/src"
   ],
   "cursorpyright.analysis.extraPaths": [
     "packages/core/src",
@@ -18,6 +19,7 @@
     "packages/executors/src",
     "packages/store/src",
     "packages/worker/src",
-    "packages/evals/src"
+    "packages/evals/src",
+    "packages/connections/src"
   ]
 }
