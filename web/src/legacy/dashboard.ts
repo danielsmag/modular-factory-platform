@@ -130,7 +130,7 @@ const state = {
   memo: new Map(), jobsStamp: 0, queueStamp: 0,
   pipelines: null, jobSort: prefs.get("mfactory.jobs.sort", { key: "started", dir: -1 }),
   jobFilter: prefs.get("mfactory.jobs.filter", "all"), jobPipe: "all", jobTab: prefs.get("mfactory.job.tab", "graph"),
-  jobNode: null, logType: "all", logView: "trace", telemetry: null, dagZoom: {}, pipeView: prefs.get("mfactory.pipeView", "default"),
+  jobNode: null, logType: "all", logView: "trace", telemetry: null, pipeView: prefs.get("mfactory.pipeView", "default"),
   cfgPipe: prefs.get("mfactory.cfgPipe", "default"), cfgTab: "dag",
   planner: null, plannerNotify: prefs.get(PLANNER_NOTIFY_KEY, false) === true,
   hubStatus: "all", hubTracker: "all",
