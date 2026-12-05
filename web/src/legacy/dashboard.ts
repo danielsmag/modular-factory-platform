@@ -3504,6 +3504,29 @@ function configPipelines(project) {
   return el("div", { class: "panel pipes" }, head, info && info.legacy ? el("p", { class: "notice", text: "factory.toml still has [steps.*]: they override the default pipe. Run `mfactory migrate pipes` to move them to YAML." }) : null,
     el("div", { class: "pipes-body" }, el("div", { class: "pcards" }, rows), detail));
 }
+function pipeProblems() {
+  // Each project whose pipes have problems, with its label when the workspace has more than one.
+  if (!state.workspace) {
+    const problems = (state.pipelines && state.pipelines.problems) || [];
+    return problems.length ? [{ who: "", problems }] : [];
+  }
+  return visibleProjects()
+    .map((project) => ({ who: state.projects.length > 1 ? projectLabel(project) : "", problems: (project.pipelines && project.pipelines.problems) || [] }))
+    .filter((found) => found.problems.length);
+}
+function pipeBanner(view) {
+  // Settings lists every problem in its pipes panel, so the banner shows on the other views.
+  if (view === "config") return null;
+  const found = pipeProblems();
+  if (!found.length) return null;
+  const total = found.reduce((sum, item) => sum + item.problems.length, 0);
+  const first = found[0];
+  return el("div", { class: "banner bad", "aria-label": "Pipe problems" },
+    el("div", {}, el("strong", { text: total + " pipe problem" + (total === 1 ? "" : "s") }),
+      el("span", { text: ". A pipe with a problem does not run. " }),
+      el("a", { href: "#/config", text: "See them in Settings" }), el("span", { text: ", or run " }), el("code", { text: "mfactory pipes validate" }), el("span", { text: "." })),
+    el("div", { class: "mono wrap dim", text: (first.who ? first.who + ": " : "") + first.problems[0] }));
+}
 function configView() {
   const intro = [
     el("h1", { text: "Settings" }),
@@ -3822,6 +3845,8 @@ function render() {
     document.title = `factory · ${state.index.repo}`;
     content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsView(id, project) : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : board();
   }
+  const banner = ready ? pipeBanner(view) : null;
+  if (banner) content = [banner, ...content];
   target.replaceChildren(...content);
   [...target.querySelectorAll(scrollers)].forEach((n, i) => { if (scroll[i]) n.scrollTop = scroll[i]; });
   target.querySelectorAll("[data-scroll-key]").forEach((n) => {
