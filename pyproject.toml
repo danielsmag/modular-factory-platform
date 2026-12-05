@@ -22,6 +22,7 @@ members = [
     "packages/worker",
     "packages/evals",
     "packages/connections",
+    "packages/sdk",
 ]
 
 [dependency-groups]
@@ -49,6 +50,7 @@ src = [
     "packages/worker/src",
     "packages/evals/src",
     "packages/connections/src",
+    "packages/sdk/src",
 ]
 target-version = "py315"
 
@@ -75,4 +77,5 @@ extraPaths = [
     "packages/worker/src",
     "packages/evals/src",
     "packages/connections/src",
+    "packages/sdk/src",
 ]

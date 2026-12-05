@@ -15,6 +15,7 @@ members = [
     "mfactory-evals",
     "mfactory-executors",
     "mfactory-mcp",
+    "mfactory-sdk",
     "mfactory-store",
     "mfactory-worker",
     "modular-factory-platform",
@@ -363,11 +364,15 @@ name = "mfactory-core"
 version = "0.0.0"
 source = { editable = "packages/core" }
 dependencies = [
+    { name = "mfactory-sdk" },
     { name = "pyyaml" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pyyaml", specifier = ">=6" }]
+requires-dist = [
+    { name = "mfactory-sdk", editable = "packages/sdk" },
+    { name = "pyyaml", specifier = ">=6" },
+]
 
 [[package]]
 name = "mfactory-evals"
@@ -401,6 +406,11 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "mfactory-core", editable = "packages/core" }]
+
+[[package]]
+name = "mfactory-sdk"
+version = "0.0.0"
+source = { editable = "packages/sdk" }
 
 [[package]]
 name = "mfactory-store"

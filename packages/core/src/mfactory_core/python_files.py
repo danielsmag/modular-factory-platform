@@ -18,12 +18,12 @@ from pathlib import Path
 from typing import Any, Final, Literal, Protocol
 
 type Collector = Literal["pipes", "projects"]
-"""What the file declares. ``_python_runner`` maps each to the module that collects it."""
+"""What the file declares. ``mfactory.sdk.runner`` maps each to the SDK module that collects it."""
 
 DEFAULT_TIMEOUT_SECONDS: Final = 10.0
 # Only what an interpreter needs to start on each platform. Nothing else is inherited.
 _KEPT_ENVIRONMENT: Final[tuple[str, ...]] = ("SYSTEMROOT",)
-_RUNNER_MODULE: Final = "mfactory_core._python_runner"
+_RUNNER_MODULE: Final = "mfactory.sdk.runner"
 
 
 @dataclass(frozen=True, slots=True)

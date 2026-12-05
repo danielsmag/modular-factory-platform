@@ -16,7 +16,7 @@ so helpers can sit next to the pipes.
 
 ```python
 # factory/pipes/services.py
-from mfactory_core.pipes import Pipe, override
+from mfactory.sdk import Pipe, override
 
 for svc in ("billing", "auth"):
     with Pipe(f"{svc}-hotfix", extends="default"):
@@ -45,7 +45,7 @@ name starting with `_` skipped, a broken file reported while the others load. A 
 (`org/team-slug`) and `owners` (GitHub usernames). In Python:
 
 ```python
-from mfactory_core.projects import Project
+from mfactory.sdk import Project
 
 for name in ("web", "admin"):
     Project(f"acme/{name}", tags=["frontend"], teams=["acme/web"], owners=["noa"])

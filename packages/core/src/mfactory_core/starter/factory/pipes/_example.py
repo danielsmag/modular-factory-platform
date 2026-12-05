@@ -9,7 +9,7 @@ This file makes one pipe per area of the code, each without a spec and with the 
 area. Change AREAS to your project's folders.
 """
 
-from mfactory_core.pipes import Pipe, override
+from mfactory.sdk import Pipe, override
 
 AREAS: dict[str, str] = {
     "docs": "docs/ and Markdown files",

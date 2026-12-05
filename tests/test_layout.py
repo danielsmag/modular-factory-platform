@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 ROOT: Path = Path(__file__).resolve().parent.parent
-PACKAGES: tuple[str, ...] = ("core", "cli", "mcp", "executors", "store", "worker", "api", "evals")
+PACKAGES: tuple[str, ...] = ("sdk", "core", "cli", "mcp", "executors", "store", "worker", "api", "evals")
 SKELETONS: tuple[str, ...] = ("cli", "mcp", "executors", "store", "worker", "evals")
 FOLDERS: tuple[str, ...] = ("plugin", "deploy", "docs", "tests")
 WEB: tuple[str, ...] = (
