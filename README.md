@@ -46,6 +46,10 @@ modular-factory's `mfactory dashboard` through `API_URL`.
 uv sync --all-packages && (cd web && npm install && npm run build)
 cd ~/my-home && uv run --project ~/path/to/modular-factory-platform mfactory start
 
+# The same in Docker, with PostgreSQL, from the docker-compose.yml that `mfactory home init` writes.
+# It installs the wheels of that release (the release workflow attaches them, page included).
+cd ~/my-home && docker compose up -d
+
 # API: http://127.0.0.1:4747 (see packages/api/README.md)
 uv sync --all-packages && uv run mfactory-api
 

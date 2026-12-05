@@ -1,0 +1,69 @@
+# The platform for this home, in Docker: the web page and the API on one port, and PostgreSQL for
+# saved connections. Written by `mfactory home init` for mfactory @VERSION@.
+#
+#   docker compose up -d          then open http://127.0.0.1:4747 (MFACTORY_PORT to change)
+#   docker compose logs -f mfactory
+#   docker compose down           stops it; the database and the install stay in volumes
+#
+# The first start installs mfactory @VERSION@ from its GitHub release into a volume, so it takes a
+# minute; later starts reuse it. To upgrade, change @VERSION@ below and run `docker compose up -d`.
+# Secrets come from .env, next to this file, which git ignores: never put them here.
+name: mfactory
+
+services:
+  mfactory:
+    image: python:3.15-slim
+    working_dir: /home/mfactory
+    volumes:
+      - .:/home/mfactory              # this home: platform.toml and projects/
+      - install:/opt/mfactory
+    environment:
+      MFACTORY_HOME: /home/mfactory
+      MFACTORY__SERVER__HOST: 0.0.0.0
+      MFACTORY__SERVER__PORT: "4747"
+      MFACTORY_API_ALLOWED_HOSTS: 127.0.0.1,localhost
+      MFACTORY_DATABASE_URL: postgresql://mfactory:${POSTGRES_PASSWORD:?missing from .env}@postgres:5432/mfactory
+      MFACTORY_FERNET_KEY: ${MFACTORY_FERNET_KEY:?missing from .env}
+      MFACTORY_GITHUB_TOKEN: ${MFACTORY_GITHUB_TOKEN:-}
+      MFACTORY_VERSION: "@VERSION@"
+      MFACTORY_WHEELS: ${MFACTORY_WHEELS:-https://github.com/danielsmag/modular-factory-platform/releases/download/v@VERSION@}
+    ports:
+      - "127.0.0.1:${MFACTORY_PORT:-4747}:4747"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command:
+      - sh
+      - -ec
+      - |
+        if [ ! -f "/opt/mfactory/installed-$$MFACTORY_VERSION" ]; then
+          echo "Installing mfactory $$MFACTORY_VERSION..."
+          rm -rf /opt/mfactory/* && python -m venv /opt/mfactory
+          /opt/mfactory/bin/pip install --quiet --disable-pip-version-check \
+            "mfactory-sdk @ $$MFACTORY_WHEELS/mfactory_sdk-$$MFACTORY_VERSION-py3-none-any.whl" \
+            "mfactory-core @ $$MFACTORY_WHEELS/mfactory_core-$$MFACTORY_VERSION-py3-none-any.whl" \
+            "mfactory-connections @ $$MFACTORY_WHEELS/mfactory_connections-$$MFACTORY_VERSION-py3-none-any.whl" \
+            "mfactory-api @ $$MFACTORY_WHEELS/mfactory_api-$$MFACTORY_VERSION-py3-none-any.whl" \
+            "mfactory-cli[server] @ $$MFACTORY_WHEELS/mfactory_cli-$$MFACTORY_VERSION-py3-none-any.whl"
+          touch "/opt/mfactory/installed-$$MFACTORY_VERSION"
+        fi
+        exec /opt/mfactory/bin/mfactory start
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: mfactory
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing from .env}
+      POSTGRES_DB: mfactory
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mfactory"]
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  install:
+  postgres-data:

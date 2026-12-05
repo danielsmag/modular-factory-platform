@@ -3,11 +3,13 @@
 #
 #   mfactory projects list       every project this home follows
 #   mfactory projects validate   check every file in projects/
+#   mfactory start               the web page and the API on [server] port
+#   docker compose up -d         the same in Docker, with PostgreSQL (docker-compose.yml)
 #
 # An environment variable MFACTORY__<SECTION>__<KEY> wins over this file, as AIRFLOW__SECTION__KEY
 # does over airflow.cfg: MFACTORY__SERVER__PORT=8080 mfactory start
 #
-# Secrets never go here: this folder is meant for git. The GitHub token is read from
+# Secrets never go here: this folder is meant for git. Docker's go in .env, which git ignores. The GitHub token is read from
 # MFACTORY_GITHUB_TOKEN, or GITHUB_TOKEN.
 
 schema = 1
