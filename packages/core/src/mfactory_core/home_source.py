@@ -1,0 +1,103 @@
+"""The dashboard for a home repository: one project per subscription, read from GitHub.
+
+Each row is the project's pipes and settings, read from its ``factory/`` as downloaded at the tip of
+its branch (``mfactory_core.mirror``), plus what the subscription says: its repository, org, tags,
+teams and owners. A repository that cannot be read shows its error; the others still show.
+Problems with the subscription files themselves go in the answer's ``problems``.
+"""
+
+import threading
+import time
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any, Final
+
+from mfactory_core.dashboard import Planner, Projects, Queue
+from mfactory_core.github import GitHubError, HttpGitHubClient, find_token
+from mfactory_core.home import PlatformSettings, load_platform_settings
+from mfactory_core.mirror import FOLDER as MIRRORED_FOLDER
+from mfactory_core.mirror import Mirrored, RepoMirror
+from mfactory_core.projects import FOLDER, ProjectLoader, Subscription, build_project_loader
+from mfactory_core.repo_source import ProjectRows, empty_row
+
+CACHE: Final = ".cache/repos"  # in the home repository, git-ignored
+NO_TOKEN: Final = (
+    "No GitHub token: only public repositories can be read, and GitHub allows 60 requests an hour. "
+    "Set MFACTORY_GITHUB_TOKEN, or log in with `gh auth login`."
+)
+
+
+class HomeDashboardSource:
+    """Every project the home repository follows. No queue and no planner findings yet."""
+
+    def __init__(
+        self,
+        home: Path,
+        mirror: RepoMirror,
+        *,
+        refresh_seconds: float,
+        loader: ProjectLoader | None = None,
+        rows: ProjectRows | None = None,
+        notices: Sequence[str] = (),
+    ) -> None:
+        self._home = home
+        self._mirror = mirror
+        self._refresh = refresh_seconds
+        self._loader: ProjectLoader = loader or build_project_loader(home)
+        self._rows: ProjectRows = rows or ProjectRows()
+        self._notices: tuple[str, ...] = tuple(notices)
+        # The page polls from several threads; one reader at a time keeps the copies and caches whole.
+        self._lock = threading.Lock()
+
+    def projects(self) -> Projects:
+        with self._lock:
+            found = self._loader.load(self._home / FOLDER, self._home)
+            rows: list[dict[str, Any]] = [self._row(s) for s in found.subscriptions.values()]
+            return Projects(projects=rows, problems=[*self._notices, *found.problems])
+
+    def queue(self) -> Queue:
+        return Queue()
+
+    def planner(self) -> Planner:
+        return Planner()
+
+    def _row(self, subscription: Subscription) -> dict[str, Any]:
+        followed: dict[str, Any] = _subscription_fields(subscription)
+        try:
+            mirrored: Mirrored = self._mirror.get(subscription.repo, subscription.branch, max_age=self._refresh)
+        except (GitHubError, OSError) as e:
+            return empty_row(subscription.name, subscription.name) | followed | {"error": str(e)}
+        # A followed project's settings come from its files only, never from the server's environment.
+        row: dict[str, Any] = self._rows.row(mirrored.root, {}, project_id=subscription.name, name=subscription.name)
+        row |= followed | {"commit": mirrored.commit, "path": ""}
+        notes: list[str] = []
+        if not (mirrored.root / MIRRORED_FOLDER).is_dir():
+            notes.append(f"{subscription.repo} has no {MIRRORED_FOLDER}/ folder: it runs the built-in pipe.")
+        if mirrored.skipped:
+            notes.append(f"Left out (links, submodules or over 1 MB): {', '.join(mirrored.skipped)}")
+        row["notice"] = " ".join(notes) or None
+        return row
+
+
+def _subscription_fields(subscription: Subscription) -> dict[str, Any]:
+    return {
+        "description": subscription.description,
+        "repo": subscription.repo,
+        "org": subscription.org,
+        "url": subscription.url,
+        "branch": subscription.branch,
+        "tags": list(subscription.tags),
+        "teams": list(subscription.teams),
+        "owners": list(subscription.owners),
+        "subscription": subscription.file,
+    }
+
+
+def build_home_source(home: Path, env: Mapping[str, str]) -> HomeDashboardSource:
+    """The home source as the API runs it: settings from ``platform.toml``, the token, the GitHub client."""
+    settings: PlatformSettings = load_platform_settings(home)
+    token = find_token(env, settings.github.api_url)
+    client = HttpGitHubClient(settings.github.api_url, token.value)
+    mirror = RepoMirror(client, home / CACHE, clock=time.monotonic)
+    notices: list[str] = [NO_TOKEN] if token.value is None else []
+    return HomeDashboardSource(home, mirror, refresh_seconds=settings.refresh.seconds, notices=notices)

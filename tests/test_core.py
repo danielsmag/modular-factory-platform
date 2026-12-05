@@ -14,7 +14,7 @@ def test_allowed_hosts_come_from_the_environment() -> None:
 
 def test_the_empty_source_has_nothing_to_show() -> None:
     source = EmptyDashboardSource()
-    assert asdict(source.projects()) == {"projects": [], "plan_usage": None}
+    assert asdict(source.projects()) == {"projects": [], "plan_usage": None, "problems": []}
     assert asdict(source.queue()) == {"rows": [], "errors": []}
     assert source.planner() == Planner()
 

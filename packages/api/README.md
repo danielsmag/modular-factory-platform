@@ -27,6 +27,7 @@ uv run mfactory-api                      # http://127.0.0.1:4747
 | `MFACTORY_API_HOST` | `127.0.0.1` |
 | `MFACTORY_API_PORT` | `4747` |
 | `MFACTORY_API_ALLOWED_HOSTS` | `127.0.0.1,localhost` (comma-separated) |
+| `MFACTORY_HOME` | unset. A home repository: the dashboard shows every project it follows, read from GitHub (wins over `MFACTORY_API_REPO`) |
 | `MFACTORY_API_REPO` | unset: an empty workspace. A repository path: the dashboard shows that project, its settings and its pipes (no jobs yet) |
 
 With the frontend: `cd web && npm run dev` forwards the dashboard's routes to port 4747 by default.
