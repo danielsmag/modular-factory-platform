@@ -21,6 +21,7 @@ members = [
     "packages/store",
     "packages/worker",
     "packages/evals",
+    "packages/connections",
     "packages/sdk",
 ]
 
@@ -48,6 +49,7 @@ src = [
     "packages/store/src",
     "packages/worker/src",
     "packages/evals/src",
+    "packages/connections/src",
     "packages/sdk/src",
 ]
 target-version = "py315"
@@ -74,5 +76,6 @@ extraPaths = [
     "packages/store/src",
     "packages/worker/src",
     "packages/evals/src",
+    "packages/connections/src",
     "packages/sdk/src",
 ]

@@ -4,6 +4,9 @@
 #   mfactory projects list       every project this home follows
 #   mfactory projects validate   check every file in projects/
 #
+# An environment variable MFACTORY__<SECTION>__<KEY> wins over this file, as AIRFLOW__SECTION__KEY
+# does over airflow.cfg: MFACTORY__SERVER__PORT=8080 mfactory start
+#
 # Secrets never go here: this folder is meant for git. The GitHub token is read from
 # MFACTORY_GITHUB_TOKEN, or GITHUB_TOKEN.
 
@@ -18,3 +21,11 @@ schema = 1
 
 [refresh]
 # seconds = 60   # how often each project's repository is checked for a new commit
+
+[connections]
+# stores = ["env", "postgres"]     # lookup order: the first store with the id wins. Also: "aws"
+# default = "postgres"             # where a new connection is saved
+# aws_region = ""                  # default: the AWS chain (AWS_REGION, the profile)
+# aws_prefix = "mfactory/connections/"
+#
+# The postgres store reads MFACTORY_DATABASE_URL and MFACTORY_FERNET_KEY from the environment.

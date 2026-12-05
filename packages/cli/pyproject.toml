@@ -9,13 +9,14 @@ description = "The modular-factory platform's cli package: the mfactory command 
 requires-python = ">=3.15"
 license = "GPL-3.0-only"
 # Core, plus Click for the command line (plan D5). A package that needs another library says so here.
-dependencies = ["click>=8.2", "mfactory-core"]
+dependencies = ["click>=8.2", "mfactory-core", "mfactory-connections"]
 
 [project.scripts]
 mfactory = "mfactory_cli.__main__:main"
 
 [tool.uv.sources]
 mfactory-core = { workspace = true }
+mfactory-connections = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mfactory_cli"]

@@ -95,7 +95,7 @@ def _subscription_fields(subscription: Subscription) -> dict[str, Any]:
 
 def build_home_source(home: Path, env: Mapping[str, str]) -> HomeDashboardSource:
     """The home source as the API runs it: settings from ``platform.toml``, the token, the GitHub client."""
-    settings: PlatformSettings = load_platform_settings(home)
+    settings: PlatformSettings = load_platform_settings(home, env)
     token = find_token(env, settings.github.api_url)
     client = HttpGitHubClient(settings.github.api_url, token.value)
     mirror = RepoMirror(client, home / CACHE, clock=time.monotonic)

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import click
 
+from mfactory_cli.commands.connections import connections
 from mfactory_cli.commands.home import home
 from mfactory_cli.commands.init import init
 from mfactory_cli.commands.pipes import pipes
@@ -45,6 +46,7 @@ def cli(ctx: click.Context, repo: Path | None) -> None:
         click.echo(ctx.get_help())
 
 
+cli.add_command(connections)
 cli.add_command(home)
 cli.add_command(init)
 cli.add_command(pipes)
