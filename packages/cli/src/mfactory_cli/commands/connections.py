@@ -14,6 +14,8 @@ from mfactory_connections import (
     describe_types,
     generate_key,
 )
+from mfactory_connections.stores.postgres import URL_ENV
+from mfactory_core.db import DatabaseSchema
 from mfactory_core.home import load_platform_settings
 
 
@@ -139,6 +141,17 @@ def test(ctx: click.Context, conn_id: str) -> None:
     context.say(f"{'ok' if result.ok else 'failed'}: {result.message}")
     if not result.ok:
         ctx.exit(1)
+
+
+@connections.command("migrate")
+@pass_context
+def migrate(context: Context) -> None:
+    """Apply the PostgreSQL schema (Alembic) for saved connections."""
+    url: str | None = context.env.get(URL_ENV)
+    if not url:
+        raise ConnectionsError(f"the postgres store needs {URL_ENV}, as postgresql://user:password@host:5432/db")
+    DatabaseSchema(url).upgrade()
+    context.say("PostgreSQL schema is current.")
 
 
 @connections.command("generate-key")

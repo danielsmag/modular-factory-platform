@@ -38,12 +38,20 @@ Secrets stay in the environment, never in `platform.toml`:
 | `MFACTORY_CONN_<ID>` | one connection as JSON: `{"conn_type": "github", "token": "..."}` |
 | `AWS_PROFILE`, `AWS_REGION`, … | the aws store, through the usual AWS chain. Needs `mfactory-connections[aws]` |
 
-`deploy/docker-compose.yml` has a `postgres` service for local use.
+`deploy/docker-compose.yml` has a `postgres` service for local use (PostgreSQL 19).
+
+The table is an Alembic revision in `mfactory_core.db` (`packages/core`). The store applies it
+on first use. To apply it before that:
+
+```bash
+mfactory connections migrate
+```
 
 ## CLI
 
 ```bash
 mfactory connections generate-key                 # a new MFACTORY_FERNET_KEY
+mfactory connections migrate                      # apply the Alembic schema
 mfactory connections types                        # every type and its fields
 mfactory connections add github_default --type github   # asks for the token, hidden
 mfactory connections add jira_main --type jira --set url=https://acme.atlassian.net --set email=me@acme.io --store aws

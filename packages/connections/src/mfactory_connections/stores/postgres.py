@@ -3,7 +3,8 @@
 The address is ``MFACTORY_DATABASE_URL`` (``postgresql://user:password@host:5432/db``) and the key is
 ``MFACTORY_FERNET_KEY``; ``mfactory connections generate-key`` prints a new one. Several keys,
 separated by commas, allow rotation as in Airflow: the first encrypts, any of them decrypts. The type
-and description are kept in clear so the list can be shown without decrypting.
+and description are kept in clear so the list can be shown without decrypting. The table comes from
+Alembic (``mfactory connections migrate``); the first use of this store applies it.
 """
 
 import json
@@ -16,20 +17,11 @@ from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 from mfactory_connections.base import Connection, ConnectionsError
 from mfactory_connections.stores.base import ConnectionStore, StoreContext
+from mfactory_core.db import DatabaseSchema
 
 URL_ENV: Final = "MFACTORY_DATABASE_URL"
 KEY_ENV: Final = "MFACTORY_FERNET_KEY"
 TABLE: Final = "mfactory_connections"
-_SCHEMA: Final = f"""
-CREATE TABLE IF NOT EXISTS {TABLE} (
-    conn_id     text PRIMARY KEY,
-    conn_type   text NOT NULL,
-    description text NOT NULL DEFAULT '',
-    secret      bytea NOT NULL,
-    created_at  timestamptz NOT NULL DEFAULT now(),
-    updated_at  timestamptz NOT NULL DEFAULT now()
-)
-"""
 
 
 def generate_key() -> str:
@@ -49,10 +41,11 @@ class PostgresStore(ConnectionStore):
     kind: ClassVar[str] = "postgres"
     label: ClassVar[str] = "PostgreSQL (encrypted)"
 
-    def __init__(self, connect: Callable[[], psycopg.Connection[Any]], crypto: MultiFernet) -> None:
-        self._connect = connect
-        self._crypto = crypto
-        self._ready = False
+    def __init__(self, connect: Callable[[], psycopg.Connection[Any]], crypto: MultiFernet, url: str) -> None:
+        self._connect: Callable[[], psycopg.Connection[Any]] = connect
+        self._crypto: MultiFernet = crypto
+        self._schema: DatabaseSchema = DatabaseSchema(url)
+        self._ready: bool = False
 
     @classmethod
     def from_context(cls, context: StoreContext) -> Self:
@@ -64,15 +57,15 @@ class PostgresStore(ConnectionStore):
             raise ConnectionsError(
                 f"the postgres store needs {KEY_ENV}. Make one with `mfactory connections generate-key`"
             )
-        return cls(lambda: psycopg.connect(url, connect_timeout=5), fernet(keys))
+        return cls(lambda: psycopg.connect(url, connect_timeout=5), fernet(keys), url)
 
     @contextmanager
     def _db(self) -> Iterator[psycopg.Connection[Any]]:
         try:
+            if not self._ready:
+                self._schema.upgrade()
+                self._ready = True
             with self._connect() as db:
-                if not self._ready:
-                    db.execute(_SCHEMA)
-                    self._ready = True
                 yield db
         except psycopg.OperationalError as e:
             raise ConnectionsError(f"cannot reach the database ({URL_ENV}): {str(e).strip().splitlines()[0]}") from None
