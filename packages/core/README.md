@@ -6,7 +6,8 @@ Every other package calls core; none holds rules of its own.
 Plan items: A0 pipes folder, A1 contracts and rules, A2 python steps, A3 shared state and handoff.
 
 Status: started. It holds `Settings`, what the dashboard reads (`Projects`, `Queue`, `Planner`,
-the `DashboardSource` protocol and `EmptyDashboardSource`), and pipes. The engine and state are not here yet.
+the `DashboardSource` protocol and `EmptyDashboardSource`), pipes, and the platform database
+schema (`mfactory_core.db`, Alembic). The engine and state are not here yet.
 
 ## Pipes
 

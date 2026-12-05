@@ -3,6 +3,7 @@
 import json
 import os
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, ClassVar, Self
 
 import pytest
@@ -127,6 +128,21 @@ def test_the_aws_store_keeps_one_secret_per_connection() -> None:
     assert json.loads(client.secrets["team/github_default"])["values"]["token"] == "t2"
     assert [c.conn_id for c in store.list()] == ["github_default"]
     assert store.delete("github_default") and store.get("github_default") is None
+
+
+def test_the_connections_schema_is_an_alembic_revision() -> None:
+    from alembic.script import ScriptDirectory
+
+    from mfactory_core.db import script_location, sqlalchemy_url
+
+    script: ScriptDirectory = ScriptDirectory(script_location())
+    head: str | None = script.get_current_head()
+    assert head == "0001"
+    revision = script.get_revision(head)
+    assert revision is not None and "mfactory_connections" in Path(revision.path).read_text()
+    assert sqlalchemy_url("postgresql://mfactory:secret@127.0.0.1:5432/mfactory") == (
+        "postgresql+psycopg://mfactory:secret@127.0.0.1:5432/mfactory"
+    )
 
 
 @pytest.mark.skipif(not os.environ.get("MFACTORY_TEST_DATABASE_URL"), reason="set MFACTORY_TEST_DATABASE_URL to run")
