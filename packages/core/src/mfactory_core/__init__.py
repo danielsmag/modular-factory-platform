@@ -8,6 +8,7 @@ from mfactory_core.dashboard import (
     Projects,
     Queue,
 )
+from mfactory_core.repo_source import RepoDashboardSource
 from mfactory_core.settings import Settings
 
 __all__ = [
@@ -17,5 +18,6 @@ __all__ = [
     "PlannerCounts",
     "Projects",
     "Queue",
+    "RepoDashboardSource",
     "Settings",
 ]
