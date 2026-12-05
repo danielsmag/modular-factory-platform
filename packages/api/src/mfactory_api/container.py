@@ -8,38 +8,76 @@ provider: ``container.source.override(providers.Object(fake))``.
 """
 
 from collections.abc import Mapping
+from typing import Any
 
 from dependency_injector import containers, providers
+from dependency_injector.providers import Callable, Dependency, Singleton
 from fastapi import FastAPI
+from fastapi.routing import APIRouter
 
 from mfactory_api.app import create_app
+from mfactory_api.routes.connections import ConnectionsState, connections_router
 from mfactory_api.routes.dashboard import dashboard_router
 from mfactory_api.routes.v1 import v1_router
 from mfactory_api.version import package_version
+from mfactory_connections import ConnectionsError, GitHubConnection, build_connections
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
+from mfactory_core.github import Token
+from mfactory_core.home import HomeError, load_platform_settings
 from mfactory_core.home_source import build_home_source
 
+GITHUB_CONNECTION = "github_default"
 
-def dashboard_source(settings: Settings, env: Mapping[str, str]) -> DashboardSource:
+
+def connections_state(settings: Settings, env: Mapping[str, str]) -> ConnectionsState:
+    """The home's connections, or why there are none. A store that cannot start never stops the API."""
+    if settings.home is None:
+        return ConnectionsState(None, "Connections live in a home repository: set MFACTORY_HOME")
+    try:
+        return ConnectionsState(build_connections(load_platform_settings(settings.home, env).connections, env))
+    except (ConnectionsError, HomeError) as e:
+        return ConnectionsState(None, str(e))
+
+
+def _github_token(state: ConnectionsState) -> Token | None:
+    """The ``github_default`` connection's token, or None: no service, no such connection, or a store that is down."""
+    if state.service is None:
+        return None
+    try:
+        found = state.service.find(GITHUB_CONNECTION)
+    except ConnectionsError:
+        return None  # fall back to the environment and gh
+    if found is None or not isinstance(found.connection, GitHubConnection):
+        return None
+    return Token(found.connection.token, "connection")
+
+
+def dashboard_source(settings: Settings, env: Mapping[str, str], connections: ConnectionsState) -> DashboardSource:
     """The home repository ``MFACTORY_HOME`` names, else the repository ``MFACTORY_API_REPO`` names, else nothing."""
     if settings.home is not None:
-        return build_home_source(settings.home, env)
+        return build_home_source(settings.home, env, connection=lambda: _github_token(connections))
     if settings.repo is not None:
         return RepoDashboardSource(settings.repo, env)
     return EmptyDashboardSource()
 
 
 class Container(containers.DeclarativeContainer):
-    env = providers.Dependency(instance_of=Mapping)
+    env: Dependency[Mapping[Any, Any]] = providers.Dependency(instance_of=Mapping)
 
-    settings = providers.Singleton(Settings.from_env, env)
-    source = providers.Singleton(dashboard_source, settings=settings, env=env)
-    version = providers.Callable(package_version)
+    settings: Singleton[Settings] = providers.Singleton(Settings.from_env, env)
+    connections: Singleton[ConnectionsState] = providers.Singleton(connections_state, settings=settings, env=env)
+    source: Singleton[DashboardSource] = providers.Singleton(
+        dashboard_source, settings=settings, env=env, connections=connections
+    )
+    version: Callable[str] = providers.Callable(package_version)
 
-    dashboard = providers.Singleton(dashboard_router, source=source)
-    v1 = providers.Singleton(v1_router, version=version)
+    dashboard: Singleton[APIRouter] = providers.Singleton(dashboard_router, source=source)
+    v1: Singleton[APIRouter] = providers.Singleton(v1_router, version=version)
+    connections_routes: Singleton[APIRouter] = providers.Singleton(connections_router, state=connections)
 
-    app = providers.Singleton(create_app, settings=settings, routers=providers.List(dashboard, v1))
+    app: Singleton[FastAPI] = providers.Singleton(
+        create_app, settings=settings, routers=providers.List(dashboard, v1, connections_routes)
+    )
 
 
 def build_app(env: Mapping[str, str]) -> FastAPI:

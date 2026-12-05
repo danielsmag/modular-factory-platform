@@ -8,12 +8,12 @@ Problems with the subscription files themselves go in the answer's ``problems``.
 
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Final
 
 from mfactory_core.dashboard import Planner, Projects, Queue
-from mfactory_core.github import GitHubError, HttpGitHubClient, find_token
+from mfactory_core.github import GitHubError, HttpGitHubClient, Token, find_token
 from mfactory_core.home import PlatformSettings, load_platform_settings
 from mfactory_core.mirror import FOLDER as MIRRORED_FOLDER
 from mfactory_core.mirror import Mirrored, RepoMirror
@@ -23,7 +23,7 @@ from mfactory_core.repo_source import ProjectRows, empty_row
 CACHE: Final = ".cache/repos"  # in the home repository, git-ignored
 NO_TOKEN: Final = (
     "No GitHub token: only public repositories can be read, and GitHub allows 60 requests an hour. "
-    "Set MFACTORY_GITHUB_TOKEN, or log in with `gh auth login`."
+    "Add a github_default connection in Settings, set MFACTORY_GITHUB_TOKEN, or log in with `gh auth login`."
 )
 
 
@@ -38,14 +38,14 @@ class HomeDashboardSource:
         refresh_seconds: float,
         loader: ProjectLoader | None = None,
         rows: ProjectRows | None = None,
-        notices: Sequence[str] = (),
+        token: Callable[[], Token] | None = None,
     ) -> None:
         self._home = home
         self._mirror = mirror
         self._refresh = refresh_seconds
         self._loader: ProjectLoader = loader or build_project_loader(home)
         self._rows: ProjectRows = rows or ProjectRows()
-        self._notices: tuple[str, ...] = tuple(notices)
+        self._token = token
         # The page polls from several threads; one reader at a time keeps the copies and caches whole.
         self._lock = threading.Lock()
 
@@ -53,7 +53,8 @@ class HomeDashboardSource:
         with self._lock:
             found = self._loader.load(self._home / FOLDER, self._home)
             rows: list[dict[str, Any]] = [self._row(s) for s in found.subscriptions.values()]
-            return Projects(projects=rows, problems=[*self._notices, *found.problems])
+            notices: list[str] = [NO_TOKEN] if self._token is not None and self._token().value is None else []
+            return Projects(projects=rows, problems=[*notices, *found.problems])
 
     def queue(self) -> Queue:
         return Queue()
@@ -93,11 +94,22 @@ def _subscription_fields(subscription: Subscription) -> dict[str, Any]:
     }
 
 
-def build_home_source(home: Path, env: Mapping[str, str]) -> HomeDashboardSource:
-    """The home source as the API runs it: settings from ``platform.toml``, the token, the GitHub client."""
+def build_home_source(
+    home: Path, env: Mapping[str, str], *, connection: Callable[[], Token | None] | None = None
+) -> HomeDashboardSource:
+    """The home source as the API runs it: settings from ``platform.toml``, the token, the GitHub client.
+
+    ``connection`` gives the ``github_default`` connection's token, or None when there is none. It is
+    asked before each request to GitHub, so a connection added in the web is used at once. Without
+    one, the token from the environment or ``gh`` (looked up once) is used.
+    """
     settings: PlatformSettings = load_platform_settings(home, env)
-    token = find_token(env, settings.github.api_url)
-    client = HttpGitHubClient(settings.github.api_url, token.value)
+    url: str = settings.github.api_url
+    fallback: Token = find_token(env, url)
+
+    def current() -> Token:
+        return (connection() if connection else None) or fallback
+
+    client = HttpGitHubClient(url, lambda: current().value)
     mirror = RepoMirror(client, home / CACHE, clock=time.monotonic)
-    notices: list[str] = [NO_TOKEN] if token.value is None else []
-    return HomeDashboardSource(home, mirror, refresh_seconds=settings.refresh.seconds, notices=notices)
+    return HomeDashboardSource(home, mirror, refresh_seconds=settings.refresh.seconds, token=current)

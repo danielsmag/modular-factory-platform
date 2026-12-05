@@ -305,6 +305,7 @@ source = { editable = "packages/api" }
 dependencies = [
     { name = "dependency-injector" },
     { name = "fastapi" },
+    { name = "mfactory-connections" },
     { name = "mfactory-core" },
     { name = "uvicorn" },
 ]
@@ -313,6 +314,7 @@ dependencies = [
 requires-dist = [
     { name = "dependency-injector", specifier = ">=4.49" },
     { name = "fastapi", specifier = ">=0.165" },
+    { name = "mfactory-connections", editable = "packages/connections" },
     { name = "mfactory-core", editable = "packages/core" },
     { name = "uvicorn", specifier = ">=0.55" },
 ]
