@@ -47,16 +47,23 @@ def _imports(roots: list[Path]) -> list[str]:
     return sorted(found)
 
 
-def run(kind: str, path: Path, roots: list[Path]) -> dict[str, Any]:
+def collect(kind: str, path: Path) -> dict[str, Any]:
+    """Run the file in this process and return what it declares, as YAML would hold it. Its errors propagate."""
     collecting: Any = importlib.import_module(_COLLECTORS[kind]).collecting
+    with collecting() as registry:
+        runpy.run_path(str(path), run_name=f"__mfactory_{kind}__")
+        document: dict[str, Any] = registry.document()
+    return document
+
+
+def run(kind: str, path: Path, roots: list[Path]) -> dict[str, Any]:
     for root in reversed(roots):
         sys.path.insert(0, str(root))
     document: dict[str, Any] | None = None
     error: str | None = None
-    with collecting() as registry, redirect_stdout(sys.stderr):
+    with redirect_stdout(sys.stderr):
         try:
-            runpy.run_path(str(path), run_name=f"__mfactory_{kind}__")
-            document = registry.document()
+            document = collect(kind, path)
         except (Exception, SystemExit) as e:  # the file's own errors are what the user needs to see
             error = _describe(e, path)
     return {"document": document, "error": error, "imports": _imports(roots)}

@@ -37,6 +37,7 @@ GITIGNORE_TEXT: Final = (
 )
 CORE_PACKAGE: Final = "mfactory-core"
 UNRELEASED: Final = "0.0.0"
+RELEASES: Final = "https://github.com/danielsmag/modular-factory-platform/releases/download"
 
 
 class HomeError(FactoryError):
@@ -190,6 +191,12 @@ def platform_version() -> str:
     if installed == UNRELEASED and checkout.is_file():
         return checkout.read_text(encoding="utf-8").strip()
     return installed
+
+
+def release_wheel(distribution: str) -> str:
+    """One package's wheel on this version's GitHub release, where the release workflow attaches it."""
+    number: str = platform_version()
+    return f"{RELEASES}/v{number}/{distribution.replace('-', '_')}-{number}-py3-none-any.whl"
 
 
 def compose_text() -> str:

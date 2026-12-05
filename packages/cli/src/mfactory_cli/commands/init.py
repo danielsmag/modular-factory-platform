@@ -4,6 +4,7 @@ import click
 
 from mfactory_cli.context import Context, pass_context
 from mfactory_core.config import SETTINGS_FILE
+from mfactory_core.home import release_wheel
 from mfactory_core.project import init_project
 
 
@@ -25,3 +26,5 @@ def init(context: Context) -> None:
     context.say("Next:")
     context.say(f"  edit {SETTINGS_FILE}, or run `mfactory settings` to see every setting")
     context.say("  add pipes to factory/pipes/ (YAML or Python), then run `mfactory pipes list`")
+    context.say("  for type checks and tests of Python pipes (mfactory.sdk.testing), install the SDK:")
+    context.say(f'    pip install "mfactory-sdk @ {release_wheel("mfactory-sdk")}"')

@@ -51,28 +51,27 @@ jobs:
     needs: release
     runs-on: ubuntu-latest
     steps:
-      - name: Version
-        id: v
-        env:
-          VERSION: ${{ inputs.version }}
-        run: echo "number=${VERSION#v}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
-          ref: v${{ steps.v.outputs.number }}
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
       - uses: astral-sh/setup-uv@v6
-      - name: Build the web page into the API package
-        run: make web
-      - name: Stamp the version on every package
-        env:
-          NUMBER: ${{ steps.v.outputs.number }}
-        run: sed -i "s/^version = \"0.0.0\"/version = \"$NUMBER\"/" packages/*/pyproject.toml
-      - name: Build the wheels
-        run: uv build --all-packages --wheel --out-dir dist
-      - name: Attach them to the release
+      # One run can cut several releases: the input is every tag it cut, such as "v0.14.0 v0.15.0".
+      - name: Build each release's wheels and attach them to it
         env:
           GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ steps.v.outputs.number }}
-        run: gh release upload "v$NUMBER" dist/*.whl --clobber
+          TAGS: ${{ inputs.version }}
+        run: |
+          set -eu
+          git fetch --tags --force origin
+          for tag in $TAGS; do
+            number="${tag#v}"
+            git checkout --force --quiet "$tag"
+            git clean -fdxq -e web/node_modules
+            make web
+            sed -i "s/^version = \"0.0.0\"/version = \"$number\"/" packages/*/pyproject.toml
+            uv build --all-packages --wheel --out-dir "$RUNNER_TEMP/wheels/$tag"
+            gh release upload "$tag" "$RUNNER_TEMP/wheels/$tag"/*.whl --clobber
+          done

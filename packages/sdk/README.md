@@ -25,7 +25,35 @@ for name in ("web", "admin"):
 | `mfactory.sdk` | `Pipe`, `agent`, `human`, `step`, `override`, `StepRef`, `Project`, and the errors |
 | `mfactory.sdk.pipes` | The pipe builder |
 | `mfactory.sdk.projects` | The project builder |
+| `mfactory.sdk.testing` | `pipes_in(path)` and `projects_in(path)`: what one of your files declares, for your own tests |
 | `mfactory.sdk.runner` | Runs one user file in its own process and prints its declaration as JSON. The platform starts it; user files never import it |
+
+## In your project
+
+Install the SDK where your editor and tests run, so they know `Pipe`, `agent` and the rest. It
+ships typed (`py.typed`), so pyright and mypy check your calls. Every release attaches it, and
+`mfactory init` prints the line for its own version:
+
+```bash
+pip install "mfactory-sdk @ https://github.com/danielsmag/modular-factory-platform/releases/download/vX.Y.Z/mfactory_sdk-X.Y.Z-py3-none-any.whl"
+```
+
+Then test your files as `dag.test()` tests a DAG. The file runs in the test's process, with the
+import path the platform gives it (its folder and the one above), so errors keep their traceback:
+
+```python
+# tests/test_pipes.py
+from mfactory.sdk.testing import pipes_in
+
+
+def test_every_area_gets_a_pipe():
+    pipes = pipes_in("factory/pipes/areas.py")
+    assert set(pipes) == {"web-change", "docs-change"}
+    assert "web/" in pipes["web-change"]["steps"]["build"]["context"]
+```
+
+`pipes_in` returns what the file declares, as YAML would hold it. The schema checks are the
+platform's: run `mfactory pipes validate` for those.
 
 The SDK only builds declarations. Core (`mfactory-core`) checks them against its schemas, resolves
 them and runs them. Keeping the two apart means a user file depends on a small package that rarely
