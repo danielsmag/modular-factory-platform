@@ -7,8 +7,10 @@ from pathlib import Path
 
 import click
 
+from mfactory_cli.commands.home import home
 from mfactory_cli.commands.init import init
 from mfactory_cli.commands.pipes import pipes
+from mfactory_cli.commands.projects import projects
 from mfactory_cli.commands.settings import settings
 from mfactory_cli.context import Context, FactoryGroup
 from mfactory_core.config import find_repo
@@ -37,13 +39,16 @@ def cli(ctx: click.Context, repo: Path | None) -> None:
     """The modular-factory platform command line."""
     # A caller (a test) may pass the environment as ``obj``; otherwise it is the process's.
     env: Mapping[str, str] = ctx.obj if isinstance(ctx.obj, Mapping) else os.environ
-    ctx.obj = Context(repo=(repo or find_repo(Path.cwd())).resolve(), env=env)
+    start: Path = (repo or Path.cwd()).resolve()
+    ctx.obj = Context(repo=(repo or find_repo(Path.cwd())).resolve(), env=env, start=start)
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
 
 
+cli.add_command(home)
 cli.add_command(init)
 cli.add_command(pipes)
+cli.add_command(projects)
 cli.add_command(settings)
 
 

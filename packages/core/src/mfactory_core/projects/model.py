@@ -1,0 +1,72 @@
+"""A project subscription: a GitHub repository the platform follows, and who and what it is for.
+
+A subscription file, YAML or Python, produces a ``ProjectFile``: the projects it declares, as written.
+The loader turns each declaration into a ``Subscription``. A ``ProjectSet`` is every subscription of a
+home repository, the files read and the problems found.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from mfactory_core.errors import FactoryError
+
+type FileFormat = str  # "yaml" or "python"
+
+
+class ProjectError(FactoryError):
+    """A subscription cannot be loaded or used."""
+
+
+class ProjectNotFoundError(ProjectError):
+    """No project has the name asked for."""
+
+
+@dataclass(frozen=True, slots=True)
+class Subscription:
+    name: str
+    repo: str
+    """The GitHub repository, as ``owner/name``."""
+    file: str
+    """Where it is declared, relative to the home repository."""
+    description: str = ""
+    branch: str | None = None
+    """None: the repository's default branch."""
+    tags: tuple[str, ...] = ()
+    teams: tuple[str, ...] = ()
+    """GitHub teams, as ``org/team-slug``."""
+    owners: tuple[str, ...] = ()
+    """GitHub usernames."""
+
+    @property
+    def org(self) -> str:
+        """The repository's owner: an organization, or a user for a personal repository."""
+        return self.repo.split("/", 1)[0]
+
+    @property
+    def url(self) -> str:
+        return f"https://github.com/{self.repo}"
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectFile:
+    """One file's projects as written. A broken file declares none."""
+
+    path: str
+    format: FileFormat
+    projects: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    errors: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectSet:
+    subscriptions: Mapping[str, Subscription]
+    files: tuple[ProjectFile, ...] = ()
+    problems: tuple[str, ...] = ()
+
+    def get(self, name: str) -> Subscription:
+        try:
+            return self.subscriptions[name]
+        except KeyError:
+            known: str = ", ".join(self.subscriptions) or "none"
+            raise ProjectNotFoundError(f'no project is named "{name}". Projects: {known}') from None
