@@ -8,6 +8,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv
 ENV UV_PYTHON_DOWNLOADS=never UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
+COPY packages/sdk packages/sdk
 COPY packages/core packages/core
 COPY packages/api packages/api
 RUN uv sync --frozen --no-dev --no-editable --package mfactory-api

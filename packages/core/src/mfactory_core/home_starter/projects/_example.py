@@ -4,7 +4,7 @@ A Python file can declare nothing a YAML file cannot, but loops and helpers keep
 repositories short. It runs in its own process with no environment, so it never sees a token.
 """
 
-from mfactory_core.projects import Project
+from mfactory.sdk import Project
 
 WEB_TEAM = ["acme/web"]
 

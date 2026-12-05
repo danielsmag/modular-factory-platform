@@ -1,6 +1,9 @@
 """Runs one Python file in its own process and prints what it declares as JSON.
 
-``SubprocessRunner`` starts it as ``python -I -m mfactory_core._python_runner KIND FILE ROOT...``,
+User files never import this: the platform does. It lives in the SDK, as Airflow 3's task runner
+does, so the process that runs a user's file needs the SDK and nothing of the platform.
+
+Core's ``SubprocessRunner`` starts it as ``python -I -m mfactory.sdk.runner KIND FILE ROOT...``,
 with no inherited environment. KIND (``pipes`` or ``projects``) picks the module whose
 ``collecting()`` gathers the declarations. The ROOTs go on the import path. The output on stdout is
 one JSON object: ``{"document": {...} | null, "error": str | null, "imports": [paths]}``.
@@ -18,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 # Each kind of file, and the module whose ``collecting()`` gathers what it declares.
-_COLLECTORS: dict[str, str] = {"pipes": "mfactory_core.pipes.dsl", "projects": "mfactory_core.projects.dsl"}
+_COLLECTORS: dict[str, str] = {"pipes": "mfactory.sdk.pipes", "projects": "mfactory.sdk.projects"}
 
 
 def _describe(error: BaseException, path: Path) -> str:
