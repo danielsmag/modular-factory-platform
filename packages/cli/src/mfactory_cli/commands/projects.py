@@ -95,7 +95,7 @@ def validate(ctx: click.Context) -> None:
     """Check platform.toml and every subscription file. Exits 1 when any has a problem, so CI can run it."""
     context: Context = ctx.find_object(Context)  # type: ignore[assignment]
     home = context.home()
-    load_platform_settings(home)  # a bad setting is an error naming the key
+    load_platform_settings(home, context.env)  # a bad setting is an error naming the key
     found: ProjectSet = load_projects(home)
     if not found.files:
         context.say(f"No subscription files in {FOLDER}/.")

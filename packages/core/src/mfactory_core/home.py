@@ -3,6 +3,9 @@
 It holds ``platform.toml`` (the platform's settings) and ``projects/`` (the GitHub repositories it
 follows). Commands find it by ``MFACTORY_HOME``, else by the nearest folder upward with
 ``platform.toml``. ``mfactory home init`` writes a starter one.
+
+An environment variable ``MFACTORY__<SECTION>__<KEY>`` wins over ``platform.toml``, as
+``AIRFLOW__SECTION__KEY`` does over ``airflow.cfg``: ``MFACTORY__SERVER__PORT=8080``.
 """
 
 import tomllib
@@ -17,8 +20,14 @@ from mfactory_core.project import InitResult, starter_tree, write_missing
 
 HOME_FILE: Final = "platform.toml"
 HOME_ENV: Final = "MFACTORY_HOME"
+ENV_PREFIX: Final = "MFACTORY__"
 SCHEMA: Final = 1
-_KINDS: Final[dict[type, str]] = {int: "a whole number", str: "a string", bool: "true or false"}
+_KINDS: Final[dict[type, str]] = {
+    int: "a whole number",
+    str: "a string",
+    bool: "true or false",
+    tuple: "a list of strings",
+}
 GITIGNORE_TEXT: Final = "# Repositories the platform downloads, and Python caches.\n.cache/\n__pycache__/\n"
 
 
@@ -43,12 +52,23 @@ class RefreshSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class ConnectionsSettings:
+    stores: tuple[str, ...] = ("env", "postgres")
+    """Where connections are looked up, in order: the first store with the id wins."""
+    default: str = "postgres"
+    """Where a new connection is saved unless another store is chosen."""
+    aws_region: str = ""
+    aws_prefix: str = "mfactory/connections/"
+
+
+@dataclass(frozen=True, slots=True)
 class PlatformSettings:
     """``platform.toml``, by section. A new section is a new field here."""
 
     server: ServerSettings = field(default_factory=ServerSettings)
     github: GitHubSettings = field(default_factory=GitHubSettings)
     refresh: RefreshSettings = field(default_factory=RefreshSettings)
+    connections: ConnectionsSettings = field(default_factory=ConnectionsSettings)
 
 
 def find_home(start: Path, env: Mapping[str, str]) -> Path:
@@ -71,42 +91,84 @@ def find_home(start: Path, env: Mapping[str, str]) -> Path:
     )
 
 
+def _defaults(cls: type[Any]) -> dict[str, Any]:
+    """Each setting of a section, by key, with its default."""
+    defaults: Any = cls()
+    return {f.name: getattr(defaults, f.name) for f in fields(cls)}
+
+
 def _section(cls: type[Any], table: object, name: str, label: str) -> Any:
     if not isinstance(table, dict):
         raise HomeError(f"{label}: {name} must be a table, [{name}]")
-    defaults: Any = cls()
-    known: dict[str, Any] = {f.name: getattr(defaults, f.name) for f in fields(cls)}
+    known: dict[str, Any] = _defaults(cls)
     values: dict[str, Any] = {}
     for key, value in table.items():
         if key not in known:
             raise HomeError(f"{label}: {name}.{key} is not a setting. In [{name}]: {', '.join(known)}")
         wanted: type = type(known[key])
-        if type(value) is not wanted:
+        if wanted is tuple and isinstance(value, list) and all(isinstance(item, str) for item in value):
+            value = tuple(value)  # a TOML array
+        elif type(value) is not wanted:
             raise HomeError(f"{label}: {name}.{key} must be {_KINDS.get(wanted, wanted.__name__)}, not {value!r}")
         values[key] = value
-    return replace(defaults, **values)
+    return replace(cls(), **values)
 
 
-def load_platform_settings(home: Path) -> PlatformSettings:
-    """The settings in ``home``'s ``platform.toml``, over the defaults. Raises HomeError naming the key."""
+def _parse(text: str, wanted: type, variable: str) -> object:
+    """An environment variable's text as the setting's type."""
+    try:
+        if wanted is bool:
+            return {"true": True, "false": False, "1": True, "0": False}[text.strip().lower()]
+        if wanted is int:
+            return int(text)
+        if wanted is tuple:  # comma-separated, as Airflow's list settings are
+            return tuple(item.strip() for item in text.split(",") if item.strip())
+    except KeyError, ValueError:
+        raise HomeError(f"{variable} must be {_KINDS[wanted]}, not {text!r}") from None
+    return text
+
+
+def _env_overrides(env: Mapping[str, str], sections: Mapping[str, type[Any]]) -> dict[str, dict[str, object]]:
+    """Every ``MFACTORY__<SECTION>__<KEY>`` variable, typed, by section. Raises HomeError naming the variable."""
+    overrides: dict[str, dict[str, object]] = {}
+    for variable, text in env.items():
+        if not variable.startswith(ENV_PREFIX):
+            continue
+        name, _, key = variable.removeprefix(ENV_PREFIX).lower().partition("__")
+        if name not in sections:
+            raise HomeError(f"{variable}: [{name}] is not a section. Sections: {', '.join(sections)}")
+        known: dict[str, Any] = _defaults(sections[name])
+        if key not in known:
+            raise HomeError(f"{variable}: {name}.{key} is not a setting. In [{name}]: {', '.join(known)}")
+        overrides.setdefault(name, {})[key] = _parse(text, type(known[key]), variable)
+    return overrides
+
+
+def load_platform_settings(home: Path, env: Mapping[str, str]) -> PlatformSettings:
+    """``home``'s ``platform.toml``, then ``MFACTORY__<SECTION>__<KEY>`` variables, over the defaults.
+
+    Raises HomeError naming the key or the variable.
+    """
     try:
         document: dict[str, Any] = tomllib.loads((home / HOME_FILE).read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise HomeError(f"{home / HOME_FILE} does not exist") from None
     except tomllib.TOMLDecodeError as e:
         raise HomeError(f"{HOME_FILE}: {e}") from e
+    schema: object = document.pop("schema", SCHEMA)
+    if schema != SCHEMA:
+        raise HomeError(f"{HOME_FILE}: schema = {schema!r}, but this version reads schema = {SCHEMA}")
     sections: dict[str, type[Any]] = {
         f.name: type(getattr(PlatformSettings(), f.name)) for f in fields(PlatformSettings)
     }
-    settings: PlatformSettings = PlatformSettings()
-    for name, table in document.items():
-        if name == "schema":
-            if table != SCHEMA:
-                raise HomeError(f"{HOME_FILE}: schema = {table!r}, but this version reads schema = {SCHEMA}")
-            continue
+    for name in document:
         if name not in sections:
             raise HomeError(f"{HOME_FILE}: [{name}] is not a section. Sections: {', '.join(sections)}")
+    settings: PlatformSettings = PlatformSettings()
+    for name, table in document.items():
         settings = replace(settings, **{name: _section(sections[name], table, name, HOME_FILE)})
+    for name, values in _env_overrides(env, sections).items():
+        settings = replace(settings, **{name: replace(getattr(settings, name), **values)})
     return settings
 
 
