@@ -43,5 +43,36 @@ jobs:
           RELEASE_SHA: ${{ inputs.sha }}
         run: python scripts/cut_release.py
 
-  # modular-factory also publishes to PyPI here. This repository has no Python
-  # package yet; copy that job from modular-factory's release.yml when it does.
+  # The wheels, attached to the GitHub release (not PyPI): the docker-compose.yml that
+  # `mfactory home init` writes installs them from there by version. The API's wheel
+  # carries the built web page, so `mfactory start` serves it.
+  wheels:
+    name: wheels ${{ inputs.version }}
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Version
+        id: v
+        env:
+          VERSION: ${{ inputs.version }}
+        run: echo "number=${VERSION#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: v${{ steps.v.outputs.number }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: astral-sh/setup-uv@v6
+      - name: Build the web page into the API package
+        run: make web
+      - name: Stamp the version on every package
+        env:
+          NUMBER: ${{ steps.v.outputs.number }}
+        run: sed -i "s/^version = \"0.0.0\"/version = \"$NUMBER\"/" packages/*/pyproject.toml
+      - name: Build the wheels
+        run: uv build --all-packages --wheel --out-dir dist
+      - name: Attach them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.v.outputs.number }}
+        run: gh release upload "v$NUMBER" dist/*.whl --clobber

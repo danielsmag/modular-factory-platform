@@ -15,9 +15,15 @@ from starlette.types import Scope
 INDEX: Final = "index.html"
 
 
+PACKAGED: Final = Path(__file__).resolve().parent / "ui"
+"""Where ``make web`` copies the build, so it ships inside the package (the release's wheels)."""
+
+
 def default_web_dir() -> Path:
-    """``web/dist`` in the repository this package runs from (packages/api/src/mfactory_api → the root)."""
-    return Path(__file__).resolve().parents[4] / "web" / "dist"
+    """The build inside this package, else ``web/dist`` in the checkout it runs from."""
+    if is_built(PACKAGED):
+        return PACKAGED
+    return Path(__file__).resolve().parents[4] / "web" / "dist"  # packages/api/src/mfactory_api → the root
 
 
 def is_built(folder: Path) -> bool:

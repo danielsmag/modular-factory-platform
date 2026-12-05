@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import yaml
 from click.testing import CliRunner
 
 from mfactory_cli.__main__ import cli
@@ -133,6 +134,11 @@ def test_a_bad_setting_is_an_error_not_a_traceback(tmp_path: Path) -> None:
 def test_home_init_then_projects_list_and_filters(tmp_path: Path) -> None:
     code, out, _ = run(tmp_path, "home", "init")
     assert code == 0 and "created  platform.toml" in out
+    compose = yaml.safe_load((tmp_path / "docker-compose.yml").read_text())
+    pinned: str = (Path(__file__).parent.parent / "VERSION").read_text().strip()
+    assert compose["services"]["mfactory"]["environment"]["MFACTORY_VERSION"] == pinned
+    assert "MFACTORY_FERNET_KEY=" in (tmp_path / ".env").read_text()
+    assert ".env" in (tmp_path / ".gitignore").read_text().splitlines()
     (tmp_path / "projects/_example.py").rename(tmp_path / "projects/acme.py")
 
     code, out, err = run(tmp_path, "projects", "list")

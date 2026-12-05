@@ -8,9 +8,12 @@ An environment variable ``MFACTORY__<SECTION>__<KEY>`` wins over ``platform.toml
 ``AIRFLOW__SECTION__KEY`` does over ``airflow.cfg``: ``MFACTORY__SERVER__PORT=8080``.
 """
 
+import base64
+import secrets
 import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, replace
+from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
 from typing import Any, Final
@@ -28,7 +31,12 @@ _KINDS: Final[dict[type, str]] = {
     bool: "true or false",
     tuple: "a list of strings",
 }
-GITIGNORE_TEXT: Final = "# Repositories the platform downloads, and Python caches.\n.cache/\n__pycache__/\n"
+GITIGNORE_TEXT: Final = (
+    "# Repositories the platform downloads, Python caches, and the secrets docker-compose.yml reads.\n"
+    ".cache/\n__pycache__/\n.env\n"
+)
+CORE_PACKAGE: Final = "mfactory-core"
+UNRELEASED: Final = "0.0.0"
 
 
 class HomeError(FactoryError):
@@ -172,12 +180,56 @@ def load_platform_settings(home: Path, env: Mapping[str, str]) -> PlatformSettin
     return settings
 
 
+def platform_version() -> str:
+    """The installed version; in a checkout, where packages say 0.0.0, the release in its VERSION file."""
+    try:
+        installed: str = version(CORE_PACKAGE)
+    except PackageNotFoundError:
+        installed = UNRELEASED
+    checkout: Path = Path(__file__).resolve().parents[4] / "VERSION"  # mfactory_core/src/core/packages/root
+    if installed == UNRELEASED and checkout.is_file():
+        return checkout.read_text(encoding="utf-8").strip()
+    return installed
+
+
+def compose_text() -> str:
+    """``docker-compose.yml``: the platform for this home, pinned to this version."""
+    template: str = files("mfactory_core").joinpath("home_templates/docker-compose.yml").read_text(encoding="utf-8")
+    return template.replace("@VERSION@", platform_version())
+
+
+def env_text() -> str:
+    """``.env``: the secrets ``docker-compose.yml`` reads, made here so each home has its own."""
+    fernet_key: str = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
+    return (
+        "# Secrets for docker-compose.yml, made by `mfactory home init`. Git ignores this file: never commit it.\n"
+        f"POSTGRES_PASSWORD={secrets.token_urlsafe(24)}\n"
+        "# Encrypts saved connections. Losing it loses them; changing it makes them unreadable.\n"
+        f"MFACTORY_FERNET_KEY={fernet_key}\n"
+        "# Reads private repositories, and more than GitHub's 60 requests an hour without one.\n"
+        "# MFACTORY_GITHUB_TOKEN=\n"
+    )
+
+
 def home_starter_files() -> dict[str, Callable[[], str]]:
     """Every file ``home init`` writes, by path from the home repository."""
-    written: dict[str, Callable[[], str]] = {".gitignore": lambda: GITIGNORE_TEXT}
+    written: dict[str, Callable[[], str]] = {
+        ".gitignore": lambda: GITIGNORE_TEXT,
+        ".env": env_text,
+        "docker-compose.yml": compose_text,
+    }
     return written | starter_tree(files("mfactory_core").joinpath("home_starter"), "")
 
 
 def init_home(home: Path) -> list[InitResult]:
-    """Write the starter files that are missing under ``home``. Existing files are kept as they are."""
-    return write_missing(home, home_starter_files())
+    """Write the starter files that are missing under ``home``. Existing files are kept as they are.
+
+    The one change to an existing file: ``.gitignore`` gets ``.env`` if it lacks it, so the secrets
+    written next to it are never committed.
+    """
+    results: list[InitResult] = write_missing(home, home_starter_files())
+    ignore: Path = home / ".gitignore"
+    lines: list[str] = ignore.read_text(encoding="utf-8").splitlines()
+    if ".env" not in (line.strip() for line in lines):
+        ignore.write_text("\n".join([*lines, ".env"]) + "\n", encoding="utf-8")
+    return results

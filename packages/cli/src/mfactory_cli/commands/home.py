@@ -19,7 +19,8 @@ def home() -> None:
 def init(context: Context, path: Path | None) -> None:
     """Write a home repository in PATH (default: MFACTORY_HOME, else this folder).
 
-    Writes platform.toml, projects/ with an example in YAML and one in Python, and .gitignore.
+    Writes platform.toml, projects/ with an example in YAML and one in Python, .gitignore, and
+    docker-compose.yml with its secrets in .env (git-ignored), to run the platform in Docker.
     Never overwrites a file: run it again to put back only what is missing.
     """
     named: str | None = context.env.get(HOME_ENV)
@@ -34,4 +35,7 @@ def init(context: Context, path: Path | None) -> None:
     context.say("Next:")
     context.say("  add the repositories to follow in projects/ (YAML or Python), then run `mfactory projects list`")
     context.say(f"  commands find this home from inside it, or with {HOME_ENV}={target}")
-    context.say(f"  keep it in git; secrets never go in {HOME_FILE}")
+    context.say(
+        "  run the platform: `mfactory start`, or in Docker: `docker compose up -d`, then http://127.0.0.1:4747"
+    )
+    context.say(f"  keep it in git; secrets go in .env (git-ignored), never in {HOME_FILE}")
