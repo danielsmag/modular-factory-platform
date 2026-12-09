@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from mfactory_core.dashboard import Planner, Projects, Queue
+from mfactory_core.factory_files import read_factory_file
 from mfactory_core.github import GitHubError, HttpGitHubClient, Token, find_token
 from mfactory_core.home import PlatformSettings, load_platform_settings
 from mfactory_core.mirror import FOLDER as MIRRORED_FOLDER
@@ -61,6 +62,19 @@ class HomeDashboardSource:
 
     def planner(self) -> Planner:
         return Planner()
+
+    def file(self, project: str, path: str) -> bytes | None:
+        """A file from the project's copy of ``factory/``, the same copy its row was read from."""
+        with self._lock:
+            found = self._loader.load(self._home / FOLDER, self._home)
+            subscription: Subscription | None = found.subscriptions.get(project)
+            if subscription is None:
+                return None
+            try:
+                mirrored: Mirrored = self._mirror.get(subscription.repo, subscription.branch, max_age=self._refresh)
+            except GitHubError, OSError:
+                return None
+            return read_factory_file(mirrored.root, path)
 
     def _row(self, subscription: Subscription) -> dict[str, Any]:
         followed: dict[str, Any] = _subscription_fields(subscription)

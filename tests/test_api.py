@@ -20,6 +20,9 @@ class FakeSource:
     def planner(self) -> Planner:
         return Planner(findings=[{"id": "P1"}])
 
+    def file(self, project: str, path: str) -> bytes | None:
+        return None
+
 
 def make_client(host: str = "127.0.0.1", source: DashboardSource | None = None, version: str = "1.2.3") -> TestClient:
     container = Container(env={})
@@ -105,6 +108,24 @@ def test_with_a_repo_the_workspace_is_that_project_and_its_pipes(tmp_path: Path)
     )
     assert project["graph"]["start"] == "intake"
     assert {"key": "pipes.folder", "value": "factory/pipes", "source": "default"} in project["config"]
+
+
+def test_the_factory_folder_is_listed_and_its_files_served_as_text(tmp_path: Path) -> None:
+    factory: Path = tmp_path / "factory"
+    (factory / "pipes").mkdir(parents=True)
+    (factory / "pipes" / "hotfix.yaml").write_text("pipes:\n  hotfix:\n    extends: default\n")
+    (factory / "factory.local.toml").write_text("token = 'secret'\n")
+    (tmp_path / "README.md").write_text("outside factory/\n")
+    client = repo_client(tmp_path)
+
+    [project] = client.get("/projects.json").json()["projects"]
+    assert project["files"] == [{"path": "factory/pipes/hotfix.yaml", "size": 38}]
+    res = client.get(f"/projects/{tmp_path.name}/files/factory/pipes/hotfix.yaml")
+    assert res.text.startswith("pipes:\n  hotfix:")
+    assert res.headers["content-type"] == "text/plain; charset=utf-8"
+    for hidden in ("factory/factory.local.toml", "README.md", "factory/../README.md"):
+        assert client.get(f"/projects/{tmp_path.name}/files/{hidden}").status_code == 404
+    assert client.get("/projects/other/files/factory/pipes/hotfix.yaml").status_code == 404
 
 
 def test_a_bad_setting_is_shown_on_the_project_and_the_pipes_still_load(tmp_path: Path) -> None:
