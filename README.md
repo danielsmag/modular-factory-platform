@@ -9,10 +9,11 @@ library and the ways in to it — a CLI, MCP tools, workers, an API and a web fr
 
 ## Install
 
-`mfactory` is on PyPI. It needs Python 3.15; `uv` fetches one if you have none.
+`mfactory` is on PyPI. It needs Python 3.15. Pass `--python 3.15` to `uv`, which downloads that version if you have none;
+without it, `uv` uses the Python it finds first and refuses when that is older.
 
 ```bash
-uv tool install "mfactory[server]"     # or: pipx install "mfactory[server]"
+uv tool install --python 3.15 "mfactory[server]"     # or, with Python 3.15 installed: pipx install "mfactory[server]"
 mfactory home init ~/my-home           # a home repository, with a docker-compose.yml
 cd ~/my-home && mfactory start         # http://127.0.0.1:4747
 ```
