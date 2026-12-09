@@ -9,37 +9,36 @@ library and the ways in to it — a CLI, MCP tools, workers, an API and a web fr
 
 ## Install
 
-The CLI is on PyPI. It needs Python 3.15; `uv` fetches one if you have none.
+`mfactory` is on PyPI. It needs Python 3.15; `uv` fetches one if you have none.
 
 ```bash
-uv tool install "mfactory-cli[server]"     # or: pipx install "mfactory-cli[server]"
-mfactory home init ~/my-home               # a home repository, with a docker-compose.yml
-cd ~/my-home && mfactory start             # http://127.0.0.1:4747
+uv tool install "mfactory[server]"     # or: pipx install "mfactory[server]"
+mfactory home init ~/my-home           # a home repository, with a docker-compose.yml
+cd ~/my-home && mfactory start         # http://127.0.0.1:4747
 ```
 
-`[server]` adds the API and the web page that `mfactory start` serves; leave it out for a CLI that only
-manages a home. Upgrade with `uv tool upgrade mfactory-cli`. The same wheels are attached to each
-GitHub release.
+`[server]` adds the API and the web page that `mfactory start` serves; leave it out for a command line
+that only manages a home. `[aws]` adds the AWS Secrets Manager store for connections. Upgrade with
+`uv tool upgrade mfactory`. Pipe files import `mfactory-sdk`, which is a package of its own so pipe
+authors can install it without the platform. The same two wheels are attached to each GitHub release.
+
+Two PyPI projects, then: `mfactory-sdk`, and `mfactory`, built from `packaging/mfactory` out of the
+sources of `core`, `connections`, `cli` and `api`. Those four stay separate packages in this workspace.
+Their libraries are repeated in `packaging/mfactory/pyproject.toml`; a test fails when one is missing.
 
 ### Publishing (maintainers)
 
-The release workflow's `pypi` job uploads `mfactory-sdk`, `-core`, `-connections`, `-api` and `-cli` with
-PyPI trusted publishing, so no token is stored. Each project has its own GitHub environment, because
-PyPI refuses two pending publishers with the same settings. On pypi.org (Account → Publishing →
-*Add a new pending publisher*), once per project, with owner `danielsmag`, repository
-`modular-factory-platform`, workflow `release.yml`:
+The release workflow's `pypi` job uploads both with PyPI trusted publishing, so no token is stored.
+Each project has its own GitHub environment, because PyPI refuses two pending publishers with the
+same settings. On pypi.org (Account → Publishing → *Add a new pending publisher*), once per project,
+with owner `danielsmag`, repository `modular-factory-platform`, workflow `release.yml`:
 
 | PyPI project | Environment name |
 | --- | --- |
 | `mfactory-sdk` | `pypi-sdk` |
-| `mfactory-core` | `pypi-core` |
-| `mfactory-connections` | `pypi-connections` |
-| `mfactory-api` | `pypi-api` |
-| `mfactory-cli` | `pypi-cli` |
+| `mfactory` | `pypi-mfactory` |
 
-PyPI allows only 3 pending publishers at once. Add three, let a release upload them (they stop being
-pending), then add the other two and rerun that release's failed `pypi` jobs. GitHub creates the
-environments the first time the workflow uses them.
+GitHub creates the environments the first time the workflow uses them.
 
 ## Layout
 

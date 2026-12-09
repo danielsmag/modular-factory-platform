@@ -24,6 +24,8 @@ members = [
     "packages/connections",
     "packages/sdk",
 ]
+# packaging/ holds the `mfactory` distribution for PyPI, built from the packages' sources.
+exclude = ["packaging/*"]
 
 [dependency-groups]
 dev = [

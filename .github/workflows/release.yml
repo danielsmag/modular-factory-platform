@@ -43,10 +43,10 @@ jobs:
           RELEASE_SHA: ${{ inputs.sha }}
         run: python scripts/cut_release.py
 
-  # The wheels, attached to the GitHub release: the docker-compose.yml that `mfactory home init`
-  # writes installs them from there by version. The API's wheel carries the built web page, so
-  # `mfactory start` serves it. The five that make the CLI installable also go to PyPI (the
-  # `pypi` job below); the skeleton packages stay off it until they hold something.
+  # Two wheels per release, attached to the GitHub release and uploaded to PyPI (the `pypi` job below):
+  # `mfactory-sdk`, which pipe authors install on their own, and `mfactory`, built from the sources of
+  # core, connections, cli and api (packaging/mfactory) with the built web page inside. The
+  # docker-compose.yml that `mfactory home init` writes installs them from the release by version.
   wheels:
     name: wheels ${{ inputs.version }}
     needs: release
@@ -72,16 +72,14 @@ jobs:
             git checkout --force --quiet "$tag"
             git clean -fdxq -e web/node_modules
             make web
-            sed -i "s/^version = \"0.0.0\"/version = \"$number\"/" packages/*/pyproject.toml
-            # Pin the sibling packages to this version, so `pip install mfactory-cli` never pairs
-            # a CLI with a core from another release. (`name = "…"` lines are left alone.)
-            NUMBER="$number" perl -pi -e 's/(?<!name = )"(mfactory-(?:sdk|core|connections|api))"/"$1==$ENV{NUMBER}"/g' packages/*/pyproject.toml
-            uv build --all-packages --wheel --out-dir "$RUNNER_TEMP/wheels/$tag"
+            sed -i "s/^version = \"0.0.0\"/version = \"$number\"/" packages/sdk/pyproject.toml packaging/mfactory/pyproject.toml
+            # `mfactory` needs the SDK of its own release, never another one.
+            sed -i "s/\"mfactory-sdk\"/\"mfactory-sdk==$number\"/" packaging/mfactory/pyproject.toml
+            uv build --package mfactory-sdk --wheel --out-dir "$RUNNER_TEMP/wheels/$tag"
+            uv build packaging/mfactory --wheel --out-dir "$RUNNER_TEMP/wheels/$tag"
             gh release upload "$tag" "$RUNNER_TEMP/wheels/$tag"/*.whl --clobber
             mkdir -p "$RUNNER_TEMP/pypi"
-            for name in sdk core connections api cli; do
-              cp "$RUNNER_TEMP/wheels/$tag"/mfactory_"$name"-*.whl "$RUNNER_TEMP/pypi/"
-            done
+            cp "$RUNNER_TEMP/wheels/$tag"/*.whl "$RUNNER_TEMP/pypi/"
           done
       - uses: actions/upload-artifact@v4
         with:
@@ -90,10 +88,10 @@ jobs:
           if-no-files-found: error
 
   # Trusted publishing: PyPI trusts this workflow and one environment per project, so no token is
-  # stored. Each project has its own environment (`pypi-sdk`, `pypi-core`, ...) because PyPI
-  # refuses two pending publishers with the same settings. Set them up on pypi.org (see the README).
-  # A project whose publisher is not set up fails alone; the others still upload, and a rerun of
-  # the failed jobs picks it up later (`skip-existing` skips what is already there).
+  # stored. Each project has its own environment (`pypi-sdk`, `pypi-mfactory`) because PyPI refuses
+  # two pending publishers with the same settings. Set them up on pypi.org (see the README).
+  # A project whose publisher is not set up fails alone; the other still uploads, and a rerun of
+  # the failed job picks it up later (`skip-existing` skips what is already there).
   pypi:
     name: pypi ${{ matrix.name }} ${{ inputs.version }}
     needs: wheels
@@ -104,7 +102,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [sdk, core, connections, api, cli]
+        include:
+          - name: sdk
+            wheel: mfactory_sdk
+          - name: mfactory
+            wheel: mfactory
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -112,10 +114,10 @@ jobs:
           path: dist
       - name: Keep this project's wheels
         env:
-          NAME: ${{ matrix.name }}
+          WHEEL: ${{ matrix.wheel }}
         run: |
           mkdir upload
-          cp dist/mfactory_"$NAME"-*.whl upload/
+          cp dist/"$WHEEL"-[0-9]*.whl upload/
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: upload

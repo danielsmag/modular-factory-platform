@@ -35,7 +35,7 @@ GITIGNORE_TEXT: Final = (
     "# Repositories the platform downloads, Python caches, and the secrets docker-compose.yml reads.\n"
     ".cache/\n__pycache__/\n.env\n"
 )
-CORE_PACKAGE: Final = "mfactory-core"
+CORE_PACKAGE: Final = "mfactory"
 UNRELEASED: Final = "0.0.0"
 RELEASES: Final = "https://github.com/danielsmag/modular-factory-platform/releases/download"
 
