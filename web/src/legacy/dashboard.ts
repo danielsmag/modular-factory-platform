@@ -1,10 +1,12 @@
 // @ts-nocheck
 // The dashboard's imperative renderer, carried over unchanged from the project named in NOTICE. It is being
 // replaced view by view with React components; until then App mounts it with start().
+import { yamlView } from "../lib/code";
 import { el, svg } from "../lib/dom";
 import { dagLegend, dagView, DAG_STATES } from "../lib/dag";
 import { renderMarkdown, splitHeader } from "../lib/markdown";
 import { connectionsView, isEditingConnection } from "../views/connections";
+import { filesSidebar, pipelineRoute, pipelinesView } from "../views/pipelines";
 import { homeBanner, projectsView } from "../views/projects";
 // Everything shown here may come from a GitHub issue, so no markup is ever built
 // from strings: nodes are created one by one and text goes in as text.
@@ -2566,17 +2568,41 @@ function pipelineBlock(project, jobList) {
   return nodes;
 }
 function pipeline() {
-  const nodes = [el("h1", { text: "Pipelines" })];
-  const listed = jobs().filter(matches);
-  if (!state.workspace) return nodes.concat(pipelineBlock(null, listed));
-  const projects = visibleProjects();
-  if (!projects.length) return nodes.concat([el("p", { class: "kempty", text: "No projects yet." })]);
-  projects.forEach((project) => {
-    if (projects.length > 1) nodes.push(el("h2", { class: "block-title", text: project.name || project.id }));
-    if (project.error) nodes.push(el("p", { class: "error", text: String(project.error) }));
-    nodes.push(...pipelineBlock(project, listed.filter((job) => job.project === project.id)));
+  if (!state.workspace) return [el("h1", { text: "Pipelines" }), ...pipelineBlock(null, jobs().filter(matches))];
+  const all = jobs();
+  return pipelinesView(visibleProjects(), pipelineRoute(location.hash), {
+    query: state.query,
+    jobCount: (project, pipe, step) => all.filter((job) => job.project === project && (job.pipeline || "default") === pipe && (!step || job.step === step)).length,
+    label: projectLabel,
+    rerender: render,
+    filesClosed: !filesOpen(),
+    openFiles: () => setFilesOpen(true),
   });
-  return nodes;
+}
+// The Pipelines view's second sidebar: the factory/ folder of each shown project, closed with its button.
+const FILES_KEY = "mfactory.files.open";
+function filesOpen() {
+  return prefs.get(FILES_KEY, true) !== false;
+}
+function setFilesOpen(open) {
+  prefs.set(FILES_KEY, open);
+  render();
+  const target = document.querySelector(open ? "[data-focus='files-close']" : "[data-focus='files-open']");
+  if (target) target.focus({ preventScroll: true });
+}
+function paintFiles(view) {
+  const side = document.getElementById("side2");
+  if (!side) return;
+  const on = view === "pipeline" && state.workspace && filesOpen();
+  document.documentElement.classList.toggle("side2-on", !!on);
+  side.hidden = !on;
+  if (!on) { side.replaceChildren(); return; }
+  const active = document.activeElement;
+  const token = active && side.contains(active) ? focusToken(active) : "";
+  const scroll = side.scrollTop;
+  side.replaceChildren(...filesSidebar(visibleProjects(), pipelineRoute(location.hash), { label: projectLabel, close: () => setFilesOpen(false) }));
+  side.scrollTop = scroll;
+  if (token) restoreFocus(side, token);
 }
 
 // ---- jobs ----
@@ -3425,29 +3451,6 @@ function sourceFilters(rows) {
   })));
 }
 // ---- config: the pipelines (YAML files), then factory.toml's settings ----
-// YAML shown with light colouring: keys, comments, strings, outcomes. Each line is built from text nodes.
-function yamlLine(line) {
-  const out = [];
-  const comment = line.match(/^(\s*)(#.*)$/);
-  if (comment) return [comment[1], el("span", { class: "y-c", text: comment[2] })];
-  const m = line.match(/^(\s*-?\s*)([A-Za-z0-9_.-]+|"[^"]*")(:)(\s*)(.*)$/);
-  if (!m) return [yamlValue(line)];
-  out.push(m[1], el("span", { class: /^[A-Z][A-Z0-9-]*$/.test(m[2]) ? "y-o" : "y-k", text: m[2] }), m[3], m[4]);
-  if (m[5]) out.push(yamlValue(m[5]));
-  return out;
-}
-function yamlValue(text) {
-  const hash = text.search(/\s#/);
-  const value = hash >= 0 ? text.slice(0, hash) : text;
-  const rest = hash >= 0 ? text.slice(hash) : "";
-  const cls = /^\s*("|')/.test(value) ? "y-s" : /^\s*(true|false|\d+)\s*$/.test(value) ? "y-n" : /^\s*[{[]/.test(value) ? "y-f" : "y-v";
-  return el("span", {}, el("span", { class: cls, text: value }), rest ? el("span", { class: "y-c", text: rest }) : null);
-}
-function yamlView(text) {
-  const lines = String(text || "").replace(/\n$/, "").split("\n");
-  return el("pre", { class: "yaml", tabindex: 0 }, lines.map((line, i) => el("span", { class: "y-line" },
-    el("span", { class: "y-no", "aria-hidden": "true", text: String(i + 1) }), el("span", { class: "y-text" }, yamlLine(line)))));
-}
 function configPipelines(project) {
   const info = project ? project.pipelines : state.pipelines;
   const list = project ? pipelinesOf(project) : staticPipelines();
@@ -3854,6 +3857,7 @@ function render() {
   const keyed = new Map([...target.querySelectorAll("[data-scroll-key]")].map((n) => [n.getAttribute("data-scroll-key"), [n.scrollLeft, n.scrollTop]]));
   let content;
   const ready = state.workspace ? !state.error || state.projects.length : !!(state.index && state.graph);
+  paintFiles(ready ? view : "");
   if (!ready) {
     content = state.error
       ? [el("h1", { text: "factory" }), el("div", { class: "notice" },

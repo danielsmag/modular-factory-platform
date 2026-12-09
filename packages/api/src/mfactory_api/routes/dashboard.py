@@ -1,6 +1,6 @@
 """The dashboard's GET routes, at the root where the page asks for them."""
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, HTTPException, Response
 
 from mfactory_core import DashboardSource, Planner, Projects, Queue
 
@@ -27,5 +27,17 @@ def dashboard_router(source: DashboardSource) -> APIRouter:
     def planner(response: Response) -> Planner:
         no_store(response)
         return source.planner()
+
+    @router.get("/projects/{project}/files/{path:path}")
+    def project_file(project: str, path: str) -> Response:
+        """A file the project's row lists in ``files``, as plain text so the browser never runs it."""
+        body: bytes | None = source.file(project, path)
+        if body is None:
+            raise HTTPException(status_code=404, detail=f"{project} has no file {path}")
+        return Response(
+            body,
+            media_type="text/plain; charset=utf-8",
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        )
 
     return router

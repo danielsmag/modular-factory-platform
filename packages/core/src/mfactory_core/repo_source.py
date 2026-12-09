@@ -12,6 +12,7 @@ from typing import Any
 
 from mfactory_core.config import LoadedSettings, PipesSettings, SettingsError, load_settings, setting_specs
 from mfactory_core.dashboard import Planner, Projects, Queue
+from mfactory_core.factory_files import list_factory_files, read_factory_file
 from mfactory_core.pipes import PipeLoader, PipesReport, build_loader, pipes_report
 
 
@@ -34,6 +35,7 @@ def empty_row(project_id: str, name: str) -> dict[str, Any]:
         "concurrency": None,
         "config": None,
         "pipelines": None,
+        "files": [],
     }
 
 
@@ -61,6 +63,7 @@ class ProjectRows:
             "error": error,
             "config": _config_rows(loaded) if loaded else None,
             "pipelines": asdict(report),
+            "files": [asdict(f) for f in list_factory_files(root)],
         }
         default = next((pipe for pipe in report.pipelines if pipe.name == report.default), None)
         if default is not None:
@@ -95,6 +98,9 @@ class RepoDashboardSource:
 
     def planner(self) -> Planner:
         return Planner()
+
+    def file(self, project: str, path: str) -> bytes | None:
+        return read_factory_file(self._repo, path) if project == self._repo.name else None
 
 
 def _config_rows(loaded: LoadedSettings) -> list[dict[str, Any]]:

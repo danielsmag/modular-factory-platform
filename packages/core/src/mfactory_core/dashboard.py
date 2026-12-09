@@ -45,6 +45,10 @@ class DashboardSource(Protocol):
 
     def planner(self) -> Planner: ...
 
+    def file(self, project: str, path: str) -> bytes | None:
+        """One of the files a project row lists in ``files``, or None when the row lists no such file."""
+        ...
+
 
 class EmptyDashboardSource:
     """A workspace with no projects, no queue and no findings."""
@@ -57,3 +61,6 @@ class EmptyDashboardSource:
 
     def planner(self) -> Planner:
         return Planner()
+
+    def file(self, project: str, path: str) -> bytes | None:
+        return None

@@ -56,9 +56,12 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---- shell: sidebar + top bar ---- */
-.app { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; transition: grid-template-columns .16s ease; }
-html.side-closed .app { grid-template-columns: 56px minmax(0, 1fr); }
-.shell { min-width: 0; display: flex; flex-direction: column; }
+.app { display: grid; grid-template-columns: 248px auto minmax(0, 1fr); min-height: 100vh; transition: grid-template-columns .16s ease; }
+html.side-closed .app { grid-template-columns: 56px auto minmax(0, 1fr); }
+/* Placed by column, so the files sidebar's column is empty and takes no room while it is hidden. */
+.app > .side { grid-column: 1; }
+.app > .side2 { grid-column: 2; }
+.shell { grid-column: 3; min-width: 0; display: flex; flex-direction: column; }
 .side {
   position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 4px;
   background: var(--side); border-right: 1px solid var(--line); padding: 12px 8px; min-width: 0;
@@ -607,6 +610,53 @@ footer { margin: 0; padding: 0 24px 24px; color: var(--text-2); font: 12px/18px 
 .y-f { color: var(--text-2); }
 .y-v { color: var(--text); }
 
+/* ---- pipelines: the files sidebar, the pipes table, a pipe's page and a file ---- */
+.side2 {
+  position: sticky; top: 0; height: 100vh; width: 248px; overflow: auto; display: flex; flex-direction: column; gap: 1px;
+  background: var(--side); border-right: 1px solid var(--line); padding: 12px 8px;
+}
+.side2[hidden] { display: none; }
+.side2-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 8px; }
+.side2-title { font: 600 var(--fs-body)/20px var(--sans); }
+.side2-close { width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--radius); color: var(--text-2); font-size: 18px; line-height: 1; }
+.side2-close:hover { background: var(--hover); color: var(--text); }
+.ftree-group { font: 600 12px/20px var(--sans); color: var(--text-2); padding: 12px 8px 4px; }
+.ftree-note { font-size: var(--fs-meta); padding: 4px 8px; margin: 0; }
+.ftree-row {
+  display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px calc(8px + var(--d, 0) * 14px); border-radius: var(--radius);
+  font: 12.5px/20px var(--mono); color: var(--text); text-decoration: none; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ftree-row > span { overflow: hidden; text-overflow: ellipsis; }
+.ftree-row:hover { background: var(--hover); }
+.ftree-row[aria-current="page"] { background: var(--nav-on); font-weight: 600; }
+.ftree-all { font-family: var(--sans); font-size: var(--fs-body); margin-bottom: 4px; }
+.ftree-file { padding-left: calc(22px + var(--d, 0) * 14px); color: var(--text-2); }
+.ftree-file[aria-current="page"] { color: var(--text); }
+.ftree-file.bad { color: var(--st-failed); }
+.ftree-folder > summary { list-style: none; }
+.ftree-folder > summary::-webkit-details-marker { display: none; }
+.ftree-caret { width: 8px; height: 8px; flex: none; border: solid var(--text-2); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); margin-right: 2px; transition: transform .1s; }
+.ftree-folder[open] > summary .ftree-caret { transform: rotate(45deg); }
+.pipes-table .pname { font-weight: 600; color: var(--text); text-decoration: none; }
+.pipes-table .pname:hover { color: var(--accent); }
+.pchip { margin-left: 8px; vertical-align: 1px; }
+.plink { color: var(--accent); text-decoration: none; }
+.plink:hover { text-decoration: underline; }
+table.jobs a.plink { color: var(--accent); font-weight: 400; }
+.bad-text { color: color-mix(in srgb, var(--st-failed) 80%, var(--text-2)); font-size: var(--fs-meta); }
+.pipe-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pipe-title .pchip { margin-left: 0; }
+.pipe-actions { display: flex; gap: 8px; align-items: center; }
+.pipe-actions a.btn { text-decoration: none; }
+.pipe-top { display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; }
+.pipe-top h2 { margin: 0 0 10px; font-size: var(--fs-section); }
+.kv.pipe-kv { font-size: var(--fs-body); gap: 8px 16px; grid-template-columns: repeat(3, max-content minmax(0, 1fr)); }
+h1.mono { font: 600 20px/1.25 var(--mono); }
+.pipes-table .bad-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 52ch; }
+.pipe-tabs-head { align-items: center; margin-bottom: 12px; }
+.code-panel .yaml { max-height: none; padding: 12px 0; }
+.code-msg { padding: 16px; margin: 0; }
+
 /* ---- jobs table ---- */
 .jobs-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .fchips { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -800,6 +850,7 @@ button.kpi:hover { border-color: var(--accent); background: var(--hover); }
   .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .hub-mid, .hub-bottom { grid-template-columns: minmax(0, 1fr); }
   .jobgraph.with-panel { grid-template-columns: minmax(0, 1fr); }
+  .kv.pipe-kv { grid-template-columns: max-content minmax(0, 1fr); }
   .nodepanel { max-height: none; }
 }
 @media (max-width: 900px) {
@@ -810,6 +861,7 @@ button.kpi:hover { border-color: var(--accent); background: var(--hover); }
     border-right: 0; border-bottom: 0;
   }
   .side-foot, .nav-group, .brand-name, .live { display: none; }
+  .side2:not([hidden]) { position: static; width: 100%; height: auto; max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); }
   html.side-closed .app { display: flex; }
   html.side-closed .side { display: none; }
   html.side-closed .nav-label,
