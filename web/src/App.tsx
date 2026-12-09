@@ -7,6 +7,8 @@ function ShellView() {
     <>
       <div className="app">
         <Sidebar />
+        {/* The Pipelines view's files sidebar; the legacy renderer fills it and shows it. */}
+        <aside className="side2" id="side2" aria-label="Files" hidden />
         <div className="shell">
           <Topbar />
           <main className="page" id="view" aria-live="off" />
