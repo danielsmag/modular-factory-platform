@@ -94,7 +94,7 @@ def start(context: Context, host: str | None, port: int | None, web_dir: Path | 
         from mfactory_api import build_app  # noqa: PLC0415
         from mfactory_api.web import default_web_dir  # noqa: PLC0415
     except ImportError:
-        raise click.ClickException("`start` needs the server: install mfactory-cli[server]") from None
+        raise click.ClickException("`start` needs the server: install mfactory[server]") from None
     home: Path = context.home()
     plan: StartPlan = plan_start(
         home, context.env, host=host, port=port, web_dir=web_dir, web=not no_web, default_web=default_web_dir()

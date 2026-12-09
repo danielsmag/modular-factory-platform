@@ -17,7 +17,7 @@ from mfactory_cli.commands.start import start
 from mfactory_cli.context import Context, FactoryGroup
 from mfactory_core.config import find_repo
 
-PACKAGE = "mfactory-cli"
+PACKAGE = "mfactory"
 UNKNOWN = "0.0.0"
 
 

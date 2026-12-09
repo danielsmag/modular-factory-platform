@@ -41,10 +41,7 @@ services:
           rm -rf /opt/mfactory/* && python -m venv /opt/mfactory
           /opt/mfactory/bin/pip install --quiet --disable-pip-version-check \
             "mfactory-sdk @ $$MFACTORY_WHEELS/mfactory_sdk-$$MFACTORY_VERSION-py3-none-any.whl" \
-            "mfactory-core @ $$MFACTORY_WHEELS/mfactory_core-$$MFACTORY_VERSION-py3-none-any.whl" \
-            "mfactory-connections @ $$MFACTORY_WHEELS/mfactory_connections-$$MFACTORY_VERSION-py3-none-any.whl" \
-            "mfactory-api @ $$MFACTORY_WHEELS/mfactory_api-$$MFACTORY_VERSION-py3-none-any.whl" \
-            "mfactory-cli[server] @ $$MFACTORY_WHEELS/mfactory_cli-$$MFACTORY_VERSION-py3-none-any.whl"
+            "mfactory[server] @ $$MFACTORY_WHEELS/mfactory-$$MFACTORY_VERSION-py3-none-any.whl"
           touch "/opt/mfactory/installed-$$MFACTORY_VERSION"
         fi
         exec /opt/mfactory/bin/mfactory start

@@ -36,7 +36,7 @@ Secrets stay in the environment, never in `platform.toml`:
 | `MFACTORY_DATABASE_URL` | the postgres store: `postgresql://user:password@host:5432/db` |
 | `MFACTORY_FERNET_KEY` | the postgres store's key; several, comma-separated, to rotate (the first encrypts) |
 | `MFACTORY_CONN_<ID>` | one connection as JSON: `{"conn_type": "github", "token": "..."}` |
-| `AWS_PROFILE`, `AWS_REGION`, … | the aws store, through the usual AWS chain. Needs `mfactory-connections[aws]` |
+| `AWS_PROFILE`, `AWS_REGION`, … | the aws store, through the usual AWS chain. Needs `mfactory[aws]` |
 
 `deploy/docker-compose.yml` has a `postgres` service for local use (PostgreSQL 19).
 

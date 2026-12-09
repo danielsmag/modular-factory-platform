@@ -2,7 +2,7 @@
 
 from importlib.metadata import PackageNotFoundError, version
 
-PACKAGE = "mfactory-api"
+PACKAGE = "mfactory"
 UNKNOWN = "0.0.0"
 
 
