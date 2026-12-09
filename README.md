@@ -24,10 +24,22 @@ GitHub release.
 ### Publishing (maintainers)
 
 The release workflow's `pypi` job uploads `mfactory-sdk`, `-core`, `-connections`, `-api` and `-cli` with
-PyPI trusted publishing, so no token is stored. Once, for each of those five names, on pypi.org
-(Account → Publishing → *Add a new pending publisher*): owner `danielsmag`, repository
-`modular-factory-platform`, workflow `release.yml`, environment `pypi`. Then create an environment
-named `pypi` in the GitHub repository's settings.
+PyPI trusted publishing, so no token is stored. Each project has its own GitHub environment, because
+PyPI refuses two pending publishers with the same settings. On pypi.org (Account → Publishing →
+*Add a new pending publisher*), once per project, with owner `danielsmag`, repository
+`modular-factory-platform`, workflow `release.yml`:
+
+| PyPI project | Environment name |
+| --- | --- |
+| `mfactory-sdk` | `pypi-sdk` |
+| `mfactory-core` | `pypi-core` |
+| `mfactory-connections` | `pypi-connections` |
+| `mfactory-api` | `pypi-api` |
+| `mfactory-cli` | `pypi-cli` |
+
+PyPI allows only 3 pending publishers at once. Add three, let a release upload them (they stop being
+pending), then add the other two and rerun that release's failed `pypi` jobs. GitHub creates the
+environments the first time the workflow uses them.
 
 ## Layout
 

@@ -89,21 +89,34 @@ jobs:
           path: ${{ runner.temp }}/pypi/*.whl
           if-no-files-found: error
 
-  # Trusted publishing: PyPI trusts this workflow and the `pypi` environment, so no token is
-  # stored. Set that up once on pypi.org, for each of the five projects (see the README).
+  # Trusted publishing: PyPI trusts this workflow and one environment per project, so no token is
+  # stored. Each project has its own environment (`pypi-sdk`, `pypi-core`, ...) because PyPI
+  # refuses two pending publishers with the same settings. Set them up on pypi.org (see the README).
+  # A project whose publisher is not set up fails alone; the others still upload, and a rerun of
+  # the failed jobs picks it up later (`skip-existing` skips what is already there).
   pypi:
-    name: pypi ${{ inputs.version }}
+    name: pypi ${{ matrix.name }} ${{ inputs.version }}
     needs: wheels
     runs-on: ubuntu-latest
-    environment: pypi
+    environment: pypi-${{ matrix.name }}
     permissions:
       id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [sdk, core, connections, api, cli]
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: pypi-wheels
           path: dist
+      - name: Keep this project's wheels
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          mkdir upload
+          cp dist/mfactory_"$NAME"-*.whl upload/
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          packages-dir: dist
+          packages-dir: upload
           skip-existing: true
