@@ -4,8 +4,7 @@ import re
 from pathlib import Path
 
 ROOT: Path = Path(__file__).resolve().parent.parent
-PACKAGES: tuple[str, ...] = ("sdk", "core", "mcp", "executors", "store", "worker", "api", "evals")
-SKELETONS: tuple[str, ...] = ("mcp", "executors", "store", "worker", "evals")
+PACKAGES: tuple[str, ...] = ("sdk", "core", "api", "connections")
 FOLDERS: tuple[str, ...] = ("plugin", "deploy", "docs", "tests")
 WEB: tuple[str, ...] = (
     "index.html",
@@ -39,12 +38,6 @@ def test_the_core_package_is_complete():
         "src/mfactory_core/pipes/builtin/default.yaml",
     ):
         assert (ROOT / "packages" / "core" / name).is_file(), f"packages/core/{name} is missing"
-
-
-def test_every_skeleton_package_is_complete():
-    for name in SKELETONS:
-        for file in ("pyproject.toml", f"src/mfactory_{name}/__init__.py"):
-            assert (ROOT / "packages" / name / file).is_file(), f"packages/{name}/{file} is missing"
 
 
 def test_the_api_package_is_complete():
