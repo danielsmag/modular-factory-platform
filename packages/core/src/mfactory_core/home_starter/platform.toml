@@ -1,20 +1,19 @@
 # The platform's settings. This folder is the home repository, as AIRFLOW_HOME is for Airflow:
-# commands run here (or with MFACTORY_HOME pointing here) find it by this file.
+# docker-compose.yaml mounts it into the platform, which finds it by this file.
 #
-#   mfactory projects list       every project this home follows
-#   mfactory projects validate   check every file in projects/
-#   mfactory start               the web page and the API on [server] port
-#   docker compose up -d         the same in Docker, with PostgreSQL (docker-compose.yml)
+#   docker compose up -d         the web page and the API on http://127.0.0.1:4747, with PostgreSQL
+#   docker compose logs -f       what the platform says, including problems in projects/
 #
 # An environment variable MFACTORY__<SECTION>__<KEY> wins over this file, as AIRFLOW__SECTION__KEY
-# does over airflow.cfg: MFACTORY__SERVER__PORT=8080 mfactory start
+# does over airflow.cfg: MFACTORY__REFRESH__SECONDS=30
 #
-# Secrets never go here: this folder is meant for git. Docker's go in .env, which git ignores. The GitHub token is read from
+# Secrets never go here: this folder is meant for git. They go in .env, which git ignores. The GitHub token is read from
 # MFACTORY_GITHUB_TOKEN, or GITHUB_TOKEN.
 
 schema = 1
 
 [server]
+# Unused in Docker, where the port is MFACTORY_PORT in .env. Kept so older homes still load.
 # host = "127.0.0.1"
 # port = 4747
 

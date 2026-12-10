@@ -16,6 +16,10 @@ dependencies = [
     "uvicorn>=0.55",
 ]
 
+[project.optional-dependencies]
+# The AWS Secrets Manager store for connections. The image installs it.
+aws = ["mfactory-connections[aws]"]
+
 [project.scripts]
 mfactory-api = "mfactory_api.__main__:main"
 
@@ -25,5 +29,3 @@ mfactory-core = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mfactory_api"]
-# The built web page (`make web`). Git ignores it, so it is named here to ship in the wheel.
-artifacts = ["src/mfactory_api/ui/**"]

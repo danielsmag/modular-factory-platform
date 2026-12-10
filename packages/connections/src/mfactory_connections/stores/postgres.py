@@ -1,10 +1,10 @@
 """Connections in the platform's PostgreSQL database, each one's values encrypted with Fernet.
 
 The address is ``MFACTORY_DATABASE_URL`` (``postgresql://user:password@host:5432/db``) and the key is
-``MFACTORY_FERNET_KEY``; ``mfactory connections generate-key`` prints a new one. Several keys,
+``MFACTORY_FERNET_KEY``; ``openssl rand -base64 32 | tr '+/' '-_'`` prints a new one. Several keys,
 separated by commas, allow rotation as in Airflow: the first encrypts, any of them decrypts. The type
 and description are kept in clear so the list can be shown without decrypting. The table comes from
-Alembic (``mfactory connections migrate``); the first use of this store applies it.
+Alembic (``mfactory-init`` runs it); the first use of this store applies it too.
 """
 
 import json
@@ -33,7 +33,7 @@ def fernet(keys: str) -> MultiFernet:
         return MultiFernet([Fernet(key.strip().encode()) for key in keys.split(",") if key.strip()])
     except ValueError as e:
         raise ConnectionsError(
-            f"{KEY_ENV} is not a Fernet key ({e}). Make one with `mfactory connections generate-key`"
+            f"{KEY_ENV} is not a Fernet key ({e}). Make one with `openssl rand -base64 32 | tr '+/' '-_'`"
         ) from None
 
 
@@ -55,7 +55,7 @@ class PostgresStore(ConnectionStore):
             raise ConnectionsError(f"the postgres store needs {URL_ENV}, as postgresql://user:password@host:5432/db")
         if not keys:
             raise ConnectionsError(
-                f"the postgres store needs {KEY_ENV}. Make one with `mfactory connections generate-key`"
+                f"the postgres store needs {KEY_ENV}. Make one with `openssl rand -base64 32 | tr '+/' '-_'`"
             )
         return cls(lambda: psycopg.connect(url, connect_timeout=5), fernet(keys), url)
 

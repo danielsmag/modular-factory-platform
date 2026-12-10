@@ -261,7 +261,7 @@ export function connectionsView(redraw: () => void): HTMLElement[] {
       el("p", { text: listing.error ?? "Connections are not set up." }),
       el("p", {}, "They need a home repository (", el("code", { text: "MFACTORY_HOME" }), "). The postgres store also needs ",
         el("code", { text: "MFACTORY_DATABASE_URL" }), " and ", el("code", { text: "MFACTORY_FERNET_KEY" }),
-        " (make one with ", el("code", { text: "mfactory connections generate-key" }), ").")));
+        " (make one with ", el("code", { text: "openssl rand -base64 32 | tr '+/' '-_'" }), ").")));
   } else {
     if (listing.error) body.push(el("p", { class: "error", text: listing.error }));
     if (state.notice) body.push(el("p", { class: "good", role: "status", text: state.notice }));

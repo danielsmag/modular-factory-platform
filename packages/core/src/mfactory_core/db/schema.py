@@ -1,6 +1,6 @@
 """Alembic schema for the platform database.
 
-``mfactory connections migrate`` applies it. The postgres store does the same on first use.
+``mfactory-init`` (the compose file's init service) applies it. The postgres store does the same on first use.
 Revision scripts live in ``migrations/`` and ship inside the core wheel.
 """
 

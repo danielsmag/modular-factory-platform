@@ -1,13 +1,25 @@
 # deploy
 
-docker-compose for running the services locally, and later the production setup.
+`docker-compose.yaml` runs the platform for one home repository, as Airflow's compose file does.
+Each release attaches it with its version filled in, so users download it rather than copy it
+from here. The image it runs is built from the repository's root `Dockerfile` and pushed to
+`ghcr.io/danielsmag/mfactory:<version>` by the release workflow.
 
-Status: the frontend only.
+| Service | What it does |
+| --- | --- |
+| `postgres` | The platform database (saved connections now, job state later). Not published on the host. |
+| `mfactory-init` | Writes the home's missing starter files and migrates the database, then exits. |
+| `mfactory-api` | The API and the web page on one port, `127.0.0.1:${MFACTORY_PORT:-4747}`. Starts after `mfactory-init` succeeds. |
+
+Try a checkout's image in a scratch home:
 
 ```bash
-docker compose -f deploy/docker-compose.yml up --build   # http://127.0.0.1:8484
-API_URL=http://host.docker.internal:4748 WEB_PORT=9000 docker compose -f deploy/docker-compose.yml up --build
+make image                     # docker build -t mfactory:dev .
+mkdir -p /tmp/home && cd /tmp/home
+echo "MFACTORY_UID=$(id -u)" > .env
+echo "MFACTORY_FERNET_KEY=$(openssl rand -base64 32 | tr '+/' '-_')" >> .env
+echo "MFACTORY_IMAGE=mfactory:dev" >> .env
+docker compose -f <repo>/deploy/docker-compose.yaml --project-directory . up -d
 ```
 
-`web` serves the built app with nginx and forwards the dashboard's routes to `API_URL`
-(default `http://host.docker.internal:4747`). `packages/api` becomes a second service here.
+For frontend work, Vite's dev server (`cd web && npm run dev`) is quicker than rebuilding the image.

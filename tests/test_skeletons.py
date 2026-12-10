@@ -1,13 +1,11 @@
-"""The skeleton packages: each imports, is named after its folder, and the CLI answers --version."""
+"""The skeleton packages: each imports and is named after its folder."""
 
 import importlib
 from importlib.metadata import version
 
 import pytest
 
-from mfactory_cli.__main__ import main
-
-SKELETONS: tuple[str, ...] = ("cli", "mcp", "executors", "store", "worker", "evals")
+SKELETONS: tuple[str, ...] = ("mcp", "executors", "store", "worker", "evals")
 
 
 @pytest.mark.parametrize("name", SKELETONS)
@@ -18,12 +16,3 @@ def test_the_package_imports(name: str) -> None:
 @pytest.mark.parametrize("name", SKELETONS)
 def test_the_distribution_is_named_after_its_folder(name: str) -> None:
     assert version(f"mfactory-{name}")
-
-
-def test_the_cli_prints_its_version(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["--version"]) == 0
-    assert capsys.readouterr().out.startswith("mfactory ")
-
-
-def test_the_cli_runs_with_no_arguments() -> None:
-    assert main([]) == 0
