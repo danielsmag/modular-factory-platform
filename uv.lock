@@ -11,12 +11,7 @@ members = [
     "mfactory-api",
     "mfactory-connections",
     "mfactory-core",
-    "mfactory-evals",
-    "mfactory-executors",
-    "mfactory-mcp",
     "mfactory-sdk",
-    "mfactory-store",
-    "mfactory-worker",
     "modular-factory-platform",
 ]
 
@@ -441,64 +436,9 @@ requires-dist = [
 ]
 
 [[package]]
-name = "mfactory-evals"
-version = "0.0.0"
-source = { editable = "packages/evals" }
-dependencies = [
-    { name = "mfactory-core" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "mfactory-core", editable = "packages/core" }]
-
-[[package]]
-name = "mfactory-executors"
-version = "0.0.0"
-source = { editable = "packages/executors" }
-dependencies = [
-    { name = "mfactory-core" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "mfactory-core", editable = "packages/core" }]
-
-[[package]]
-name = "mfactory-mcp"
-version = "0.0.0"
-source = { editable = "packages/mcp" }
-dependencies = [
-    { name = "mfactory-core" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "mfactory-core", editable = "packages/core" }]
-
-[[package]]
 name = "mfactory-sdk"
 version = "0.0.0"
 source = { editable = "packages/sdk" }
-
-[[package]]
-name = "mfactory-store"
-version = "0.0.0"
-source = { editable = "packages/store" }
-dependencies = [
-    { name = "mfactory-core" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "mfactory-core", editable = "packages/core" }]
-
-[[package]]
-name = "mfactory-worker"
-version = "0.0.0"
-source = { editable = "packages/worker" }
-dependencies = [
-    { name = "mfactory-core" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "mfactory-core", editable = "packages/core" }]
 
 [[package]]
 name = "modular-factory-platform"

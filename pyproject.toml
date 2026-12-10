@@ -15,11 +15,6 @@ package = false
 members = [
     "packages/core",
     "packages/api",
-    "packages/mcp",
-    "packages/executors",
-    "packages/store",
-    "packages/worker",
-    "packages/evals",
     "packages/connections",
     "packages/sdk",
 ]
@@ -42,11 +37,6 @@ line-length = 120
 src = [
     "packages/core/src",
     "packages/api/src",
-    "packages/mcp/src",
-    "packages/executors/src",
-    "packages/store/src",
-    "packages/worker/src",
-    "packages/evals/src",
     "packages/connections/src",
     "packages/sdk/src",
 ]
@@ -68,11 +58,6 @@ venv = ".venv"
 extraPaths = [
     "packages/core/src",
     "packages/api/src",
-    "packages/mcp/src",
-    "packages/executors/src",
-    "packages/store/src",
-    "packages/worker/src",
-    "packages/evals/src",
     "packages/connections/src",
     "packages/sdk/src",
 ]
