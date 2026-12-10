@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# The mfactory image, as apache/airflow is Airflow's: the API, the web page it serves, core,
+# The mfactory image, as apache/airflow is Airflow's: the API, its MCP tools, the web page it serves, core,
 # connections and the SDK that pipe and project files import. deploy/docker-compose.yaml runs it
 # twice: `mfactory-init` once, then `mfactory-api`. The release workflow pushes it to
 # ghcr.io/danielsmag/mfactory:<version>.

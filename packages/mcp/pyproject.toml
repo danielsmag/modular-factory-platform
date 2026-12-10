@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mfactory-mcp"
+version = "0.0.0"
+description = "The mfactory platform as MCP tools, served by the API at /mcp."
+requires-python = ">=3.15"
+license = "GPL-3.0-only"
+# Outside core: the MCP SDK is a third-party package (plan D3).
+dependencies = [
+    "mcp>=1.20",
+    "mfactory-connections",
+    "mfactory-core",
+]
+
+[tool.uv.sources]
+mfactory-connections = { workspace = true }
+mfactory-core = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mfactory_mcp"]

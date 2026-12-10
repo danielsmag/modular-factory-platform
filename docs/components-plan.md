@@ -53,7 +53,7 @@ One Core and several ways in. All rules live in Core. A surface only calls it.
                   └──────────────┬─────────────────────────────────────────┬──────────────┘
                                  │ CLI (`mfactory …`)                      │ EventSink
       ┌──────────────┬───────────┼──────────────┬───────────────┐          │
- Claude Code    MCP (stdio)   Dashboard     GitHub Actions   Hub (Phase C) │
+ Claude Code    MCP (HTTP)    Dashboard     GitHub Actions   Hub (Phase C) │
  Cursor, Codex  plugin        + Ask panel   (skeleton)       FastAPI, PG,  ├─► local JSONL
  (skill)                                                     workers, MCP  └─► exporters
                                                              over HTTP         (Hub, MLflow)
@@ -72,7 +72,7 @@ State: **exists**, **partial**, **planned** (in the Hub plan), **new** (proposed
 | 4 | Shared job state | Job state that survives a human wait and moves between machines | **partial**: `factory-state` branch in the skeleton ([ADR 0006](https://github.com/danielsmag/modular-factory/blob/master/docs/adr/0006-build-vs-buy.md)) | A3 | none |
 | 5 | Developer handoff | `take` / `release`, holder shown, progress pushed | **new** | A3 | none |
 | 6 | Atomic job numbers | No two jobs get the same number | **gap** (ADR 0006, cost 5) | A3 | none |
-| 7 | MCP server (stdio) | Claude Code, Cursor and Codex call the factory as tools | **new** | A4 | D3 |
+| 7 | MCP server | Claude Code, Cursor and Codex call the factory as tools | **partial**: read-only tools at the API's `/mcp` (`packages/mcp`); job tools wait for job state | A4 | D3 (decided) |
 | 8 | Claude Code plugin | Skill, agents, hooks and MCP in one install | **partial**: `sync` generates `.claude/` files | A5 | none |
 | 9 | Evals from the CLI | `mfactory eval`: datasets from job history, contract and decision scorers | **new** | A6 | none |
 | 10 | MLflow exporter | Optional backend for traces, eval runs and prompt versions | **new** | A6 | D2 |
@@ -115,6 +115,10 @@ locally first; MLflow, Langfuse or LangSmith can then read them. Telemetry stays
 *Recommendation:* implement the stdio MCP server in Core with the standard library. It is
 JSON-RPC over stdin and stdout with a small set of methods, so it needs no SDK. The Hub (FastAPI,
 SQLAlchemy, the `mcp` SDK for HTTP) is a separate `hub/` package, as the Hub plan already says.
+*Decided (2026-12-10): the official `mcp` SDK, in `packages/mcp`, served over streamable HTTP by
+`mfactory-api` at `/mcp`.* The platform runs in Docker and has no CLI (D5), so a stdio server
+would need `docker compose exec`; the API is already running and already checks the host. Core
+does not import the SDK.
 
 **D4: Durable execution.** ADR 0006 leaves this open on purpose. *Recommendation:* keep it open.
 When a measured need appears, compare Temporal, DBOS and Hatchet with a Postgres `SKIP LOCKED`
@@ -123,7 +127,7 @@ queue, as ADR 0006 says. No Redis or Celery without a measured need.
 **D5: Click.** *Decided (2026-11-30): use Click for the `mfactory` CLI. Replaced (2026-12-10): no
 CLI.* The platform runs as Airflow 3 does in Docker: the `ghcr.io/danielsmag/mfactory` image, and
 the `docker-compose.yaml` each release attaches. Each component is a compose service with its own
-console script (`mfactory-init`, `mfactory-api`, later `mfactory-mcp`). Admin actions go to the
+console script (`mfactory-init`, `mfactory-api`; the MCP tools are served by `mfactory-api`, D3). Admin actions go to the
 web page or MCP tools. The `mfactory …` commands in the Phase A items below were removed with
 `packages/cli`.
 
@@ -258,13 +262,17 @@ Builds on the `factory-state` branch carrier (ADR 0006).
 - Acceptance: two checkouts on two machines take turns on one job without losing work; two
   simultaneous takes produce one holder; two issues created together get different numbers.
 
-#### A4: MCP server over stdio
+#### A4: MCP server
 
-- [ ] `mfactory mcp` speaks MCP over stdin and stdout, standard library only (D3).
-- [ ] Tools: `list_jobs`, `job_status`, `read_job_file` (same `.md` / `.log` allowlist as the
-      dashboard), `take`, `release`, `answer`. `answer` runs the same `who` checks as the CLI.
-- [ ] Job and issue text is returned as quoted data.
-- [ ] `sync` can write a project `.mcp.json` that points at the installed binary.
+- [x] The API serves MCP over streamable HTTP at `/mcp`, with the official SDK in `packages/mcp`
+      (D3). It answers only the allowed hosts, and refuses another site's `Origin`.
+- [x] Read-only tools over what exists now: `list_projects`, `list_pipes`, `show_pipe`,
+      `read_project_file`, `list_connections` (never values).
+- [x] File text is returned as quoted data.
+- [ ] Job tools, once job state exists: `list_jobs`, `job_status`, `read_job_file` (same `.md` /
+      `.log` allowlist as the dashboard), `take`, `release`, `answer`. `answer` runs the same
+      `who` checks as every other way to answer.
+- [ ] The plugin (A5) points at `/mcp`.
 - Acceptance: Claude Code, Cursor and Codex list the tools and call them; an `answer` from someone
   `who` does not allow is refused exactly as on the CLI.
 
@@ -366,7 +374,7 @@ Optional extras in `pyproject.toml`, never needed by Core: `mlflow` (A6 exporter
 - A1, A2: characterization tests first, so today's pipes are proven unchanged before the refactor.
 - A3: race tests with two processes and two clones against a local bare repository standing in
   for the remote.
-- A4: an MCP client test over stdio; refusal tests for `who`.
+- A4: an MCP client test over HTTP through the API; refusal tests for `who`.
 - A6: the eval runner uses a fake model in tests; real model calls only on request, with the cost
   shown first.
 - A7: Playwright tests in the style of the existing dashboard tests; a test that the panel's route
@@ -398,7 +406,7 @@ settings and the Click CLI (v0.4.0, pull request #7).
 4. Close the ADR 0007 accepted gaps that block A3: two developers, and atomic job numbers.
 5. A1 contracts and rules, starting with characterization tests.
 6. A3 shared state and handoff.
-7. A4 MCP over stdio, then A5 plugin.
+7. A4 job tools on the MCP server (the server and read tools are done), then A5 plugin.
 8. A2 python steps.
 9. A6 evals, role level first.
 10. A7 Ask panel.
