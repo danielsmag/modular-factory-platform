@@ -36,26 +36,17 @@ Secrets stay in the environment, never in `platform.toml`:
 | `MFACTORY_DATABASE_URL` | the postgres store: `postgresql://user:password@host:5432/db` |
 | `MFACTORY_FERNET_KEY` | the postgres store's key; several, comma-separated, to rotate (the first encrypts) |
 | `MFACTORY_CONN_<ID>` | one connection as JSON: `{"conn_type": "github", "token": "..."}` |
-| `AWS_PROFILE`, `AWS_REGION`, … | the aws store, through the usual AWS chain. Needs `mfactory[aws]` |
+| `AWS_PROFILE`, `AWS_REGION`, … | the aws store, through the usual AWS chain. Needs the `aws` extra (`boto3`); the image has it |
 
-`deploy/docker-compose.yml` has a `postgres` service for local use (PostgreSQL 19).
+`deploy/docker-compose.yaml` has a `postgres` service (PostgreSQL 19).
 
-The table is an Alembic revision in `mfactory_core.db` (`packages/core`). The store applies it
-on first use. To apply it before that:
+The table is an Alembic revision in `mfactory_core.db` (`packages/core`). `mfactory-init`, the
+compose file's init service, applies it before the API starts; the store also applies it on first use.
 
-```bash
-mfactory connections migrate
-```
-
-## CLI
+A new `MFACTORY_FERNET_KEY`:
 
 ```bash
-mfactory connections generate-key                 # a new MFACTORY_FERNET_KEY
-mfactory connections migrate                      # apply the Alembic schema
-mfactory connections types                        # every type and its fields
-mfactory connections add github_default --type github   # asks for the token, hidden
-mfactory connections add jira_main --type jira --set url=https://acme.atlassian.net --set email=me@acme.io --store aws
-mfactory connections list | get ID | test ID | delete ID
+openssl rand -base64 32 | tr '+/' '-_'
 ```
 
 ## Web and API

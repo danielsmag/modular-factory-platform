@@ -1,10 +1,16 @@
 .git
 .venv
-web
+.vscode
 deploy
 docs
+plugin
+scripts
 tests
+web/node_modules
+web/dist
 **/__pycache__
 **/*.egg-info
+**/.env
+**/.env.*
 .pytest_cache
 .ruff_cache

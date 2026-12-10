@@ -1,0 +1,70 @@
+# The mfactory platform for one home repository, as Airflow's docker-compose.yaml is for Airflow.
+# Each release attaches this file with @VERSION@ filled in. Put it in the home's folder:
+#
+#   curl -LfO https://github.com/danielsmag/modular-factory-platform/releases/latest/download/docker-compose.yaml
+#   echo "MFACTORY_UID=$(id -u)" > .env
+#   echo "MFACTORY_FERNET_KEY=$(openssl rand -base64 32 | tr '+/' '-_')" >> .env
+#   docker compose up -d          then open http://127.0.0.1:4747
+#
+# `mfactory-init` writes the home's starter files that are missing (platform.toml, projects/,
+# .gitignore) and brings the database to the latest schema; the API starts after it succeeds.
+# `docker compose down` stops everything; the database stays in its volume.
+#
+# .env (git ignores it) holds the secrets and the choices below. Never put secrets in this file.
+#   MFACTORY_UID           the user that writes files in this folder: yours, so you own them
+#   MFACTORY_FERNET_KEY    encrypts saved connections. Losing it loses them; changing it makes them unreadable
+#   MFACTORY_GITHUB_TOKEN  reads private repositories, and more than GitHub's 60 requests an hour
+#   MFACTORY_PORT          the port on this machine (default 4747)
+#   MFACTORY_IMAGE         another image, such as one built from a checkout: docker build -t mfactory:dev .
+#   POSTGRES_PASSWORD      the database password (default mfactory; only these containers reach it)
+name: mfactory
+
+x-mfactory-common: &mfactory-common
+  image: ${MFACTORY_IMAGE:-ghcr.io/danielsmag/mfactory:@VERSION@}
+  user: "${MFACTORY_UID:-50000}:0"
+  environment:
+    MFACTORY_DATABASE_URL: postgresql://mfactory:${POSTGRES_PASSWORD:-mfactory}@postgres:5432/mfactory
+    MFACTORY_FERNET_KEY: ${MFACTORY_FERNET_KEY:?add MFACTORY_FERNET_KEY to .env, see the top of docker-compose.yaml}
+    MFACTORY_GITHUB_TOKEN: ${MFACTORY_GITHUB_TOKEN:-}
+    MFACTORY_API_ALLOWED_HOSTS: 127.0.0.1,localhost
+  volumes:
+    - .:/opt/mfactory/home            # this home: platform.toml and projects/
+
+services:
+  postgres:
+    # 19+ stores data under /var/lib/postgresql/<major>/docker. Mount the parent directory.
+    # A volume written by postgres:17 is not readable here.
+    image: postgres:19
+    environment:
+      POSTGRES_USER: mfactory
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mfactory}
+      POSTGRES_DB: mfactory
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mfactory"]
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+  mfactory-init:
+    <<: *mfactory-common
+    command: mfactory-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  mfactory-api:
+    <<: *mfactory-common
+    command: mfactory-api
+    ports:
+      - "127.0.0.1:${MFACTORY_PORT:-4747}:4747"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mfactory-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

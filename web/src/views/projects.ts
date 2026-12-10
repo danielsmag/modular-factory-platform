@@ -1,6 +1,6 @@
 // Projects: the GitHub repositories the home follows, with their tags, org, teams and owners.
 //
-// Filters work as `mfactory projects list` does: within one kind any chosen value matches (tag a or
+// Filters: within one kind any chosen value matches (tag a or
 // tag b), and every kind chosen must match (a tag and an owner).
 import { el } from "../lib/dom";
 
@@ -142,7 +142,7 @@ export function projectsView(rows: ProjectRow[], problems: string[], options: Op
     el("h1", { text: "Projects" }),
     el("p", { class: "sub" },
       `${rows.length} repositor${rows.length === 1 ? "y" : "ies"} this home follows. Add or change them in `,
-      el("code", { text: "projects/" }), " (YAML or Python), then run ", el("code", { text: "mfactory projects validate" }), "."),
+      el("code", { text: "projects/" }), " (YAML or Python); problems in those files show here."),
   ];
   const listed = problems.length
     ? el("div", { class: "panel proj-problems" }, el("h3", { text: `${problems.length} problem${problems.length === 1 ? "" : "s"} in this home` }),
@@ -164,7 +164,6 @@ export function homeBanner(problems: string[], view: string): HTMLElement | null
   if (!problems.length || view === "projects") return null;
   return el("div", { class: "banner bad", "aria-label": "Home problems" },
     el("div", {}, el("strong", { text: `${problems.length} problem${problems.length === 1 ? "" : "s"} in the home repository` }),
-      el("span", { text: ". " }), el("a", { href: "#/projects", text: "See them in Projects" }), el("span", { text: ", or run " }),
-      el("code", { text: "mfactory projects validate" }), el("span", { text: "." })),
+      el("span", { text: ". " }), el("a", { href: "#/projects", text: "See them in Projects" }), el("span", { text: "." })),
     el("div", { class: "mono wrap dim", text: problems[0] }));
 }

@@ -3,7 +3,6 @@
   "python.analysis.extraPaths": [
     "packages/core/src",
     "packages/api/src",
-    "packages/cli/src",
     "packages/mcp/src",
     "packages/executors/src",
     "packages/store/src",
@@ -14,7 +13,6 @@
   "cursorpyright.analysis.extraPaths": [
     "packages/core/src",
     "packages/api/src",
-    "packages/cli/src",
     "packages/mcp/src",
     "packages/executors/src",
     "packages/store/src",

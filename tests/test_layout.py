@@ -4,13 +4,12 @@ import re
 from pathlib import Path
 
 ROOT: Path = Path(__file__).resolve().parent.parent
-PACKAGES: tuple[str, ...] = ("sdk", "core", "cli", "mcp", "executors", "store", "worker", "api", "evals")
-SKELETONS: tuple[str, ...] = ("cli", "mcp", "executors", "store", "worker", "evals")
+PACKAGES: tuple[str, ...] = ("sdk", "core", "mcp", "executors", "store", "worker", "api", "evals")
+SKELETONS: tuple[str, ...] = ("mcp", "executors", "store", "worker", "evals")
 FOLDERS: tuple[str, ...] = ("plugin", "deploy", "docs", "tests")
 WEB: tuple[str, ...] = (
     "index.html",
     "package.json",
-    "Dockerfile",
     "src/main.tsx",
     "src/App.tsx",
     "src/legacy/dashboard.ts",
@@ -49,7 +48,7 @@ def test_every_skeleton_package_is_complete():
 
 
 def test_the_api_package_is_complete():
-    for name in ("pyproject.toml", "Dockerfile", "src/mfactory_api/app.py", "src/mfactory_api/__main__.py"):
+    for name in ("pyproject.toml", "src/mfactory_api/app.py", "src/mfactory_api/__main__.py"):
         assert (ROOT / "packages" / "api" / name).is_file(), f"packages/api/{name} is missing"
 
 

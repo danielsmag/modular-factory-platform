@@ -167,7 +167,7 @@ class Connection(ABC):
 
 
 def describe_types() -> list[dict[str, Any]]:
-    """Every type and its fields, for the web's form and ``mfactory connections types``."""
+    """Every type and its fields, for the web's form."""
     return [
         {
             "conn_type": kind.conn_type,

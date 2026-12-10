@@ -1,13 +1,12 @@
-"""The installed package's version."""
+"""The platform's version: the image's, which the release workflow builds it with."""
 
-from importlib.metadata import PackageNotFoundError, version
+import os
+from typing import Final
 
-PACKAGE = "mfactory"
-UNKNOWN = "0.0.0"
+VERSION_ENV: Final = "MFACTORY_VERSION"
+UNKNOWN: Final = "0.0.0"
 
 
 def package_version() -> str:
-    try:
-        return version(PACKAGE)
-    except PackageNotFoundError:
-        return UNKNOWN
+    """``MFACTORY_VERSION``, which the image sets (``dev`` for a local build); 0.0.0 outside it."""
+    return os.environ.get(VERSION_ENV) or UNKNOWN

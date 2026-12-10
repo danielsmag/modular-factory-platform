@@ -21,7 +21,7 @@ class Settings:
     """The project the dashboard shows, read from its files. None: an empty workspace."""
     home: Path | None = None
     web_dir: Path | None = None
-    """A built web page (``web/dist``) to serve at ``/`` along with the API, as ``mfactory start`` does."""
+    """A built web page (``web/dist``) to serve at ``/`` along with the API, as the image does."""
     """The home repository whose projects the dashboard shows, read from GitHub. It wins over ``repo``."""
 
     @classmethod

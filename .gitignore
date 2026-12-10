@@ -11,5 +11,3 @@ node_modules/
 .env.*
 .DS_Store
 .claude/settings.local.json
-# The built web page, copied into the API package by `make web`.
-packages/api/src/mfactory_api/ui/

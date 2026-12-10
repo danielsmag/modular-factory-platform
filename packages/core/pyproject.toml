@@ -18,6 +18,10 @@ dependencies = [
     "psycopg[binary]>=3.2",
 ]
 
+[project.scripts]
+# The compose file's init service: the home's starter files and the database schema.
+mfactory-init = "mfactory_core.init:main"
+
 [tool.uv.sources]
 mfactory-sdk = { workspace = true }
 

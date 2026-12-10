@@ -31,11 +31,11 @@ for name in ("web", "admin"):
 ## In your project
 
 Install the SDK where your editor and tests run, so they know `Pipe`, `agent` and the rest. It
-ships typed (`py.typed`), so pyright and mypy check your calls. Every release attaches it, and
-`mfactory init` prints the line for its own version:
+ships typed (`py.typed`), so pyright and mypy check your calls. Use the version of the platform
+image you run (it is in your `docker-compose.yaml`):
 
 ```bash
-pip install "mfactory-sdk @ https://github.com/danielsmag/modular-factory-platform/releases/download/vX.Y.Z/mfactory_sdk-X.Y.Z-py3-none-any.whl"
+pip install "mfactory-sdk==X.Y.Z"
 ```
 
 Then test your files as `dag.test()` tests a DAG. The file runs in the test's process, with the
@@ -53,7 +53,7 @@ def test_every_area_gets_a_pipe():
 ```
 
 `pipes_in` returns what the file declares, as YAML would hold it. The schema checks are the
-platform's: run `mfactory pipes validate` for those.
+platform's: the web page shows a broken file under Pipelines.
 
 The SDK only builds declarations. Core (`mfactory-core`) checks them against its schemas, resolves
 them and runs them. Keeping the two apart means a user file depends on a small package that rarely

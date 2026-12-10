@@ -8,7 +8,7 @@ Each layer overrides the one before, setting by setting:
 4. environment variables ``MFACTORY_<SECTION>_<KEY>``, such as ``MFACTORY_PIPES_FOLDER``
 
 A setting is a field of a section dataclass; its default and help text live there, so the starter
-``factory.toml``, ``mfactory settings`` and the checks all come from one place. An unknown key or
+``factory.toml`` and the checks all come from one place. An unknown key or
 a value of the wrong type is an error that names the file, never silently ignored.
 """
 
@@ -212,9 +212,6 @@ def render_settings_template() -> str:
         "# Every setting is listed with its default, commented out. Uncomment a line to change it.",
         f"# Personal overrides go in {LOCAL_SETTINGS_FILE}, which is not committed.",
         "# Environment variables win over both: MFACTORY_<SECTION>_<KEY>, such as MFACTORY_PIPES_FOLDER.",
-        "#",
-        "#   mfactory settings                  every setting, its value, and where the value comes from",
-        "#   mfactory settings set KEY VALUE    change one here (--local: in factory.local.toml)",
         "",
         f"schema = {SCHEMA}",
     ]

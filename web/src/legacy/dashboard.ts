@@ -3511,7 +3511,7 @@ function configPipelines(project) {
 }
 function projects() {
   if (!state.workspace) {
-    return [el("h1", { text: "Projects" }), el("div", { class: "notice", text: "This server shows one project. Projects come from a home repository: start the platform with mfactory start, or set MFACTORY_HOME." })];
+    return [el("h1", { text: "Projects" }), el("div", { class: "notice", text: "This server shows one project. Projects come from a home repository: run the platform with docker compose up in one, or set MFACTORY_HOME." })];
   }
   return projectsView(state.projects, state.homeProblems, {
     choose: (id) => { chooseProject(id); location.hash = "#/overview"; },
@@ -3538,7 +3538,7 @@ function pipeBanner(view) {
   return el("div", { class: "banner bad", "aria-label": "Pipe problems" },
     el("div", {}, el("strong", { text: total + " pipe problem" + (total === 1 ? "" : "s") }),
       el("span", { text: ". A pipe with a problem does not run. " }),
-      el("a", { href: "#/config", text: "See them in Settings" }), el("span", { text: ", or run " }), el("code", { text: "mfactory pipes validate" }), el("span", { text: "." })),
+      el("a", { href: "#/config", text: "See them in Settings" }), el("span", { text: "." })),
     el("div", { class: "mono wrap dim", text: (first.who ? first.who + ": " : "") + first.problems[0] }));
 }
 function settingsTab() {
@@ -3861,7 +3861,7 @@ function render() {
   if (!ready) {
     content = state.error
       ? [el("h1", { text: "factory" }), el("div", { class: "notice" },
-        el("span", {}, "The dashboard's data could not be loaded: ", el("code", { text: state.error }), ". Start it with ", el("code", { text: "mfactory start dashboard" }), "."))]
+        el("span", {}, "The dashboard's data could not be loaded: ", el("code", { text: state.error }), ". Start it with ", el("code", { text: "docker compose up -d" }), "."))]
       : loadingSkeleton();
     document.getElementById("foot-left").textContent = "";
     document.getElementById("foot-right").textContent = "";

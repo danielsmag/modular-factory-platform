@@ -1,25 +1,22 @@
 """The home repository: where a user manages the platform, as AIRFLOW_HOME is for Airflow.
 
 It holds ``platform.toml`` (the platform's settings) and ``projects/`` (the GitHub repositories it
-follows). Commands find it by ``MFACTORY_HOME``, else by the nearest folder upward with
-``platform.toml``. ``mfactory home init`` writes a starter one.
+follows). The platform finds it by ``MFACTORY_HOME``, else by the nearest folder upward with
+``platform.toml``. ``mfactory-init`` (the compose file's init service) writes a starter one.
 
 An environment variable ``MFACTORY__<SECTION>__<KEY>`` wins over ``platform.toml``, as
-``AIRFLOW__SECTION__KEY`` does over ``airflow.cfg``: ``MFACTORY__SERVER__PORT=8080``.
+``AIRFLOW__SECTION__KEY`` does over ``airflow.cfg``: ``MFACTORY__REFRESH__SECONDS=30``.
 """
 
-import base64
-import secrets
 import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, replace
-from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
+from importlib.resources.abc import Traversable
 from pathlib import Path
 from typing import Any, Final
 
 from mfactory_core.errors import FactoryError
-from mfactory_core.project import InitResult, starter_tree, write_missing
 
 HOME_FILE: Final = "platform.toml"
 HOME_ENV: Final = "MFACTORY_HOME"
@@ -32,12 +29,9 @@ _KINDS: Final[dict[type, str]] = {
     tuple: "a list of strings",
 }
 GITIGNORE_TEXT: Final = (
-    "# Repositories the platform downloads, Python caches, and the secrets docker-compose.yml reads.\n"
+    "# Repositories the platform downloads, Python caches, and the secrets docker-compose.yaml reads.\n"
     ".cache/\n__pycache__/\n.env\n"
 )
-CORE_PACKAGE: Final = "mfactory"
-UNRELEASED: Final = "0.0.0"
-RELEASES: Final = "https://github.com/danielsmag/modular-factory-platform/releases/download"
 
 
 class HomeError(FactoryError):
@@ -87,7 +81,7 @@ def find_home(start: Path, env: Mapping[str, str]) -> Path:
         home: Path = Path(named).expanduser().resolve()
         if not (home / HOME_FILE).is_file():
             raise HomeError(
-                f"{HOME_ENV}={named}, but {home / HOME_FILE} does not exist. Run `mfactory home init {home}`"
+                f"{HOME_ENV}={named}, but {home / HOME_FILE} does not exist. Run `docker compose up` to make one"
             )
         return home
     start = start.resolve()
@@ -96,7 +90,7 @@ def find_home(start: Path, env: Mapping[str, str]) -> Path:
             return folder
     raise HomeError(
         f"no home repository: no {HOME_FILE} in {start} or above, and {HOME_ENV} is not set. "
-        "Run `mfactory home init` in the folder that should be one"
+        "Run `docker compose up` in the folder that should be one"
     )
 
 
@@ -181,50 +175,45 @@ def load_platform_settings(home: Path, env: Mapping[str, str]) -> PlatformSettin
     return settings
 
 
-def platform_version() -> str:
-    """The installed version; in a checkout, where packages say 0.0.0, the release in its VERSION file."""
-    try:
-        installed: str = version(CORE_PACKAGE)
-    except PackageNotFoundError:
-        installed = UNRELEASED
-    checkout: Path = Path(__file__).resolve().parents[4] / "VERSION"  # mfactory_core/src/core/packages/root
-    if installed == UNRELEASED and checkout.is_file():
-        return checkout.read_text(encoding="utf-8").strip()
-    return installed
+@dataclass(frozen=True, slots=True)
+class InitResult:
+    path: str
+    """Relative to the home."""
+    created: bool
+    """False when the file was there already and was kept as it was."""
 
 
-def release_wheel(distribution: str) -> str:
-    """One package's wheel on this version's GitHub release, where the release workflow attaches it."""
-    number: str = platform_version()
-    return f"{RELEASES}/v{number}/{distribution.replace('-', '_')}-{number}-py3-none-any.whl"
+def starter_tree(folder: Traversable, prefix: str) -> dict[str, Callable[[], str]]:
+    """Every file under ``folder``, by its path from ``prefix``, with a function that gives its text."""
+    found: dict[str, Callable[[], str]] = {}
+    for item in folder.iterdir():
+        if item.name == "__pycache__":
+            continue
+        path: str = f"{prefix}/{item.name}" if prefix else item.name
+        if item.is_dir():
+            found |= starter_tree(item, path)
+        else:
+            found[path] = item.read_text
+    return found
 
 
-def compose_text() -> str:
-    """``docker-compose.yml``: the platform for this home, pinned to this version."""
-    template: str = files("mfactory_core").joinpath("home_templates/docker-compose.yml").read_text(encoding="utf-8")
-    return template.replace("@VERSION@", platform_version())
-
-
-def env_text() -> str:
-    """``.env``: the secrets ``docker-compose.yml`` reads, made here so each home has its own."""
-    fernet_key: str = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
-    return (
-        "# Secrets for docker-compose.yml, made by `mfactory home init`. Git ignores this file: never commit it.\n"
-        f"POSTGRES_PASSWORD={secrets.token_urlsafe(24)}\n"
-        "# Encrypts saved connections. Losing it loses them; changing it makes them unreadable.\n"
-        f"MFACTORY_FERNET_KEY={fernet_key}\n"
-        "# Reads private repositories, and more than GitHub's 60 requests an hour without one.\n"
-        "# MFACTORY_GITHUB_TOKEN=\n"
-    )
+def write_missing(root: Path, written: Mapping[str, Callable[[], str]]) -> list[InitResult]:
+    """Write each file that is missing under ``root``, in path order. Existing files are kept as they are."""
+    results: list[InitResult] = []
+    for relative, text in sorted(written.items()):
+        target: Path = root / relative
+        if target.exists():
+            results.append(InitResult(relative, created=False))
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text(), encoding="utf-8")
+        results.append(InitResult(relative, created=True))
+    return results
 
 
 def home_starter_files() -> dict[str, Callable[[], str]]:
-    """Every file ``home init`` writes, by path from the home repository."""
-    written: dict[str, Callable[[], str]] = {
-        ".gitignore": lambda: GITIGNORE_TEXT,
-        ".env": env_text,
-        "docker-compose.yml": compose_text,
-    }
+    """Every file ``mfactory-init`` writes, by path from the home repository."""
+    written: dict[str, Callable[[], str]] = {".gitignore": lambda: GITIGNORE_TEXT}
     return written | starter_tree(files("mfactory_core").joinpath("home_starter"), "")
 
 

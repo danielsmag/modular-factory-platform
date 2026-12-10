@@ -9,7 +9,7 @@
 The file runs in the test's own process, so an error in it is raised with its full traceback. The
 import path is the one the platform gives it: the file's folder and the folder above, so it can
 import its helpers. The answer is what the file declares, as a YAML file would hold it. The
-platform's schema checks are not run here: ``mfactory pipes validate`` runs them.
+platform's schema checks are not run here: the platform runs them and its web page shows the problems.
 """
 
 import sys

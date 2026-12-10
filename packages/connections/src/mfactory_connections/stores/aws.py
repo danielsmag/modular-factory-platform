@@ -3,7 +3,7 @@
 The secret's value is JSON: ``{"conn_type": "github", "description": "", "values": {"token": "..."}}``.
 Credentials and region come from the usual AWS chain (``AWS_PROFILE``, ``AWS_REGION``, a role);
 ``[connections] aws_region`` and ``aws_prefix`` in ``platform.toml`` override the region and the
-prefix (default ``mfactory/connections/``). Needs the ``aws`` extra: ``mfactory[aws]``.
+prefix (default ``mfactory/connections/``). Needs the ``aws`` extra (boto3), which the image has.
 """
 
 import json
@@ -28,7 +28,7 @@ class AwsSecretsManagerStore(ConnectionStore):
         try:
             import boto3  # noqa: PLC0415 - an optional extra, loaded only when the store is used
         except ImportError:
-            raise ConnectionsError("the aws store needs boto3: install mfactory[aws]") from None
+            raise ConnectionsError("the aws store needs boto3: install mfactory-connections[aws]") from None
         region: str = str(context.options.get("aws_region") or "")
         prefix: str = str(context.options.get("aws_prefix") or DEFAULT_PREFIX)
         return cls(boto3.client("secretsmanager", region_name=region or None), prefix)

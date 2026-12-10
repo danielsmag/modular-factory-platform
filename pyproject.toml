@@ -15,7 +15,6 @@ package = false
 members = [
     "packages/core",
     "packages/api",
-    "packages/cli",
     "packages/mcp",
     "packages/executors",
     "packages/store",
@@ -24,8 +23,6 @@ members = [
     "packages/connections",
     "packages/sdk",
 ]
-# packaging/ holds the `mfactory` distribution for PyPI, built from the packages' sources.
-exclude = ["packaging/*"]
 
 [dependency-groups]
 dev = [
@@ -45,7 +42,6 @@ line-length = 120
 src = [
     "packages/core/src",
     "packages/api/src",
-    "packages/cli/src",
     "packages/mcp/src",
     "packages/executors/src",
     "packages/store/src",
@@ -72,7 +68,6 @@ venv = ".venv"
 extraPaths = [
     "packages/core/src",
     "packages/api/src",
-    "packages/cli/src",
     "packages/mcp/src",
     "packages/executors/src",
     "packages/store/src",

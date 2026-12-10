@@ -76,7 +76,11 @@ setting: the defaults (declared on `FactorySettings`), `factory/factory.toml` (c
 field on a section dataclass, with its default and help text; the starter file and the checks follow
 from it.
 
-`mfactory_core.project.init_project` writes the starter files (`starter/` mirrors the project layout).
+A project needs only `factory/factory.toml` (it may hold just `schema = 1`) and its pipes folder,
+`factory/pipes/`. `render_settings_template()` gives a `factory.toml` that lists every setting.
+
+`mfactory-init` (`mfactory_core.init`), the compose file's init service, writes a home's missing
+starter files (`home_starter/` mirrors the home's layout) and brings the database to the latest schema.
 
 Core uses the standard library plus PyYAML, so any package can import it. Its types are plain frozen
 dataclasses; FastAPI serializes them as they are.

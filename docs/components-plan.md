@@ -91,7 +91,7 @@ State: **exists**, **partial**, **planned** (in the Hub plan), **new** (proposed
 | 23 | Ask panel, confirmed actions | Claude proposes, a person confirms | **new** | C9 | D6 |
 | 24 | VS Code extension | Board and buttons in the editor | **new** | D | demand |
 | 25 | LangGraph | Graph runtime with checkpoints | **new** | not planned | D1 |
-| 26 | Click | CLI framework | **exists**: `packages/cli` | A0 | D5 (decided) |
+| 26 | Click | CLI framework | **removed** (2026-12-10): the platform runs in Docker | A0 | D5 (decided) |
 | 27 | New frontend stack | React/TS for the Hub UI | **new** | only if reuse fails | Hub plan P2 |
 
 ## 5. Decisions for the maintainer
@@ -120,11 +120,12 @@ SQLAlchemy, the `mcp` SDK for HTTP) is a separate `hub/` package, as the Hub pla
 When a measured need appears, compare Temporal, DBOS and Hatchet with a Postgres `SKIP LOCKED`
 queue, as ADR 0006 says. No Redis or Celery without a measured need.
 
-**D5: Click.** *Decided (2026-11-30): use Click for the `mfactory` CLI.* One CLI with one
-framework: every command (`init`, `pipes`, `settings`, then `take`, `release`, `mcp`, `eval`) is a
-Click command in `packages/cli`. Click is a dependency of the CLI package only; Core stays standard
-library plus PyYAML and never imports it. If the Hub needs an admin CLI, it becomes `mfactory hub …`,
-as the Hub plan has it (`hub connect|status|sync`).
+**D5: Click.** *Decided (2026-11-30): use Click for the `mfactory` CLI. Replaced (2026-12-10): no
+CLI.* The platform runs as Airflow 3 does in Docker: the `ghcr.io/danielsmag/mfactory` image, and
+the `docker-compose.yaml` each release attaches. Each component is a compose service with its own
+console script (`mfactory-init`, `mfactory-api`, later `mfactory-mcp`). Admin actions go to the
+web page or MCP tools. The `mfactory …` commands in the Phase A items below were removed with
+`packages/cli`.
 
 **D6: The dashboard's "changes nothing" guarantee.** `docs/design.md` says the dashboard has no
 route that writes. *Recommendation:* the Phase A panel only reads, and adds one POST route that
