@@ -10,7 +10,6 @@ These are the dashboard's first routes that write (plan D6), so they are guarded
   in an edit keeps the stored value.
 """
 
-from dataclasses import dataclass
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
@@ -22,19 +21,12 @@ from mfactory_connections import (
     ConnectionNotFoundError,
     Connections,
     ConnectionsError,
+    ConnectionsState,
     ReadOnlyStoreError,
     describe_types,
 )
 
 WRITE_HEADER = "mfactory"
-
-
-@dataclass(frozen=True, slots=True)
-class ConnectionsState:
-    """The service, or why there is none: no home repository, or a store that cannot start."""
-
-    service: Connections | None
-    error: str | None = None
 
 
 class NewConnection(BaseModel):

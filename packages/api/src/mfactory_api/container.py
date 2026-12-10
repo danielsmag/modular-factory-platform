@@ -3,7 +3,8 @@
 Providers say what is built from what. ``dashboard_source`` picks what the dashboard reads: the
 projects a home repository follows (``MFACTORY_HOME``), one repository (``MFACTORY_API_REPO``), or an
 empty workspace. The store's source will
-plug in there and nowhere else. Tests keep the graph and swap one
+plug in there and nowhere else. The MCP tools (``mfactory_mcp``) read the same source and connections,
+so a tool and the page agree. Tests keep the graph and swap one
 provider: ``container.source.override(providers.Object(fake))``.
 """
 
@@ -14,17 +15,20 @@ from dependency_injector import containers, providers
 from dependency_injector.providers import Callable, Dependency, Singleton
 from fastapi import FastAPI
 from fastapi.routing import APIRouter
+from mcp.server.mcpserver import MCPServer
+from starlette.applications import Starlette
 
 from mfactory_api.app import create_app
-from mfactory_api.routes.connections import ConnectionsState, connections_router
+from mfactory_api.routes.connections import connections_router
 from mfactory_api.routes.dashboard import dashboard_router
 from mfactory_api.routes.v1 import v1_router
 from mfactory_api.version import package_version
-from mfactory_connections import ConnectionsError, GitHubConnection, build_connections
+from mfactory_connections import ConnectionsError, ConnectionsState, GitHubConnection, build_connections
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
 from mfactory_core.github import Token
 from mfactory_core.home import HomeError, load_platform_settings
 from mfactory_core.home_source import build_home_source
+from mfactory_mcp import build_mcp, http_app
 
 GITHUB_CONNECTION = "github_default"
 
@@ -75,8 +79,15 @@ class Container(containers.DeclarativeContainer):
     v1: Singleton[APIRouter] = providers.Singleton(v1_router, version=version)
     connections_routes: Singleton[APIRouter] = providers.Singleton(connections_router, state=connections)
 
+    mcp_server: Singleton[MCPServer] = providers.Singleton(
+        build_mcp, source=source, connections=connections, version=version
+    )
+    mcp: Singleton[Starlette] = providers.Singleton(
+        http_app, server=mcp_server, allowed_hosts=settings.provided.allowed_hosts
+    )
+
     app: Singleton[FastAPI] = providers.Singleton(
-        create_app, settings=settings, routers=providers.List(dashboard, v1, connections_routes)
+        create_app, settings=settings, routers=providers.List(dashboard, v1, connections_routes), mcp=mcp
     )
 
 

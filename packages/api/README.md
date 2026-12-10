@@ -2,7 +2,7 @@
 
 The FastAPI service. It answers the dashboard's GET routes (`/projects.json`, `/queue.json`,
 `/planner.json`) and the versioned API under `/api/v1`. Later: live updates (SSE), GitHub and Jira
-webhooks, login (OIDC) and roles, and MCP over HTTP.
+webhooks, login (OIDC) and roles. It also serves the MCP tools at `/mcp` (`packages/mcp`).
 
 Status: skeleton. It depends on `packages/core` for settings and what the dashboard reads. The routes work and return the right shapes, with no projects, because core and
 the store are still empty. `DashboardSource` (in `mfactory_core`) is where they plug in, and `container.py` (a `dependency-injector` container, the composition root) is the only place that picks the implementation.
@@ -16,6 +16,7 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | `GET /api/v1/connections` | `configured`, `error`, `connections` (secrets masked), `stores`, `default`, `types` |
 | `POST /api/v1/connections`, `PUT`/`DELETE /api/v1/connections/{id}`, `POST …/{id}/test` | add, edit, delete, test. Need `X-Requested-By: mfactory` |
 | `GET /api/v1/docs` | the interactive OpenAPI page |
+| `POST /mcp` | the MCP tools over streamable HTTP; see `packages/mcp/README.md` |
 
 Like the dashboard's own server, it answers only a `Host` of `127.0.0.1` or `localhost`.
 

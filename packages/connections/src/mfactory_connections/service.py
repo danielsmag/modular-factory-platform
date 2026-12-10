@@ -27,6 +27,14 @@ class Listed:
     """The kind of the store it comes from: the first in lookup order that has it."""
 
 
+@dataclass(frozen=True, slots=True)
+class ConnectionsState:
+    """The service, or why there is none: no home repository, or a store that cannot start."""
+
+    service: Connections | None
+    error: str | None = None
+
+
 class Connections:
     def __init__(self, stores: Mapping[str, ConnectionStore], default: str) -> None:
         if default not in stores:

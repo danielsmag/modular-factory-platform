@@ -13,6 +13,7 @@ dependencies = [
     "fastapi>=0.165",
     "mfactory-connections",
     "mfactory-core",
+    "mfactory-mcp",
     "uvicorn>=0.55",
 ]
 
@@ -26,6 +27,7 @@ mfactory-api = "mfactory_api.__main__:main"
 [tool.uv.sources]
 mfactory-connections = { workspace = true }
 mfactory-core = { workspace = true }
+mfactory-mcp = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mfactory_api"]

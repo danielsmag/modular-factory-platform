@@ -4,9 +4,8 @@ mfactory is a platform for running agent pipelines: one core
 library and the ways in to it — MCP tools, workers, an API and a web frontend. It runs in Docker,
 as Airflow does.
 
-> **Status: skeleton.** The frontend, a first core library and a first API are here; the API answers the dashboard's routes
-> with an empty workspace until core and the store exist. `mcp`, `executors`, `store`, `worker` and
-> `evals` are packages that import and hold no logic yet; each README says what it will hold.
+> **Status: skeleton.** The frontend, a first core library, a first API and read-only MCP tools are
+> here. There are no jobs yet: `executors`, `store`, `worker` and `evals` come when they get code.
 
 ## Install
 
@@ -29,6 +28,12 @@ else it can set. To upgrade, download the newer release's compose file and run `
 Pipe and project files import `mfactory.sdk`, as DAG files import `airflow.sdk`. The image has it;
 install it where your editor and tests run with `pip install mfactory-sdk` (Python 3.15).
 
+To use the platform from Claude Code, add its MCP tools (Cursor and Codex take the same URL):
+
+```bash
+claude mcp add --transport http mfactory http://127.0.0.1:4747/mcp
+```
+
 ### Publishing (maintainers)
 
 The release workflow pushes the image to ghcr.io with the workflow's own token. The first push
@@ -46,13 +51,14 @@ environment the first time the workflow uses it.
 | `packages/core` | Settings and the dashboard's read models now; pipes, engine, contracts and rules, python steps, job state and claims later |
 | `packages/api` | FastAPI: the dashboard's routes and `/api/v1` now; live updates, webhooks, login and roles later |
 | `packages/connections` | Connections: typed credentials, encrypted in PostgreSQL or in AWS Secrets Manager |
+| `packages/mcp` | The factory as MCP tools, served by the API at `/mcp`: projects, pipes and files now; jobs later |
 | `web` | The frontend (see below) |
 | `plugin` | The Claude Code plugin |
 | `deploy` | The home's `docker-compose.yaml` (the image is the root `Dockerfile`) |
 | `docs` | Architecture notes |
 | `tests` | Tests for every package |
 
-Planned packages, added when they get code (see [docs/components-plan.md](docs/components-plan.md)): `mcp` (the factory as MCP tools), `executors` (who carries out an agent step), `store` (job state), `worker` (runs jobs from the queue in a sandbox) and `evals` (datasets, scorers, compare and gate).
+Planned packages, added when they get code (see [docs/components-plan.md](docs/components-plan.md)): `executors` (who carries out an agent step), `store` (job state), `worker` (runs jobs from the queue in a sandbox) and `evals` (datasets, scorers, compare and gate).
 
 ## The frontend
 
