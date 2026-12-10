@@ -41,21 +41,18 @@ environment the first time the workflow uses it.
 
 ## Layout
 
-| Folder | What it holds, or will hold |
+| Folder | What it holds |
 | --- | --- |
 | `packages/core` | Settings and the dashboard's read models now; pipes, engine, contracts and rules, python steps, job state and claims later |
-| `packages/mcp` | The factory as MCP tools (stdio, then HTTP) |
-| `packages/executors` | Who carries out an agent step: Claude Code, a plain model call, others |
-| `packages/store` | Job state: a git branch first, PostgreSQL and object storage later |
-| `packages/worker` | Runs jobs from the queue in a sandbox |
 | `packages/api` | FastAPI: the dashboard's routes and `/api/v1` now; live updates, webhooks, login and roles later |
 | `packages/connections` | Connections: typed credentials, encrypted in PostgreSQL or in AWS Secrets Manager |
-| `packages/evals` | `mfactory eval`: datasets, scorers, compare and gate |
 | `web` | The frontend (see below) |
 | `plugin` | The Claude Code plugin |
 | `deploy` | The home's `docker-compose.yaml` (the image is the root `Dockerfile`) |
 | `docs` | Architecture notes |
 | `tests` | Tests for every package |
+
+Planned packages, added when they get code (see [docs/components-plan.md](docs/components-plan.md)): `mcp` (the factory as MCP tools), `executors` (who carries out an agent step), `store` (job state), `worker` (runs jobs from the queue in a sandbox) and `evals` (datasets, scorers, compare and gate).
 
 ## The frontend
 
