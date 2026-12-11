@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/danielsmag/modular-factory-platform/master/packages/agents/src/mfactory_agents/schema/agent.schema.json
+#
+# An example agent. A folder whose name starts with _ is skipped: copy this one to agents/<name>/
+# (the folder name is the agent's name) and edit it. Then check it:
+#
+#   docker compose run --rm mfactory-cli agents show <name>
+#   docker compose run --rm mfactory-cli eval <name>
+#
+# The model's key is ANTHROPIC_API_KEY in .env, never in this file.
+
+schema: 1
+description: Sorts a new ticket.
+model: anthropic:claude-sonnet-5-5
+prompt: prompt.md                          # a file in this folder
+tools: [lookup_ticket]                     # functions in tools.py
+outcomes: [ACCEPT, NEEDS-INFO, REJECT]     # the answer ends with OUTCOME: <one of these>
+
+# To build on an agent the app ships instead (`mfactory-cli agents list` shows them), name it and add
+# to it. Its prompt, its tools and its eval cases stay, and yours are added. The folder name may be
+# the default's, to replace it for this home, or another name, to make a new agent from it:
+#
+#   extends: reviewer
+#   extra_prompt: extra.md          # added after the default's prompt
+#   extra_tools: [lookup_ticket]    # added to the default's tools
+#   model: anthropic:claude-opus-5-5   # any other key replaces the default's value

@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/danielsmag/modular-factory-platform/master/packages/agents/src/mfactory_agents/schema/cases.schema.json
+#
+# Eval cases: an input, and what the answer must show. `mfactory-cli eval <name>` runs them after a change.
+
+pass_rate: 0.9     # the share of cases that must pass; the default is 1.0, every case
+cases:
+  - name: accepts-a-clear-ticket
+    input: Ticket T-1042. Printing the invoice fails on page 2 with error E17 since yesterday.
+    expect:
+      outcome: ACCEPT                   # the OUTCOME: word the answer ends with
+      tools: [lookup_ticket]            # these tools were called, in any order
+
+  - name: asks-what-is-missing
+    input: Ticket T-1043. It does not work.
+    expect:
+      outcome: NEEDS-INFO
+      contains: [steps]                 # words in the answer, in any letter case
+      judge: Asks the author what they did or what they saw.   # an LLM judge: use it only where the others cannot say
