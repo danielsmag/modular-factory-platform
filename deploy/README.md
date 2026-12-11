@@ -10,7 +10,7 @@ from here. The image it runs is built from the repository's root `Dockerfile` an
 | `postgres` | The platform database (saved connections now, job state later). Not published on the host. |
 | `mfactory-init` | Writes the home's missing starter files and migrates the database, then exits. |
 | `mfactory-api` | The API and the web page on one port, `127.0.0.1:${MFACTORY_PORT:-4747}`. Starts after `mfactory-init` succeeds. |
-| `mfactory-cli` | Not started by `up` (profile `tools`). `docker compose run --rm mfactory-cli eval reviewer` runs an agent's eval cases, with `ANTHROPIC_API_KEY` from `.env`. |
+| `mfactory-cli` | Not started by `up` (profile `tools`). `docker compose run --rm mfactory-cli eval reviewer` runs an agent's eval cases, and `agents deploy reviewer` runs them and deploys the agent, with `ANTHROPIC_API_KEY` from `.env`. It reaches the API as `mfactory-api`, which is why that name is in `MFACTORY_API_ALLOWED_HOSTS`. |
 
 Try a checkout's image in a scratch home:
 

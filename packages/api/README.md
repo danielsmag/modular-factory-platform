@@ -14,7 +14,12 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | `GET /planner.json` | `findings`, `counts`, `alert_at`, `scanned_at`, `next_due`, `errors` |
 | `GET /api/v1/health` | `status`, `version` |
 | `GET /api/v1/connections` | `configured`, `error`, `connections` (secrets masked), `stores`, `default`, `types` |
-| `POST /api/v1/connections`, `PUT`/`DELETE /api/v1/connections/{id}`, `POST …/{id}/test` | add, edit, delete, test. Need `X-Requested-By: mfactory` |
+| `POST /api/v1/connections`, `PUT`/`DELETE /api/v1/connections/{id}`, `POST …/{id}/test` | add, edit, delete, test. Writes need `X-Requested-By: mfactory`, as the agents' and evals' do |
+| `GET /api/v1/agents` | every default and draft: `kind`, settings, `status` (`live`, `changed`, `not-deployed`), `deployed`, `last_eval`; the loader's `problems`; `store_error` |
+| `GET /api/v1/agents/{name}` | one agent: the above, the prompt in its default and extra parts, `files` with their text, eval `cases`, `deployments` and `runs` |
+| `POST /api/v1/agents/{name}/deploy` | body `{"eval_run": 12}` or `{}`. 201 with a new version, 200 when the draft already matches the latest one, 409 with `problems` for a broken draft, a default, or a stale eval run |
+| `GET /api/v1/evals`, `GET /api/v1/evals/{id}` | eval runs (`?agent=`), and one run with its cases |
+| `POST /api/v1/evals` | the CLI posts a finished run. The pass count is worked out again from its cases |
 | `GET /api/v1/docs` | the interactive OpenAPI page |
 | `POST /mcp` | the MCP tools over streamable HTTP; see `packages/mcp/README.md` |
 
@@ -30,6 +35,7 @@ uv run mfactory-api                      # http://127.0.0.1:4747
 | `MFACTORY_API_HOST` | `127.0.0.1` |
 | `MFACTORY_API_PORT` | `4747` |
 | `MFACTORY_API_ALLOWED_HOSTS` | `127.0.0.1,localhost` (comma-separated) |
+| `MFACTORY_DATABASE_URL` | unset. The platform database (PostgreSQL): deployments and eval runs are kept there. Without it, the agent routes still list agents and answer 503 to a deploy |
 | `MFACTORY_HOME` | unset. A home repository: the dashboard shows every project it follows, read from GitHub (wins over `MFACTORY_API_REPO`) |
 | `MFACTORY_API_REPO` | unset: an empty workspace. A repository path: the dashboard shows that project, its settings and its pipes (no jobs yet) |
 
