@@ -137,9 +137,10 @@ def test_the_connections_schema_is_an_alembic_revision() -> None:
 
     script: ScriptDirectory = ScriptDirectory(script_location())
     head: str | None = script.get_current_head()
-    assert head == "0001"
-    revision = script.get_revision(head)
-    assert revision is not None and "mfactory_connections" in Path(revision.path).read_text()
+    assert head == "0002"
+    for revision_id, table in (("0001", "mfactory_connections"), ("0002", "mfactory_agent_deployments")):
+        revision = script.get_revision(revision_id)
+        assert revision is not None and table in Path(revision.path).read_text()
     assert sqlalchemy_url("postgresql://mfactory:secret@127.0.0.1:5432/mfactory") == (
         "postgresql+psycopg://mfactory:secret@127.0.0.1:5432/mfactory"
     )
