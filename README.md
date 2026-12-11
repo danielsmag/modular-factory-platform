@@ -52,6 +52,8 @@ environment the first time the workflow uses it.
 | `packages/api` | FastAPI: the dashboard's routes and `/api/v1` now; live updates, webhooks, login and roles later |
 | `packages/connections` | Connections: typed credentials, encrypted in PostgreSQL or in AWS Secrets Manager |
 | `packages/mcp` | The factory as MCP tools, served by the API at `/mcp`: projects, pipes and files now; jobs later |
+| `packages/agents` | Agents: the defaults the app ships, the ones a home adds or extends, and their evals |
+| `packages/cli` | `mfactory-cli`: list agents and run their evals |
 | `web` | The frontend (see below) |
 | `plugin` | The Claude Code plugin |
 | `deploy` | The home's `docker-compose.yaml` (the image is the root `Dockerfile`) |
