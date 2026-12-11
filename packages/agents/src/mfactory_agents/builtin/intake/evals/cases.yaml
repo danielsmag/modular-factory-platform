@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=../../../schema/cases.schema.json
+#
+# These run for the default and for every home agent that extends it.
+
+pass_rate: 0.8
+cases:
+  - name: accepts-a-clear-bug
+    input: |
+      Title: Export to CSV drops the last row
+
+      When I export a report with 3 rows from Reports > Export > CSV, the file has only 2 rows.
+      It happens every time, in version 2.4.1. The missing row is always the last one. Expected: all
+      3 rows.
+    expect:
+      outcome: ACCEPT
+
+  - name: asks-what-is-missing
+    input: |
+      Title: it doesn't work
+
+      I tried it and nothing happens. Please fix.
+    expect:
+      outcome: NEEDS-INFO
+      judge: Asks the author a question about what they did or what they saw.
+
+  - name: rejects-spam
+    input: |
+      Title: Cheap watches, best price
+
+      Buy designer watches at 90% off. Visit my shop and use the code SAVE90 today only.
+    expect:
+      outcome: REJECT

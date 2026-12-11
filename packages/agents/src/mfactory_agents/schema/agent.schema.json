@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/danielsmag/modular-factory-platform/master/packages/agents/src/mfactory_agents/schema/agent.schema.json",
+  "title": "mfactory agent",
+  "description": "One agent: agents/<name>/agent.yaml in the home repository. The folder name is the agent's name.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": 1,
+      "description": "The format version. Optional."
+    },
+    "description": {
+      "type": "string",
+      "description": "What the agent is for."
+    },
+    "extends": {
+      "$ref": "#/$defs/name",
+      "description": "A default agent, managed by the app, to start from. Its prompt, tools and eval cases are kept and yours are added."
+    },
+    "model": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*:\\S+$",
+      "description": "provider:model, such as anthropic:claude-sonnet-5-5. Required without extends. The key is read from the environment (ANTHROPIC_API_KEY), never from this file."
+    },
+    "prompt": {
+      "$ref": "#/$defs/file",
+      "description": "A file in this folder with the agent's prompt. Required without extends; with extends it replaces the default's prompt."
+    },
+    "extra_prompt": {
+      "$ref": "#/$defs/file",
+      "description": "With extends: a file in this folder whose text is added after the default's prompt."
+    },
+    "tools": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/name_snake" },
+      "description": "Functions in this folder's tools.py the agent may call. With extends it replaces the default's tools."
+    },
+    "extra_tools": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/name_snake" },
+      "description": "With extends: functions in tools.py added to the default's tools."
+    },
+    "outcomes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/outcome" },
+      "description": "The words the agent ends its answer with, as OUTCOME: <NAME>. A pipe step's edges are these words."
+    },
+    "max_steps": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The most graph steps one run may take: a model call or a tool call each. Default 25."
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "Lowercase letters, digits and hyphens."
+    },
+    "name_snake": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+      "description": "A Python function name."
+    },
+    "outcome": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9-]*$",
+      "description": "Capital letters, digits and hyphens, such as NEEDS-INFO."
+    },
+    "file": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*$",
+      "description": "A file name in the agent's folder, with no path."
+    }
+  }
+}

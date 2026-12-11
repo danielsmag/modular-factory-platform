@@ -90,7 +90,7 @@ State: **exists**, **partial**, **planned** (in the Hub plan), **new** (proposed
 | 22 | Notifications | "Spec waits for you", "job escalated" | **partial**: GitHub comments | C8 | G1 trigger |
 | 23 | Ask panel, confirmed actions | Claude proposes, a person confirms | **new** | C9 | D6 |
 | 24 | VS Code extension | Board and buttons in the editor | **new** | D | demand |
-| 25 | LangGraph | Graph runtime with checkpoints | **new** | not planned | D1 |
+| 25 | LangGraph | Runs one agent: a tool-calling loop | **decided** (2026-12-10): inside an agent run only | agents plan PR 1 | D1 (decided) |
 | 26 | Click | CLI framework | **removed** (2026-12-10): the platform runs in Docker | A0 | D5 (decided) |
 | 27 | New frontend stack | React/TS for the Hub UI | **new** | only if reuse fails | Hub plan P2 |
 
@@ -104,6 +104,10 @@ runners. LangGraph would add a Postgres checkpointer and graph tooling, at the c
 source of truth for a job's step. *Recommendation:* do not adopt it. If it is ever wanted,
 prototype it outside Core as a compiler from pipe YAML to a graph, and keep `engine.py` as the
 authority.
+*Decided (2026-12-10): LangGraph runs one agent inside an agent run, and nowhere else.* It lives in
+`packages/agents` (`langgraph_runner.py`, the only module that imports it) behind an `AgentRunner`
+protocol, as the `run` extra, so the API reads agents without installing it. Pipes stay the one
+workflow engine: a job's step is never a LangGraph state, and there is no LangGraph checkpointer.
 
 **D2: MLflow.** Telemetry v1 already records structured events (`telemetry/`, `docs/telemetry.md`).
 A second tracing system would split the evidence. *Recommendation:* add MLflow only as an

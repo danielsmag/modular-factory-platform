@@ -1,0 +1,76 @@
+"""What the commands print. Plain text, no colour: it reads the same in a terminal, a log and CI."""
+
+from collections.abc import Sequence
+
+from mfactory_agents import AgentSet, AgentSpec, CaseResult, EvalReport
+from mfactory_agents.runner import system_prompt
+
+
+def _columns(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
+    """Left-aligned columns, two spaces apart, with no trailing spaces."""
+    table: list[Sequence[str]] = [header, *rows]
+    widths: list[int] = [max(len(row[index]) for row in table) for index in range(len(header))]
+    return ["  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip() for row in table]
+
+
+def kind_label(agent: AgentSpec) -> str:
+    return f"extends {agent.extends}" if agent.kind == "extends" else agent.kind
+
+
+def agents_list(agents: AgentSet) -> str:
+    """Every agent in a table, then every problem."""
+    rows: list[list[str]] = [
+        [agent.name, kind_label(agent), agent.model, str(len(agent.tools)), str(len(agent.cases))]
+        for agent in agents.agents.values()
+    ]
+    lines: list[str] = _columns(["NAME", "KIND", "MODEL", "TOOLS", "EVALS"], sorted(rows)) if rows else ["No agents."]
+    if agents.problems:
+        lines += ["", "Problems:", *(f"  {problem}" for problem in agents.problems)]
+    return "\n".join(lines)
+
+
+def agent_detail(agent: AgentSpec) -> str:
+    """One agent after ``extends`` is merged: its settings, then the prompt the model is given."""
+    facts: list[tuple[str, str]] = [
+        ("kind", kind_label(agent)),
+        ("description", agent.description or "none"),
+        ("model", agent.model),
+        ("outcomes", ", ".join(agent.outcomes) or "none"),
+        ("tools", ", ".join(agent.tools) or "none"),
+        ("max steps", str(agent.max_steps)),
+        ("eval cases", f"{len(agent.cases)}, passing at {agent.pass_rate:.0%}"),
+        ("source", agent.source),
+        ("content hash", agent.content_hash[:12]),
+    ]
+    lines: list[str] = [agent.name, *(f"  {label + ':':<14}{value}" for label, value in facts), ""]
+    if agent.extra_prompt:
+        lines += [
+            "--- prompt, from the default ---",
+            agent.base_prompt,
+            "",
+            "--- prompt, added by this agent ---",
+            agent.extra_prompt,
+        ]
+    else:
+        lines += ["--- prompt ---", agent.base_prompt]
+    added: str = system_prompt(agent).removeprefix(agent.prompt).strip()
+    if added:
+        lines += ["", "--- added when it runs ---", added]
+    return "\n".join(lines)
+
+
+def case_lines(result: CaseResult) -> list[str]:
+    """One line for a case, and under a failing case each check that failed and why."""
+    lines: list[str] = [f"  {'PASS' if result.passed else 'FAIL'}  {result.name}  ({result.seconds:.1f}s)"]
+    if not result.passed:
+        lines += [f"        {check.kind}: {check.detail}" for check in result.checks if not check.passed]
+    return lines
+
+
+def report_line(report: EvalReport) -> str:
+    """The result of one agent's eval, on one line."""
+    if report.total == 0:
+        return f"{report.agent}: no eval cases"
+    verdict: str = "ok" if report.ok else f"FAILED, it needs {report.required_rate:.0%}"
+    passed: str = f"{report.passed}/{report.total} passed ({report.pass_rate:.0%})"
+    return f"{report.agent}: {passed}, {verdict}. {report.seconds:.1f}s"

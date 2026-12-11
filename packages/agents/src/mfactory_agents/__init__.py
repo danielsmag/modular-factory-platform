@@ -1,0 +1,54 @@
+"""The platform's agents: defaults it ships, drafts in the home's ``agents/``, and their evals.
+
+Reading agents needs only PyYAML. Running them and scoring evals is the ``run`` extra:
+``mfactory_agents.langgraph_runner`` and ``mfactory_agents.scorers`` import LangGraph, openevals and
+agentevals, so they are not imported here.
+"""
+
+from mfactory_agents.evals import (
+    CaseResult,
+    Check,
+    EvalReport,
+    EvalRunner,
+    Judge,
+    TrajectoryChecker,
+    Verdict,
+)
+from mfactory_agents.loader import FOLDER, AgentLoader
+from mfactory_agents.model import (
+    AgentError,
+    AgentKind,
+    AgentNotFoundError,
+    AgentProblem,
+    AgentSet,
+    AgentSpec,
+    EvalCase,
+    Expectation,
+)
+from mfactory_agents.runner import AgentResult, AgentRunner, ToolCall, missing_keys, parse_outcome, system_prompt
+
+__all__ = [
+    "FOLDER",
+    "AgentError",
+    "AgentKind",
+    "AgentLoader",
+    "AgentNotFoundError",
+    "AgentProblem",
+    "AgentResult",
+    "AgentRunner",
+    "AgentSet",
+    "AgentSpec",
+    "CaseResult",
+    "Check",
+    "EvalCase",
+    "EvalReport",
+    "EvalRunner",
+    "Expectation",
+    "Judge",
+    "ToolCall",
+    "TrajectoryChecker",
+    "Verdict",
+    "missing_keys",
+    "parse_outcome",
+    "system_prompt",
+]

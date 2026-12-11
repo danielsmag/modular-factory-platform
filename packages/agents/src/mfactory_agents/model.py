@@ -1,0 +1,132 @@
+"""An agent as the platform holds it: its settings with ``extends`` merged in, and its eval cases.
+
+A default agent ships inside this package. A draft is a folder in the home's ``agents/``. Either one
+becomes an ``AgentSpec``; an ``AgentSet`` is every agent found and every problem with a folder that
+could not be read.
+"""
+
+import hashlib
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Final, Literal
+
+from mfactory_core.errors import FactoryError
+
+type AgentKind = Literal["default", "extends", "custom"]
+"""``default`` ships with the app; ``extends`` is a home folder on top of a default; ``custom`` stands alone."""
+
+BUILTIN_SOURCE: Final = "built-in"
+"""The ``source`` of a default agent."""
+DEFAULT_MAX_STEPS: Final = 25
+DEFAULT_PASS_RATE: Final = 1.0
+
+
+class AgentError(FactoryError):
+    """An agent cannot be loaded, run or evaluated."""
+
+
+class AgentNotFoundError(AgentError):
+    """No agent has the name asked for."""
+
+
+@dataclass(frozen=True, slots=True)
+class Expectation:
+    """What an answer must show. Each check given must pass."""
+
+    outcome: str | None = None
+    """The ``OUTCOME:`` word the answer ends with."""
+    contains: tuple[str, ...] = ()
+    """Words the answer contains, in any letter case."""
+    tools: tuple[str, ...] = ()
+    """Tools the agent called, in any order."""
+    judge: str | None = None
+    """A sentence an LLM judge checks the answer against."""
+
+
+@dataclass(frozen=True, slots=True)
+class EvalCase:
+    name: str
+    input: str
+    expect: Expectation
+
+
+@dataclass(frozen=True, slots=True)
+class AgentSpec:
+    """One agent, ready to run: ``extends`` is merged, and every file it names has been read."""
+
+    name: str
+    kind: AgentKind
+    description: str
+    model: str
+    """``provider:model``, as LangChain names it. The key comes from the environment, never from the agent."""
+    base_prompt: str
+    """The prompt: a default's own, or the one the folder gives."""
+    extra_prompt: str
+    """What ``extra_prompt`` adds after ``base_prompt``. Empty unless the agent extends a default."""
+    tools: tuple[str, ...]
+    """Functions in the folder's ``tools.py``. Never imported by the API: see ``mfactory_agents.tools``."""
+    outcomes: tuple[str, ...]
+    max_steps: int
+    cases: tuple[EvalCase, ...]
+    """A default's cases first, then the folder's own; an own case replaces a default's of the same name."""
+    pass_rate: float
+    source: str
+    """``built-in``, or the folder relative to the home: ``agents/reviewer``."""
+    extends: str | None = None
+    folder: Path | None = None
+    """The draft's folder, where ``tools.py`` is run from. None for a default."""
+    tools_source: str = ""
+    """The text of ``tools.py``: part of what a deployment is, so editing a tool changes ``content_hash``."""
+
+    @property
+    def prompt(self) -> str:
+        """The merged prompt: ``base_prompt``, then ``extra_prompt``."""
+        return "\n\n".join(part for part in (self.base_prompt, self.extra_prompt) if part)
+
+    @property
+    def content_hash(self) -> str:
+        """A hash of what the agent does. A deployment records it; a draft whose hash differs has changed since.
+
+        It covers everything an eval or a run depends on and nothing else: not the cases, not the folder.
+        """
+        document: dict[str, Any] = {
+            "description": self.description,
+            "extends": self.extends,
+            "model": self.model,
+            "prompt": self.prompt,
+            "tools": list(self.tools),
+            "tools_source": self.tools_source,
+            "outcomes": list(self.outcomes),
+            "max_steps": self.max_steps,
+        }
+        text: str = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hashlib.sha256(text.encode()).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class AgentProblem:
+    """Something wrong with one agent's folder. The agent is not loaded; the others still are."""
+
+    agent: str
+    message: str
+
+    def __str__(self) -> str:
+        return self.message
+
+
+@dataclass(frozen=True, slots=True)
+class AgentSet:
+    agents: Mapping[str, AgentSpec] = field(default_factory=dict)
+    problems: tuple[AgentProblem, ...] = ()
+
+    def get(self, name: str) -> AgentSpec:
+        try:
+            return self.agents[name]
+        except KeyError:
+            broken: list[str] = [problem.message for problem in self.problems if problem.agent == name]
+            if broken:
+                raise AgentNotFoundError(f'agent "{name}" has problems:\n  ' + "\n  ".join(broken)) from None
+            known: str = ", ".join(self.agents) or "none"
+            raise AgentNotFoundError(f'no agent is named "{name}". Agents: {known}') from None

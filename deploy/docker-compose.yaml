@@ -10,10 +10,14 @@
 # .gitignore) and brings the database to the latest schema; the API starts after it succeeds.
 # `docker compose down` stops everything; the database stays in its volume.
 #
+# `mfactory-cli` is not started by `up`. Run it from this folder when you change an agent:
+#   docker compose run --rm mfactory-cli eval reviewer
+#
 # .env (git ignores it) holds the secrets and the choices below. Never put secrets in this file.
 #   MFACTORY_UID           the user that writes files in this folder: yours, so you own them
 #   MFACTORY_FERNET_KEY    encrypts saved connections. Losing it loses them; changing it makes them unreadable
 #   MFACTORY_GITHUB_TOKEN  reads private repositories, and more than GitHub's 60 requests an hour
+#   ANTHROPIC_API_KEY      the model key `mfactory-cli eval` uses. Only the mfactory-cli service reads it
 #   MFACTORY_PORT          the port on this machine (default 4747)
 #   MFACTORY_IMAGE         another image, such as one built from a checkout: docker build -t mfactory:dev .
 #   POSTGRES_PASSWORD      the database password (default mfactory; only these containers reach it)
@@ -65,6 +69,15 @@ services:
       mfactory-init:
         condition: service_completed_successfully
     restart: unless-stopped
+
+  # Not started by `docker compose up`: only `docker compose run` starts it, as Airflow's airflow-cli.
+  # It needs the home and the model key, not the database, so its environment is its own.
+  mfactory-cli:
+    <<: *mfactory-common
+    profiles: [tools]
+    entrypoint: ["mfactory-cli"]
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
 
 volumes:
   postgres-data:
