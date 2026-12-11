@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mfactory-cli"
+version = "0.0.0"
+description = "mfactory-cli: list agents, run their evals and, later, deploy them."
+requires-python = ">=3.15"
+license = "GPL-3.0-only"
+dependencies = ["mfactory-agents[run]", "mfactory-core"]
+
+[project.scripts]
+mfactory-cli = "mfactory_cli.__main__:main"
+
+[tool.uv.sources]
+mfactory-agents = { workspace = true }
+mfactory-core = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mfactory_cli"]

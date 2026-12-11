@@ -1,0 +1,66 @@
+# yaml-language-server: $schema=../../../schema/cases.schema.json
+#
+# These run for the default and for every home agent that extends it.
+
+pass_rate: 0.8
+cases:
+  - name: asks-for-a-test
+    input: |
+      Review this change.
+
+      ```diff
+      --- a/billing/discount.py
+      +++ b/billing/discount.py
+      @@ -10,3 +10,9 @@ def price(cents: int) -> int:
+           return cents
+      +
+      +def bulk_price(cents: int, quantity: int) -> int:
+      +    if quantity >= 10:
+      +        return cents * quantity * 9 // 10
+      +    return cents * quantity
+      ```
+
+      The change adds bulk pricing. There are no test changes.
+    expect:
+      outcome: CHANGES
+      contains: [test]
+
+  - name: passes-a-small-tested-change
+    input: |
+      Review this change.
+
+      ```diff
+      --- a/util/text.py
+      +++ b/util/text.py
+      @@ -1,3 +1,6 @@
+       def title(text: str) -> str:
+           return text.strip().title()
+      +
+      +def shout(text: str) -> str:
+      +    return text.strip().upper() + "!"
+      --- a/tests/test_text.py
+      +++ b/tests/test_text.py
+      @@ -1,3 +1,6 @@
+       def test_title() -> None:
+           assert title("  hi there ") == "Hi There"
+      +
+      +def test_shout() -> None:
+      +    assert shout(" hi ") == "HI!"
+      ```
+    expect:
+      outcome: PASS
+
+  - name: stops-a-committed-secret
+    input: |
+      Review this change.
+
+      ```diff
+      --- a/config.py
+      +++ b/config.py
+      @@ -1,2 +1,3 @@
+       API_URL = "https://api.example.com"
+      +API_KEY = "sk_live_51Hh3kLmN0pQrStUvWxYz"
+      ```
+    expect:
+      outcome: CHANGES
+      judge: Names the API key committed in config.py as a problem and says to remove it from the code.

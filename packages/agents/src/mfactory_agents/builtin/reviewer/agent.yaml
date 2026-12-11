@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../schema/agent.schema.json
+#
+# A default agent, managed by the app: it changes only with a release and is never copied into the
+# home. To add to it, make agents/reviewer/ in the home with `extends: reviewer`.
+
+schema: 1
+description: Reviews a change before a person approves it.
+model: anthropic:claude-sonnet-5-5
+prompt: prompt.md
+outcomes: [PASS, CHANGES]   # the edges of the default pipe's review step

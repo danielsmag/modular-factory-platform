@@ -18,6 +18,8 @@ members = [
     "packages/connections",
     "packages/sdk",
     "packages/mcp",
+    "packages/agents",
+    "packages/cli",
 ]
 
 [dependency-groups]
@@ -41,6 +43,8 @@ src = [
     "packages/connections/src",
     "packages/sdk/src",
     "packages/mcp/src",
+    "packages/agents/src",
+    "packages/cli/src",
 ]
 target-version = "py315"
 
@@ -63,4 +67,6 @@ extraPaths = [
     "packages/connections/src",
     "packages/sdk/src",
     "packages/mcp/src",
+    "packages/agents/src",
+    "packages/cli/src",
 ]

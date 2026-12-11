@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../schema/agent.schema.json
+#
+# A default agent, managed by the app: it changes only with a release and is never copied into the
+# home. To add to it, make agents/intake/ in the home with `extends: intake`.
+
+schema: 1
+description: Reads a new request and decides whether the project can start on it.
+model: anthropic:claude-sonnet-5-5
+prompt: prompt.md
+outcomes: [ACCEPT, NEEDS-INFO, REJECT]   # the edges of the default pipe's intake step

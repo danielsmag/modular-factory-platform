@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/danielsmag/modular-factory-platform/master/packages/agents/src/mfactory_agents/schema/cases.schema.json",
+  "title": "mfactory agent eval cases",
+  "description": "agents/<name>/evals/cases.yaml: inputs for the agent and what its answer must show. mfactory-cli eval runs them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["cases"],
+  "properties": {
+    "schema": {
+      "const": 1,
+      "description": "The format version. Optional."
+    },
+    "pass_rate": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "The share of cases that must pass. Default 1.0, every case."
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/case" }
+    }
+  },
+  "$defs": {
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "input", "expect"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "description": "Lowercase letters, digits and hyphens. With extends, a case named like one of the default's replaces it."
+        },
+        "input": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the agent is asked."
+        },
+        "expect": { "$ref": "#/$defs/expect" }
+      }
+    },
+    "expect": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "description": "Every check given must pass.",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9-]*$",
+          "description": "The OUTCOME the answer ends with. Must be one of the agent's outcomes."
+        },
+        "contains": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Words the answer must contain, in any letter case."
+        },
+        "tools": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "description": "Tools the agent must have called, in any order."
+        },
+        "judge": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A sentence an LLM judge checks the answer against. Costs a model call; use it only where the other checks cannot say."
+        }
+      }
+    }
+  }
+}
