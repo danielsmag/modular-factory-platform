@@ -20,6 +20,11 @@ type CheckKind = Literal["run", "outcome", "contains", "tools", "judge"]
 _TOLERANCE: Final = 1e-9
 
 
+def passes(passed: int, total: int, required: float) -> bool:
+    """True when ``passed`` of ``total`` cases reaches the ``required`` share. No cases is never a pass."""
+    return total > 0 and passed / total >= required - _TOLERANCE
+
+
 @dataclass(frozen=True, slots=True)
 class Verdict:
     passed: bool
@@ -87,7 +92,7 @@ class EvalReport:
     @property
     def ok(self) -> bool:
         """True when the share of passing cases reaches the agent's ``pass_rate``."""
-        return self.total > 0 and self.pass_rate >= self.required_rate - _TOLERANCE
+        return passes(self.passed, self.total, self.required_rate)
 
 
 class EvalRunner:

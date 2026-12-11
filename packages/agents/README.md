@@ -7,6 +7,7 @@ is where an agent is defined, extended and tested.
 | --- | --- | --- |
 | Default | `src/mfactory_agents/builtin/<name>/`, shipped with the app | always, and it changes only with a release |
 | Draft | `<home>/agents/<name>/`, files in the home repository | the developer and `mfactory-cli eval` |
+| Deployed | a numbered snapshot in PostgreSQL | the running system |
 
 Default agents are never copied into the home. The developer adds their own agents, or extends a
 default with more prompt text and more tools.
@@ -71,6 +72,33 @@ cases:
 
 The editor can check both files against `schema/agent.schema.json` and `schema/cases.schema.json`.
 
+## Deploy
+
+Editing a file changes only the draft. The system keeps using the last deployed snapshot until the
+developer deploys again, so a half-edited prompt never reaches a running job. A draft whose
+`content_hash` differs from its latest snapshot's is "changed since deploy".
+
+```bash
+mfactory-cli agents deploy reviewer                 # run the evals, then deploy if they pass
+mfactory-cli agents deploy reviewer --skip-evals
+```
+
+or the API route the CLI calls, `POST /api/v1/agents/{name}/deploy` with `{"eval_run": 12}` or `{}`.
+Deploy uploads no files: the API has the home mounted, so it loads the draft itself and stores a
+snapshot: the merged settings and prompt, and every file of the folder. It refuses a draft with
+problems, a default (always live), and an eval run that tested a different draft than the one in the
+home now. Deploying a draft that already matches its latest snapshot stores nothing.
+
+Pipes do not run agents yet. Until executors exist, "deployed" means recorded as the live version and
+shown in the UI; job runs will read the deployed snapshot when they arrive.
+
+The tables come from Alembic revision `0002` in `packages/core`, applied by `mfactory-init`:
+
+| Table | Holds |
+| --- | --- |
+| `mfactory_agent_deployments` | `name`, `version` (per name, from 1), `content_hash`, `spec` and `files` (JSON), `eval_run_id`, `deployed_at` |
+| `mfactory_eval_runs` | one run of an agent's cases: counts, `pass_rate` and the `required_rate` it was held to, `cases` (JSON: checks, answer, tool calls, judge reason), `source` (`cli`), `started_at`, `seconds` |
+
 ## Rules
 
 - The folder name is the agent's name: lowercase letters, digits and hyphens. A folder whose name starts
@@ -92,8 +120,8 @@ The editor can check both files against `schema/agent.schema.json` and `schema/c
 
 ## Code
 
-Reading agents needs only PyYAML, so the API can show them without LangGraph. Running them is the
-`run` extra, `mfactory-agents[run]`, which `mfactory-cli` installs.
+Reading and deploying agents needs only PyYAML and psycopg, so the API can show and deploy them without
+LangGraph. Running them is the `run` extra, `mfactory-agents[run]`, which `mfactory-cli` installs.
 
 | File | Holds |
 | --- | --- |
@@ -103,5 +131,8 @@ Reading agents needs only PyYAML, so the API can show them without LangGraph. Ru
 | `runner.py` | the `AgentRunner` protocol, `AgentResult`, `OUTCOME:` parsing |
 | `langgraph_runner.py` | `LangGraphRunner`: the only module that imports LangGraph |
 | `evals.py` | `EvalRunner`, `EvalReport`, and the `Judge` and `TrajectoryChecker` protocols |
+| `records.py` | an eval report as JSON: what the CLI posts and the platform stores |
+| `store.py` | `AgentStore` and `PostgresAgentStore`: deployments and eval runs |
+| `deploy.py` | `Deployer`, `status_of`: a draft becomes the agent's next version |
 | `scorers.py` | the two protocols over `openevals` (the judge) and `agentevals` (tool calls) |
 | `builtin/` | the default agents: `reviewer` and `intake`, whose outcomes match the default pipe |

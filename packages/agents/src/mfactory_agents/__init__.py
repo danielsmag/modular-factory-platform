@@ -5,6 +5,7 @@ Reading agents needs only PyYAML. Running them and scoring evals is the ``run`` 
 agentevals, so they are not imported here.
 """
 
+from mfactory_agents.deploy import AgentStatus, Deployer, DeployError, DeployResult, spec_json, status_of
 from mfactory_agents.evals import (
     CaseResult,
     Check,
@@ -38,8 +39,12 @@ __all__ = [
     "AgentRunner",
     "AgentSet",
     "AgentSpec",
+    "AgentStatus",
     "CaseResult",
     "Check",
+    "DeployError",
+    "DeployResult",
+    "Deployer",
     "EvalCase",
     "EvalReport",
     "EvalRunner",
@@ -50,5 +55,7 @@ __all__ = [
     "Verdict",
     "missing_keys",
     "parse_outcome",
+    "spec_json",
+    "status_of",
     "system_prompt",
 ]
