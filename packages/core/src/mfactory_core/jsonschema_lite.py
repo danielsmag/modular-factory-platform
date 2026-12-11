@@ -2,7 +2,7 @@
 
 The factory's schemas are checked by this module rather than by the `jsonschema`
 package, which brings compiled dependencies. Supported: `type`, `enum`, `const`,
-`pattern`, `minLength`, `minimum`, `minItems`, `minProperties`, `items`,
+`pattern`, `minLength`, `minimum`, `maximum`, `minItems`, `minProperties`, `items`,
 `properties`, `additionalProperties`, `propertyNames`, `required`, `allOf`,
 `anyOf`, `oneOf`, `not`, `if`/`then`/`else` and local `$ref` (`#/$defs/...`).
 Any other keyword is ignored, as annotations such as `description` are.
@@ -94,6 +94,8 @@ class Validator:
             out += self._string(value, schema, path)
         if _is("number", value) and "minimum" in schema and value < schema["minimum"]:  # type: ignore[operator]
             out.append((path, f"must be at least {schema['minimum']} (got {_shown(value)})"))
+        if _is("number", value) and "maximum" in schema and value > schema["maximum"]:  # type: ignore[operator]
+            out.append((path, f"must be at most {schema['maximum']} (got {_shown(value)})"))
         if isinstance(value, list):
             if "minItems" in schema and len(value) < schema["minItems"]:
                 out.append((path, f"must have at least {schema['minItems']} item(s)"))
