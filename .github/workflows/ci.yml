@@ -63,9 +63,33 @@ jobs:
           --ignore=tests/test_api.py --ignore=tests/test_connections.py
           --ignore=tests/test_github.py --ignore=tests/test_mcp.py
 
+  # What a release publishes as mfactory-cli: one wheel with core and agents bundled in (see
+  # scripts/bundle_cli.py), which no other job builds. Build it as the release does, install it into an
+  # empty Python 3.12 and run the tests against the installed copy, so a broken wheel is found here and
+  # not after PyPI has taken the version.
+  cli-wheel:
+    name: mfactory-cli wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Build the SDK and the bundled CLI
+        run: |
+          set -eu
+          python3 scripts/bundle_cli.py 0.0.0 "$RUNNER_TEMP/cli"
+          uv build --package mfactory-sdk --wheel --out-dir "$RUNNER_TEMP/dist"
+          uv build --wheel --out-dir "$RUNNER_TEMP/dist" "$RUNNER_TEMP/cli"
+      - name: Install them into an empty Python 3.12 and test them
+        run: |
+          set -eu
+          uv venv --python 3.12 "$RUNNER_TEMP/venv"
+          uv pip install --python "$RUNNER_TEMP/venv/bin/python" "$RUNNER_TEMP"/dist/*.whl pytest
+          "$RUNNER_TEMP/venv/bin/python" -c "import mfactory_agents.langgraph_runner, mfactory_agents.scorers"
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -o addopts="" tests/test_agents.py tests/test_core.py tests/test_pipes.py tests/test_sdk.py tests/test_settings.py
+
   # The release workflow's run title is fixed when it starts, so pass the version in.
   dispatch:
-    needs: [lint, test, test-python-3-12]
+    needs: [lint, test, test-python-3-12, cli-wheel]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
