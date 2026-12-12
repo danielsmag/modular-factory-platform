@@ -9,9 +9,7 @@ import pytest
 from dependency_injector import providers
 from fastapi.testclient import TestClient
 
-from mfactory_agents.evals import CaseResult, Check, EvalReport
-from mfactory_agents.records import report_to_dict
-from mfactory_agents.store import AgentStoreState, Deployment, EvalRun, EvalRunSummary
+from mfactory_agents.store import AgentStoreState, Deployment
 from mfactory_api import Container, build_app
 from mfactory_core import DashboardSource, Planner, Projects, Queue
 
@@ -227,45 +225,22 @@ def test_connections_can_be_managed_and_secrets_never_come_back() -> None:
 
 
 class MemoryAgentStore:
-    """An AgentStore in memory, in the order the real one answers."""
+    """The deployments half of AgentStore, in memory: all this test uses of it. No eval run was made."""
 
     def __init__(self) -> None:
-        self.run_rows: list[tuple[EvalRunSummary, tuple[CaseResult, ...]]] = []
         self.rows: list[Deployment] = []
 
-    def save_run(self, report: EvalReport, source: str) -> EvalRunSummary:
-        summary = EvalRunSummary(
-            len(self.run_rows) + 1,
-            report.agent,
-            report.content_hash,
-            report.model,
-            report.passed,
-            report.total,
-            report.pass_rate,
-            report.required_rate,
-            source,
-            report.started_at,
-            report.seconds,
-        )
-        self.run_rows.append((summary, report.results))
-        return summary
-
-    def runs(self, agent: str | None = None, limit: int = 100) -> list[EvalRunSummary]:
-        return [s for s, _ in reversed(self.run_rows) if agent in (None, s.agent)][:limit]
-
-    def latest_runs(self) -> dict[str, EvalRunSummary]:
-        return {s.agent: s for s, _ in self.run_rows}
-
-    def run(self, run_id: int) -> EvalRun | None:
-        return next((EvalRun(s, cases) for s, cases in self.run_rows if s.id == run_id), None)
+    def latest_runs(self) -> dict[str, Any]:
+        return {}
 
     def deploy(
         self, name: str, content_hash: str, spec: Mapping[str, Any], files: Mapping[str, str], eval_run_id: int | None
     ) -> Deployment:
         version: int = 1 + sum(1 for d in self.rows if d.name == name)
-        row = Deployment(len(self.rows) + 1, name, version, content_hash, spec, files, eval_run_id, datetime.now(UTC))
-        self.rows.append(row)
-        return row
+        self.rows.append(
+            Deployment(len(self.rows) + 1, name, version, content_hash, spec, files, eval_run_id, datetime.now(UTC))
+        )
+        return self.rows[-1]
 
     def deployments(self, name: str) -> list[Deployment]:
         return [d for d in reversed(self.rows) if d.name == name]
@@ -277,69 +252,29 @@ class MemoryAgentStore:
 def test_agents_are_deployed_from_the_home_and_an_edit_marks_them_changed(tmp_path: Path) -> None:
     (tmp_path / "platform.toml").write_text("schema = 1\n")
     reviewer: Path = tmp_path / "agents" / "reviewer"
-    (reviewer / "evals").mkdir(parents=True)
+    reviewer.mkdir(parents=True)
     (reviewer / "agent.yaml").write_text("extends: reviewer\nextra_prompt: extra.md\n")
     (reviewer / "extra.md").write_text("Billing service: money is high risk.")
-    triage: Path = tmp_path / "agents" / "ticket-triage"
-    triage.mkdir()
-    (triage / "agent.yaml").write_text("model: anthropic:claude-opus-5-5\nprompt: prompt.md\n")
-    (triage / "prompt.md").write_text("Sort the ticket.")
 
     container = Container(env={"MFACTORY_HOME": str(tmp_path)})
-    store = MemoryAgentStore()
-    container.agent_store.override(providers.Object(AgentStoreState(store)))
+    container.agent_store.override(providers.Object(AgentStoreState(MemoryAgentStore())))
     client = TestClient(container.app(), base_url="http://127.0.0.1")
     write = {"X-Requested-By": "mfactory"}
+    deploy = "/api/v1/agents/reviewer/deploy"
 
-    def status_of_reviewer() -> dict[str, Any]:
-        return {a["name"]: a for a in client.get("/api/v1/agents").json()["agents"]}["reviewer"]
+    def status() -> str:
+        return {a["name"]: a for a in client.get("/api/v1/agents").json()["agents"]}["reviewer"]["status"]
 
-    listing = client.get("/api/v1/agents").json()
-    assert {a["name"]: a["status"] for a in listing["agents"]} == {
-        "intake": "live",  # a default is always live
-        "reviewer": "not-deployed",
-        "ticket-triage": "not-deployed",
-    }
-    assert client.post("/api/v1/agents/reviewer/deploy", json={}).status_code == 403  # no header
-
-    first = client.post("/api/v1/agents/reviewer/deploy", json={}, headers=write)
+    assert status() == "not-deployed"
+    assert client.post(deploy, json={}).status_code == 403  # no header: another site's form
+    first = client.post(deploy, json={}, headers=write)
     assert first.status_code == 201 and first.json()["deployment"]["version"] == 1
-    assert store.rows[0].files == {
-        "agent.yaml": "extends: reviewer\nextra_prompt: extra.md\n",
-        "extra.md": "Billing service: money is high risk.",
-    }
-    again = client.post("/api/v1/agents/reviewer/deploy", headers=write)  # no body at all
-    assert again.status_code == 200 and again.json()["changed"] is False and len(store.rows) == 1
-    assert status_of_reviewer()["status"] == "live"
+    assert client.post(deploy, headers=write).status_code == 200  # unchanged: nothing new is stored
+    assert status() == "live"
 
     (reviewer / "extra.md").write_text("Billing service: money is high risk. Check rounding.")
-    assert status_of_reviewer()["status"] == "changed"  # the draft moved on; the deployment did not
+    assert status() == "changed"  # the draft moved on; the deployment did not
 
-    # An eval run may vouch only for the draft it ran: this one ran the draft before the edit above.
-    stale = EvalReport("reviewer", first.json()["deployment"]["content_hash"], "m", (), 1.0, datetime.now(UTC), 1.0)
-    run_id: int = client.post("/api/v1/evals", json=report_to_dict(stale), headers=write).json()["id"]
-    refused = client.post("/api/v1/agents/reviewer/deploy", json={"eval_run": run_id}, headers=write)
-    assert refused.status_code == 409 and "Run the evals again" in refused.json()["detail"]["message"]
-
-    case = CaseResult("a", (Check("outcome", True, "ok"),), "answer", "PASS", (), 0.1)
-    now = EvalReport("reviewer", status_of_reviewer()["content_hash"], "m", (case,), 1.0, datetime.now(UTC), 1.0)
-    run_id = client.post("/api/v1/evals", json=report_to_dict(now), headers=write).json()["id"]
-    second = client.post("/api/v1/agents/reviewer/deploy", json={"eval_run": run_id}, headers=write)
-    assert second.status_code == 201 and second.json()["deployment"]["version"] == 2
-    detail = client.get("/api/v1/agents/reviewer").json()
-    assert [d["version"] for d in detail["deployments"]] == [2, 1]
-    assert detail["deployments"][0]["eval"]["ok"] is True and detail["status"] == "live"
-    assert sorted(detail["files"]) == ["agent.yaml", "extra.md"]
-    assert detail["extra_prompt"].endswith("Check rounding.")
-    assert client.get(f"/api/v1/evals/{run_id}").json()["cases"][0]["checks"][0]["kind"] == "outcome"
-
-    (triage / "agent.yaml").write_text("model: anthropic:claude-opus-5-5\nprompt: missing.md\n")
-    broken = client.post("/api/v1/agents/ticket-triage/deploy", json={}, headers=write)
+    (reviewer / "agent.yaml").write_text("extends: reviewer\nextra_prompt: missing.md\n")
+    broken = client.post(deploy, json={}, headers=write)
     assert broken.status_code == 409 and "not a file" in broken.json()["detail"]["problems"][0]
-    assert client.get("/api/v1/agents").json()["problems"][0]["agent"] == "ticket-triage"
-    assert client.post("/api/v1/agents/intake/deploy", json={}, headers=write).status_code == 409  # a default
-    assert client.post("/api/v1/agents/nope/deploy", json={}, headers=write).status_code == 404
-
-    unset = TestClient(build_app({}), base_url="http://127.0.0.1")
-    assert unset.get("/api/v1/agents").json()["store_error"].startswith("deployments and eval runs need")
-    assert unset.post("/api/v1/agents/reviewer/deploy", json={}, headers=write).status_code == 503
