@@ -127,14 +127,19 @@ PostgreSQL, skipped unless `MFACTORY_TEST_DATABASE_URL` is set).
 
 ## PR 3: Jobs in the web page, and MCP job tools
 
-- A Jobs entry in the sidebar: a table of jobs refreshed every 5 s, a New job form, and a job page with
-  the pipe graph and its current step, the history, the files (`shows` first), and one button per
-  outcome with a text box.
+- The Jobs entry in the sidebar: a table of jobs refreshed every 5 s, a New job form, and a job page with
+  the pipe graph and its current step, the history, the files (`shows` first), the request, and one
+  button per outcome with a text box and a name. The page sends the step it showed, so an answer made
+  after someone else's is refused and shown as "moved on", and the page reloads. A refresh never
+  redraws under a text box that has the cursor. The page and the routes share `JobService`
+  (`mfactory_core.jobs.service`), which the MCP tools use too.
 - MCP tools `list_jobs`, `job_status` (with the agent's input text and the outcomes), `read_job_file`,
   and `report_outcome`, the server's first write tool. It calls the same code as the route, so Claude
-  Code can drive a job by hand as the old host loop did.
+  Code can drive a job by hand as the old host loop did. It refuses a step that waits for a person:
+  `who` is not enforced, so only the Jobs page, where a person is looking, answers those.
 
-Test: `tests/test_mcp.py` lists a job and reports one outcome through the client.
+Test: `tests/test_mcp.py` lists a job, reports one outcome through the client, and is refused at a
+human step.
 
 ## Not in these PRs
 
