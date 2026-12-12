@@ -9,17 +9,20 @@
 
 ``eval`` and ``agents deploy`` exit 1 when an agent is under its ``pass_rate``, so both work as a CI step.
 ``eval`` posts each report to the running platform when it answers, and ``deploy`` asks the platform to
-store the draft as the agent's next version. ``main`` is the composition root: it finds the home and
-builds the loader, the platform client and, for evals, the runner and scorers, and hands them to the
-commands. A test passes an ``EvalRunner`` built from fakes and a fake platform.
+store the draft as the agent's next version. The command line is a Typer app. ``main`` is the composition
+root: it builds the app around the environment, the runner and the platform client it was given, and each
+command, when it runs, finds the home, loads the agents and, for evals, builds the runner and scorers. A
+test passes an ``EvalRunner`` built from fakes and a fake platform.
 """
 
-import argparse
 import os
 import sys
 from collections.abc import Mapping, Sequence
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from typing import Annotated
+
+import typer
 
 from mfactory_agents import (
     AgentError,
@@ -48,27 +51,6 @@ from mfactory_core.home import find_home
 PROG = "mfactory-cli"
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog=PROG, description="List agents and run their evals.")
-    commands = parser.add_subparsers(dest="command", required=True, metavar="command")
-
-    agents = commands.add_parser("agents", help="list, show or deploy agents").add_subparsers(
-        dest="action", required=True, metavar="action"
-    )
-    agents.add_parser("list", help="the default agents and the home's, with any problems")
-    show = agents.add_parser("show", help="one agent after `extends` is merged: its settings and full prompt")
-    show.add_argument("name")
-    deploy = agents.add_parser("deploy", help="run an agent's evals, then deploy it to the platform if they pass")
-    deploy.add_argument("name")
-    deploy.add_argument("--skip-evals", action="store_true", help="deploy without running the evals")
-
-    run = commands.add_parser("eval", help="run eval cases; exits 1 when an agent is under its pass_rate")
-    run.add_argument("names", nargs="*", metavar="name", help="the agents to run. Without any: every agent")
-    run.add_argument("--changed", action="store_true", help="only agents with uncommitted changes in agents/")
-    run.add_argument("--no-report", action="store_true", help="do not post the results to the platform")
-    return parser
-
-
 def installed_version() -> str:
     """This CLI's release version: stamped into the wheel when a release publishes it, 0.0.0 in a checkout."""
     try:
@@ -89,11 +71,11 @@ def _show_progress(result: CaseResult) -> None:
     print("\n".join(case_lines(result)), flush=True)
 
 
-def _selected(args: argparse.Namespace, agents: AgentSet, home: Path) -> list[str]:
+def _selected(names: Sequence[str], changed: bool, agents: AgentSet, home: Path) -> list[str]:
     """The agents to evaluate: those named, those changed, or every agent."""
-    if args.names:
-        return list(dict.fromkeys(args.names))
-    if args.changed:
+    if names:
+        return list(dict.fromkeys(names))
+    if changed:
         known: set[str] = set(agents.agents) | {problem.agent for problem in agents.problems}
         return [name for name in changed_agent_names(home) if name in known]
     return list(agents.agents)
@@ -118,31 +100,33 @@ def _evaluate(agent: AgentSpec, evaluator: EvalRunner) -> EvalReport:
 
 
 def _eval(
-    args: argparse.Namespace,
+    asked: Sequence[str],
+    changed: bool,
+    no_report: bool,
     agents: AgentSet,
     home: Path,
     env: Mapping[str, str],
     given: EvalRunner | None,
     api: PlatformApi,
 ) -> int:
-    names: list[str] = _selected(args, agents, home)
+    names: list[str] = _selected(asked, changed, agents, home)
     if not names:
-        print("No agent has changed." if args.changed else "No agents.")
+        print("No agent has changed." if changed else "No agents.")
         return 0
     chosen: list[AgentSpec] = [agents.get(name) for name in names]
     without: list[AgentSpec] = [agent for agent in chosen if not agent.cases]
     for agent in without:
-        print(f"{agent.name}: no eval cases{'' if args.names else ', skipped'}")
+        print(f"{agent.name}: no eval cases{'' if asked else ', skipped'}")
     reports: list[EvalReport] = []
     runnable: list[AgentSpec] = [agent for agent in chosen if agent.cases]
     if runnable:
         evaluator: EvalRunner = _evaluator(given, runnable, env)
         for agent in runnable:
             reports.append(_evaluate(agent, evaluator))
-            if not args.no_report:
+            if not no_report:
                 _report(api, reports[-1])
-    asked_for_nothing_to_run: bool = bool(args.names) and bool(without)
-    broken: bool = not args.names and not args.changed and bool(agents.problems)
+    asked_for_nothing_to_run: bool = bool(asked) and bool(without)
+    broken: bool = not asked and not changed and bool(agents.problems)
     if broken:
         print(
             "\nNot evaluated, because they have problems:", *(f"  {problem}" for problem in agents.problems), sep="\n"
@@ -161,13 +145,14 @@ def _report(api: PlatformApi, report: EvalReport) -> None:
 
 
 def _deploy(
-    args: argparse.Namespace,
+    name: str,
+    skip_evals: bool,
     agents: AgentSet,
     env: Mapping[str, str],
     given: EvalRunner | None,
     api: PlatformApi,
 ) -> int:
-    agent: AgentSpec = agents.get(args.name)
+    agent: AgentSpec = agents.get(name)
     if agent.kind == "default":
         raise AgentError(f'"{agent.name}" is a default agent, managed by the app: it is always live')
     known: Deployed | None = api.deployed().get(agent.name)  # asks the platform first: evals cost model calls
@@ -178,7 +163,7 @@ def _deploy(
         print(f"{agent.name} is already deployed as v{known.version}: nothing changed")
         return 0
     run_id: int | None = None
-    if args.skip_evals:
+    if skip_evals:
         print("evals skipped")
     elif not agent.cases:
         print(f"{agent.name}: no eval cases, deploying without evals")
@@ -204,6 +189,64 @@ def _list(agents: AgentSet, api: PlatformApi) -> int:
     return 1 if agents.problems else 0
 
 
+def _app(
+    env: Mapping[str, str], cwd: Path | None, evaluator: EvalRunner | None, api: PlatformApi | None
+) -> typer.Typer:
+    """The command line, with its commands closed over what ``main`` was given.
+
+    A command finds the home and loads the agents when it runs, not here, so ``--help`` works outside a home.
+    Each command ends with ``typer.Exit(code)``, which is the process's exit code.
+    """
+    app = typer.Typer(
+        name=PROG,
+        help="List agents and run their evals.",
+        no_args_is_help=True,
+        add_completion=False,
+        pretty_exceptions_enable=False,  # a FactoryError is reported by `main`; a bug gets Python's plain traceback
+    )
+    agents_app = typer.Typer(no_args_is_help=True)
+    app.add_typer(agents_app, name="agents", help="list, show or deploy agents")
+
+    def load() -> tuple[Path, AgentSet, PlatformApi]:
+        home: Path = find_home(cwd or Path.cwd(), env)
+        platform: PlatformApi = api or HttpPlatformApi(env.get(URL_ENV, DEFAULT_URL))
+        return home, AgentLoader().load(home), platform
+
+    @agents_app.command("list", help="the default agents and the home's, with any problems")
+    def list_agents() -> None:
+        _, agents, platform = load()
+        raise typer.Exit(_list(agents, platform))
+
+    @agents_app.command("show", help="one agent after `extends` is merged: its settings and full prompt")
+    def show_agent(name: str) -> None:
+        _, agents, _ = load()
+        print(agent_detail(agents.get(name)))
+
+    @agents_app.command("deploy", help="run an agent's evals, then deploy it to the platform if they pass")
+    def deploy_agent(
+        name: str,
+        skip_evals: Annotated[bool, typer.Option("--skip-evals", help="deploy without running the evals")] = False,
+    ) -> None:
+        _, agents, platform = load()
+        raise typer.Exit(_deploy(name, skip_evals, agents, env, evaluator, platform))
+
+    @app.command("eval", help="run eval cases; exits 1 when an agent is under its pass_rate")
+    def eval_agents(
+        names: Annotated[
+            list[str] | None,
+            typer.Argument(metavar="NAME", help="the agents to run. Without any: every agent"),
+        ] = None,
+        changed: Annotated[
+            bool, typer.Option("--changed", help="only agents with uncommitted changes in agents/")
+        ] = False,
+        no_report: Annotated[bool, typer.Option("--no-report", help="do not post the results to the platform")] = False,
+    ) -> None:
+        home, agents, platform = load()
+        raise typer.Exit(_eval(names or [], changed, no_report, agents, home, env, evaluator, platform))
+
+    return app
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -212,23 +255,16 @@ def main(
     evaluator: EvalRunner | None = None,
     api: PlatformApi | None = None,
 ) -> int:
-    args = _parser().parse_args(argv)
-    environment: Mapping[str, str] = os.environ if env is None else env
+    """Run the command line and return its exit code: 0, 1 for a failure, 2 for a command line that is wrong."""
+    app: typer.Typer = _app(os.environ if env is None else env, cwd, evaluator, api)
     try:
-        home: Path = find_home(cwd or Path.cwd(), environment)
-        agents: AgentSet = AgentLoader().load(home)
-        platform: PlatformApi = api or HttpPlatformApi(environment.get(URL_ENV, DEFAULT_URL))
-        if args.command == "eval":
-            return _eval(args, agents, home, environment, evaluator, platform)
-        if args.action == "show":
-            print(agent_detail(agents.get(args.name)))
-            return 0
-        if args.action == "deploy":
-            return _deploy(args, agents, environment, evaluator, platform)
-        return _list(agents, platform)
+        app(args=None if argv is None else list(argv), prog_name=PROG)
+    except SystemExit as e:  # Typer ends every run it handles with sys.exit: a command, --help or a usage error
+        return e.code if isinstance(e.code, int) else 0
     except FactoryError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
+    return 0  # not reached: Typer always exits
 
 
 if __name__ == "__main__":
