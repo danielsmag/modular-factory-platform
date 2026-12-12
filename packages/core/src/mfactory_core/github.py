@@ -84,7 +84,7 @@ def _run_gh(command: list[str]) -> str | None:
         return None
     try:
         done = subprocess.run(command, capture_output=True, text=True, timeout=10, check=False)  # noqa: S603
-    except OSError, subprocess.TimeoutExpired:
+    except (OSError, subprocess.TimeoutExpired):
         return None
     token: str = done.stdout.strip()
     return token if done.returncode == 0 and token else None

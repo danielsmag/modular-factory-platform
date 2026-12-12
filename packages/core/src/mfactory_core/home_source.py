@@ -72,7 +72,7 @@ class HomeDashboardSource:
                 return None
             try:
                 mirrored: Mirrored = self._mirror.get(subscription.repo, subscription.branch, max_age=self._refresh)
-            except GitHubError, OSError:
+            except (GitHubError, OSError):
                 return None
             return read_factory_file(mirrored.root, path)
 

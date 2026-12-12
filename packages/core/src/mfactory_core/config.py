@@ -87,7 +87,7 @@ class SettingSpec:
                 return int(text)
             if self.kind is float:
                 return float(text)
-        except KeyError, ValueError:
+        except (KeyError, ValueError):
             prefix: str = f"{where}: " if where else ""
             raise SettingsError(f"{prefix}{self.name} must be {_KIND_WORDS[self.kind]} (got {text!r})") from None
         return text
