@@ -19,6 +19,13 @@ named `mfactory-cli`; a deploy step; a professional Agents UI with a hover menu.
 
 Three PRs, pausing for review between them, as with earlier plans.
 
+**Decided after PR 2 was opened (2026-12-11): `mfactory-cli` is installed with pip, on Python 3.12 or
+newer, and is not in the image or the compose file.** It runs where the developer edits the home, with
+their shell's environment and their git. Where a section below says otherwise (Wiring, Not in these PRs,
+Verification 3), this paragraph wins. So `mfactory-sdk`, `mfactory-core`, `mfactory-agents` and
+`mfactory-cli` support Python 3.12 and are published to PyPI at one version, each depending on the others
+at exactly that version. The API, connections and MCP stay on 3.15 in the image.
+
 ## The model: draft, then deployed
 
 | State | Where it lives | Who uses it |
@@ -188,10 +195,9 @@ and judge, and passes them to the command, so tests pass fakes. Depends on
 
 - Root `pyproject.toml`: workspace members, ruff `src`, pyright `extraPaths`.
 - `tests/test_layout.py`: add `agents` and `cli` to `PACKAGES`; each gets a `README.md`.
-- `Dockerfile`: also sync `mfactory-cli` into the image.
-- `deploy/docker-compose.yaml`: a `mfactory-cli` service under `profiles: [tools]` (not started by
-  `up`), with `ANTHROPIC_API_KEY` from `.env`:
-  `docker compose run --rm mfactory-cli eval reviewer`.
+- ~~`Dockerfile`: also sync `mfactory-cli` into the image.~~ Superseded: the CLI is installed with pip.
+- ~~`deploy/docker-compose.yaml`: a `mfactory-cli` service under `profiles: [tools]`.~~ Superseded: PR 1
+  added it, and the pip change removed it.
 - `home_starter/agents/_example/`: one example folder, skipped by the loader because of the `_`.
 - `docs/components-plan.md`: D1 becomes "LangGraph inside an agent run only; pipes stay the one
   workflow engine".
@@ -311,7 +317,7 @@ and the judge's reason.
   runs the CLI posted.
 - Pipes resolving a step's `agent:` and running agents in a job (executors).
 - MCP tools for agents; agents in a project repo's `factory/agents/`.
-- Publishing `mfactory-cli` to PyPI: it ships in the image. Say if `uvx mfactory-cli` is wanted.
+- ~~Publishing `mfactory-cli` to PyPI: it ships in the image.~~ Superseded: it is published to PyPI.
 
 ## Tests (few, per the user's preference)
 
@@ -332,8 +338,8 @@ and the judge's reason.
    real model; add `agents/reviewer/` with `extends`, an `extra.md` and one tool, then
    `agents show reviewer` prints the merged prompt and `eval --changed` runs only that agent;
    break the extra prompt and see exit 1.
-3. PR 2, `make image` and `docker compose -p mfactory-e2e up -d` on another port:
-   `docker compose -p mfactory-e2e run --rm mfactory-cli agents deploy reviewer` stores version 1;
+3. PR 2, `make image` and `docker compose -p mfactory-e2e up -d` on another port, then the pip-installed
+   CLI with `MFACTORY_API_URL` set to that port: `mfactory-cli agents deploy reviewer` stores version 1;
    edit the prompt and `GET /api/v1/agents` reports "changed since deploy"; deploy again for
    version 2.
 4. PR 3, headless Chrome screenshots (scratch API plus Vite on 5179): the flyout on hover and on

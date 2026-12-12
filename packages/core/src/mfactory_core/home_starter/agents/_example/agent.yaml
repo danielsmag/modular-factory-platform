@@ -1,12 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/danielsmag/modular-factory-platform/master/packages/agents/src/mfactory_agents/schema/agent.schema.json
 #
 # An example agent. A folder whose name starts with _ is skipped: copy this one to agents/<name>/
-# (the folder name is the agent's name) and edit it. Then check it:
+# (the folder name is the agent's name) and edit it. Then check it with the CLI, which you install
+# with pip on the machine where you edit this folder (Python 3.12 or newer):
 #
-#   docker compose run --rm mfactory-cli agents show <name>
-#   docker compose run --rm mfactory-cli eval <name>
+#   pip install mfactory-cli
+#   mfactory-cli agents show <name>
+#   mfactory-cli eval <name>
+#   mfactory-cli agents deploy <name>
 #
-# The model's key is ANTHROPIC_API_KEY in .env, never in this file.
+# The model's key is ANTHROPIC_API_KEY in your shell's environment, never in this file.
 
 schema: 1
 description: Sorts a new ticket.
