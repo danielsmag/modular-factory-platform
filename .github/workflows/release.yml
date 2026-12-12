@@ -45,8 +45,9 @@ jobs:
 
   # The wheels of the projects published to PyPI (the `pypi` job below), attached to the GitHub release.
   # `mfactory-sdk` is what pipe and project files import, so authors install it where their editor and
-  # tests run. `mfactory-cli` and the projects it needs, `mfactory-core` and `mfactory-agents`, are what
-  # developers install to test and deploy agents. The image has all but the CLI.
+  # tests run. `mfactory-cli` is what developers install to test and deploy agents. For now its wheel
+  # carries `mfactory-core` and `mfactory-agents` (scripts/bundle_cli.py), so those two are not published.
+  # The image has all of them but the CLI.
   wheels:
     name: wheels ${{ inputs.version }}
     needs: release
@@ -57,26 +58,26 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v6
       # One run can cut several releases: the input is every tag it cut, such as "v0.14.0 v0.15.0".
-      # The script is copied out first: checking out an older tag replaces the working tree, and an
-      # older tag has fewer packages, which the script skips.
+      # The script is copied out first: checking out an older tag replaces the working tree, and a tag
+      # from before the CLI has no packages/cli, so it gets no CLI wheel.
       - name: Build each release's wheels and attach them to it
         env:
           GH_TOKEN: ${{ github.token }}
           TAGS: ${{ inputs.version }}
         run: |
           set -eu
-          cp scripts/stamp_release.py "$RUNNER_TEMP/stamp_release.py"
+          cp scripts/bundle_cli.py "$RUNNER_TEMP/bundle_cli.py"
           git fetch --tags --force origin
           for tag in $TAGS; do
             number="${tag#v}"
             git checkout --force --quiet "$tag"
             git clean -fdxq
-            python3 "$RUNNER_TEMP/stamp_release.py" "$number"
-            for package in sdk core agents cli; do
-              if [ -f "packages/$package/pyproject.toml" ]; then
-                uv build --package "mfactory-$package" --wheel --out-dir "$RUNNER_TEMP/wheels/$tag"
-              fi
-            done
+            sed -i "s/^version = \"0.0.0\"/version = \"$number\"/" packages/sdk/pyproject.toml
+            uv build --package mfactory-sdk --wheel --out-dir "$RUNNER_TEMP/wheels/$tag"
+            if [ -d packages/cli ]; then
+              python3 "$RUNNER_TEMP/bundle_cli.py" "$number" "$RUNNER_TEMP/cli/$tag"
+              uv build --wheel --out-dir "$RUNNER_TEMP/wheels/$tag" "$RUNNER_TEMP/cli/$tag"
+            fi
             gh release upload "$tag" "$RUNNER_TEMP/wheels/$tag"/*.whl --clobber
             mkdir -p "$RUNNER_TEMP/pypi"
             cp "$RUNNER_TEMP/wheels/$tag"/*.whl "$RUNNER_TEMP/pypi/"
@@ -134,9 +135,9 @@ jobs:
           done
 
   # Trusted publishing: PyPI trusts this workflow and one environment per project (`pypi-sdk`,
-  # `pypi-core`, `pypi-agents`, `pypi-cli`), so no token is stored. Set each up on pypi.org (see the
-  # README). A project whose publisher is not set up fails its own leg and no other. A rerun picks up a
-  # failed upload later (`skip-existing` skips what is already there).
+  # `pypi-cli`), so no token is stored. Set each up on pypi.org (see the README). A project whose
+  # publisher is not set up fails its own leg and no other. A rerun picks up a failed upload later
+  # (`skip-existing` skips what is already there).
   pypi:
     name: pypi ${{ matrix.name }} ${{ inputs.version }}
     needs: wheels
@@ -150,10 +151,6 @@ jobs:
         include:
           - name: sdk
             wheel: mfactory_sdk
-          - name: core
-            wheel: mfactory_core
-          - name: agents
-            wheel: mfactory_agents
           - name: cli
             wheel: mfactory_cli
     steps:

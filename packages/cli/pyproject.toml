@@ -8,6 +8,8 @@ version = "0.0.0"
 description = "mfactory-cli: list agents, run their evals and deploy them to a running mfactory platform."
 requires-python = ">=3.12"
 license = "GPL-3.0-only"
+# In the repository the CLI depends on its sibling packages, which uv links. The published wheel does not: it
+# carries their source and the SDK is its only mfactory dependency (scripts/bundle_cli.py).
 dependencies = ["mfactory-agents[run]", "mfactory-core"]
 
 [project.scripts]
