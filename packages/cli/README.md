@@ -63,9 +63,11 @@ no `mfactory-core` or `mfactory-agents`.
 
 ## Code
 
-`main` in `__main__.py` is the composition root: it finds the home, builds the loader and the platform
-client and, for `eval`, the LangGraph runner and the scorers, and passes them to the command. A test
-passes an `EvalRunner` built from fakes and a fake platform, so no model and no server are involved.
+The command line is a [Typer](https://typer.tiangolo.com) app. `main` in `__main__.py` is the composition
+root: it builds the app around the environment, the `EvalRunner` and the platform client it was given, and
+each command, when it runs, finds the home, loads the agents and, for `eval`, builds the LangGraph runner
+and the scorers. A test passes an `EvalRunner` built from fakes and a fake platform, so no model and no
+server are involved. Shell completion is off (`add_completion=False`).
 
 The CLI and the packages it needs (`mfactory-sdk`, `mfactory-core`, `mfactory-agents`) support Python
 3.12 and newer, and ruff checks them as 3.12 code. The API, connections and MCP packages run only in the
