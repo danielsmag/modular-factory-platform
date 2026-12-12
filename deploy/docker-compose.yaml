@@ -73,6 +73,9 @@ services:
     # Runs the deployed agent of each job step. More of them: docker compose up -d --scale mfactory-worker=2
     <<: *mfactory-common
     command: mfactory-worker
+    # The image's health check asks the API's port, which a worker does not serve: it would show unhealthy.
+    healthcheck:
+      disable: true
     depends_on:
       postgres:
         condition: service_healthy
