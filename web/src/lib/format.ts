@@ -29,6 +29,11 @@ export function percent(rate: number): string {
   return `${Math.round(rate * 100)}%`;
 }
 
+/** A version as the pages show it: "v0.24.0" for a release, and "dev" as it is for a local build. */
+export function versionLabel(version: string): string {
+  return /^\d/.test(version) ? `v${version}` : version;
+}
+
 export function shortHash(hash: string): string {
   return hash.slice(0, 8);
 }

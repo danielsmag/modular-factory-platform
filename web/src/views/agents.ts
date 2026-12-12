@@ -6,7 +6,7 @@
 // Routes: #/agents, #/agents/<name>, #/agents/<name>/<tab>, #/agents/<name>/code/<file>.
 import { codeView, isYaml } from "../lib/code";
 import { el } from "../lib/dom";
-import { ago, percent, plural, seconds, shortHash, when } from "../lib/format";
+import { ago, percent, plural, seconds, shortHash, versionLabel, when } from "../lib/format";
 import * as data from "./agent-data";
 import type { Agent, AgentDetail, Deployment, Listing, Problem, RunSummary, Slot, Status } from "./agent-data";
 
@@ -91,7 +91,7 @@ export function rateBar(run: RunSummary): HTMLElement {
 }
 
 function deployedCell(agent: Agent, appVersion: string): HTMLElement {
-  if (agent.kind === "default") return el("span", { class: "mono", title: "Ships with the app", text: `app v${appVersion}` });
+  if (agent.kind === "default") return el("span", { class: "mono", title: "Ships with the app", text: `app ${versionLabel(appVersion)}` });
   if (!agent.deployed) return el("span", { class: "dim", text: "none" });
   return el("span", { title: when(agent.deployed.deployed_at) },
     el("span", { class: "mono", text: `v${agent.deployed.version}` }), el("span", { class: "dim", text: ` · ${ago(agent.deployed.deployed_at)}` }));
@@ -268,7 +268,7 @@ function overviewTab(agent: AgentDetail, appVersion: string): HTMLElement[] {
         kv("Content hash", el("span", { class: "mono", title: agent.content_hash, text: shortHash(agent.content_hash) })),
         kv("Eval cases", `${agent.case_count}, passing at ${percent(agent.required_rate)}`),
         kv("Last eval", resultCell(agent.last_eval)),
-        kv("Deployed", agent.kind === "default" ? el("span", { class: "mono", text: `app v${appVersion}, always live` }) : agent.deployed
+        kv("Deployed", agent.kind === "default" ? el("span", { class: "mono", text: `app ${versionLabel(appVersion)}, always live` }) : agent.deployed
           ? el("span", { title: when(agent.deployed.deployed_at) }, el("span", { class: "mono", text: `v${agent.deployed.version}` }), el("span", { class: "dim", text: `, ${ago(agent.deployed.deployed_at)}` }))
           : none("not yet")))),
     agent.kind === "default"
@@ -369,7 +369,7 @@ function deploymentRow(d: Deployment & { eval: RunSummary | null }, agent: Agent
 }
 
 function deploymentsTab(agent: AgentDetail, appVersion: string): HTMLElement {
-  if (agent.kind === "default") return el("div", { class: "panel" }, el("div", { class: "empty" }, `A default agent is not deployed: it ships with app v${appVersion} and is always live.`));
+  if (agent.kind === "default") return el("div", { class: "panel" }, el("div", { class: "empty" }, `A default agent is not deployed: it ships with app ${versionLabel(appVersion)} and is always live.`));
   if (!agent.deployments.length) return el("div", { class: "panel" }, el("div", { class: "empty" }, "Not deployed yet. ", el("code", { text: `mfactory-cli agents deploy ${agent.name}` }), " or the Deploy button puts a version into the system."));
   return el("div", { class: "panel flush" }, el("div", { class: "scroll" }, el("table", { class: "jobs" },
     el("thead", {}, el("tr", {}, ["Version", "Content hash", "Eval result", "Deployed"].map((t) => el("th", { scope: "col", text: t })))),
