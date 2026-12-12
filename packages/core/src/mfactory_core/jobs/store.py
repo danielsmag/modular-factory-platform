@@ -8,6 +8,10 @@ too).
 A save names the version it read. When another save came first, it fails with JobConflictError and changes
 nothing, so a person's answer and a worker's result can never both move one job. A step's files are saved
 in the same transaction as the move they belong to.
+
+A worker claims a running job at a step it can run with ``claim``: a lease it renews while it works. A claim is
+not a move, so it does not change ``version``; the move that follows saves against the version the claim read,
+and clears the claim.
 """
 
 from collections.abc import Iterator, Mapping, Sequence
@@ -59,6 +63,24 @@ class JobStore(Protocol):
 
     def files(self, job_id: int) -> list[JobFile]:
         """Every file of the job, oldest first. A step that ran twice has two files of one name."""
+        ...
+
+    def claim(self, worker: str, step_types: Sequence[str], lease_seconds: float) -> Job | None:
+        """Take the oldest running job at one of ``step_types`` that is due and not claimed, or None.
+
+        The claim lasts ``lease_seconds``; ``attempts`` goes up by one. Two workers never get the same job.
+        """
+        ...
+
+    def renew(self, job_id: int, worker: str, lease_seconds: float) -> bool:
+        """Extend the worker's claim. False when it no longer holds the job: it ran out, or the job moved."""
+        ...
+
+    def release(self, job_id: int, worker: str, *, note: str, run_after: datetime, attempts: int) -> None:
+        """Give the job back without moving it: say why in ``note``, and not before ``run_after``.
+
+        ``attempts`` is what the job keeps. Does nothing when the worker no longer holds the claim.
+        """
         ...
 
 
@@ -219,3 +241,34 @@ class PostgresJobStore:
                 f"SELECT name, step, body, at FROM {FILES_TABLE} WHERE job_id = %s ORDER BY at, id", (job_id,)
             ).fetchall()
         return [JobFile(*row) for row in rows]
+
+    def claim(self, worker: str, step_types: Sequence[str], lease_seconds: float) -> Job | None:
+        with self._db() as db:
+            row = db.execute(
+                f"""UPDATE {JOBS_TABLE} SET claimed_by = %s, claimed_until = now() + make_interval(secs => %s),
+                attempts = attempts + 1
+                WHERE id = (SELECT id FROM {JOBS_TABLE}
+                    WHERE status = 'running' AND step_type = ANY(%s) AND run_after <= now()
+                    AND (claimed_until IS NULL OR claimed_until < now())
+                    ORDER BY run_after, id FOR UPDATE SKIP LOCKED LIMIT 1)
+                RETURNING {_COLUMNS}""",
+                (worker, lease_seconds, list(step_types)),
+            ).fetchone()
+        return None if row is None else _job(row)
+
+    def renew(self, job_id: int, worker: str, lease_seconds: float) -> bool:
+        with self._db() as db:
+            row = db.execute(
+                f"""UPDATE {JOBS_TABLE} SET claimed_until = now() + make_interval(secs => %s)
+                WHERE id = %s AND claimed_by = %s AND claimed_until >= now() RETURNING id""",
+                (lease_seconds, job_id, worker),
+            ).fetchone()
+        return row is not None
+
+    def release(self, job_id: int, worker: str, *, note: str, run_after: datetime, attempts: int) -> None:
+        with self._db() as db:
+            db.execute(
+                f"""UPDATE {JOBS_TABLE} SET note = %s, run_after = %s, attempts = %s, claimed_by = NULL,
+                claimed_until = NULL WHERE id = %s AND claimed_by = %s""",
+                (note, run_after, attempts, job_id, worker),
+            )

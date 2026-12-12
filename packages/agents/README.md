@@ -89,8 +89,9 @@ snapshot: the merged settings and prompt, and every file of the folder. It refus
 problems, a default (always live), and an eval run that tested a different draft than the one in the
 home now. Deploying a draft that already matches its latest snapshot stores nothing.
 
-Pipes do not run agents yet. Until executors exist, "deployed" means recorded as the live version and
-shown in the UI; job runs will read the deployed snapshot when they arrive.
+"Deployed" means a job runs it: `mfactory-worker` runs a job step's agent from its latest snapshot (a draft in the
+home is never used), rebuilt by `agent_from_deployment`, which writes the snapshot's files to a folder so `tools.py` can
+be imported as deployed. A step runs the agent named after it; a `review` step runs `reviewer`.
 
 The tables come from Alembic revision `0002` in `packages/core`, applied by `mfactory-init`:
 

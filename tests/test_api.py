@@ -1,19 +1,19 @@
 """The platform API: the dashboard's routes, /api/v1 and the host check."""
 
-from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 from dependency_injector import providers
+from fakes import MemoryJobStore
 from fastapi.testclient import TestClient
 
 from mfactory_agents.store import AgentStoreState, Deployment
 from mfactory_api import Container, build_app
 from mfactory_core import DashboardSource, Planner, Projects, Queue
-from mfactory_core.jobs import Job, JobConflictError, JobFile, JobStoreState
+from mfactory_core.jobs import JobStoreState
 
 
 class FakeSource:
@@ -283,35 +283,6 @@ def test_agents_are_deployed_from_the_home_and_an_edit_marks_them_changed(tmp_pa
 
 
 # ---- /api/v1/jobs ----------------------------------------------------------
-
-
-class MemoryJobStore:
-    """JobStore in memory, with the same version check as PostgreSQL's."""
-
-    def __init__(self) -> None:
-        self.rows: dict[int, Job] = {}
-        self.written: dict[int, list[JobFile]] = {}
-
-    def create(self, job: Job) -> Job:
-        job = replace(job, id=len(self.rows) + 1, version=1)
-        self.rows[job.id] = job
-        return job
-
-    def get(self, job_id: int) -> Job | None:
-        return self.rows.get(job_id)
-
-    def jobs(self, project: str | None = None, status: str | None = None, limit: int = 100) -> list[Job]:
-        return [j for j in reversed(self.rows.values()) if project in (None, j.project) and status in (None, j.status)]
-
-    def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:
-        if self.rows[job.id].version != job.version:
-            raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
-        self.rows[job.id] = replace(job, version=job.version + 1)
-        self.written.setdefault(job.id, []).extend(files)
-        return self.rows[job.id]
-
-    def files(self, job_id: int) -> list[JobFile]:
-        return list(self.written.get(job_id, []))
 
 
 def test_jobs_are_created_and_moved_through_the_api(tmp_path: Path) -> None:

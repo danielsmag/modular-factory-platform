@@ -1,11 +1,13 @@
 """Jobs: the engine over the built-in pipe."""
 
+import os
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from mfactory_core.jobs import Job, OutcomeError, move, outcomes, start
+from mfactory_core.jobs import Job, JobConflictError, OutcomeError, PostgresJobStore, move, outcomes, start
 from mfactory_core.pipes import Pipeline, load_pipes
 from mfactory_core.pipes.resolve import pipeline_from_declaration
 
@@ -54,3 +56,28 @@ def test_a_job_walks_the_default_pipe(tmp_path: Path) -> None:
         ("ready-to-verify", "VERIFY", True),
         ("verify", "PASS", True),
     ]
+
+
+@pytest.mark.skipif(not os.environ.get("MFACTORY_TEST_DATABASE_URL"), reason="set MFACTORY_TEST_DATABASE_URL to run")
+def test_two_claims_never_take_one_job(tmp_path: Path) -> None:
+    url: str = os.environ["MFACTORY_TEST_DATABASE_URL"]
+    first, second = PostgresJobStore(url), PostgresJobStore(url)
+    pipe: Pipeline = load_pipes(tmp_path).get("default")
+    created: Job = first.create(start(pipe, project="claims", title="One job", text=""))
+    taken: Job | None = first.claim("w1", ("agent",), 60)
+    assert taken is not None and (taken.attempts, taken.version) == (1, 1)  # a claim is not a move
+    assert second.claim("w2", ("agent",), 60) is None  # w1 holds it
+    assert second.renew(created.id, "w2", 60) is False and first.renew(created.id, "w1", 60) is True
+
+    first.release(created.id, "w1", note="waiting", run_after=datetime.now(UTC) + timedelta(hours=1), attempts=0)
+    assert second.claim("w2", ("agent",), 60) is None  # released, but not due for an hour
+    first.release(created.id, "w1", note="", run_after=datetime.now(UTC), attempts=0)  # w1 no longer holds it: nothing
+    again: Job | None = second.claim("w2", ("agent",), 0.01)
+    assert again is None  # still not due: the last release did nothing
+
+    # Saved against the version the claim read, a move clears the claim; a second save of that version fails.
+    moved: Job = move(taken, pipe, "REJECT")
+    saved: Job = first.save(moved)
+    with pytest.raises(JobConflictError):
+        second.save(replace(moved, step="build"))
+    assert (saved.version, saved.status, first.get(created.id).step) == (2, "rejected", "rejected")  # type: ignore[union-attr]
