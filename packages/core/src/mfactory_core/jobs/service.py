@@ -1,0 +1,119 @@
+"""What the API's routes and the MCP tools both do with jobs: create one, read one, report a step's outcome.
+
+It joins the dashboard source (which gives a new job its pipe), the job store, and the engine, so a route and a tool
+cannot drift apart. It raises the jobs package's errors and the dashboard's; the caller turns them into a status code
+or a tool error. The ``dict`` shapes are what ``/api/v1/jobs`` answers and what the MCP tools return.
+"""
+
+from datetime import UTC, datetime
+from typing import Any
+
+from mfactory_core.dashboard import DashboardSource
+from mfactory_core.jobs.engine import move, outcomes, start
+from mfactory_core.jobs.inputs import input_text, latest_files
+from mfactory_core.jobs.model import Job, JobConflictError, JobFile, JobNotFoundError
+from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, history_to_json
+from mfactory_core.pipes.model import Pipeline
+from mfactory_core.pipes.report import graph_view
+from mfactory_core.pipes.resolve import pipeline_from_declaration
+
+
+class JobService:
+    def __init__(self, source: DashboardSource, state: JobStoreState) -> None:
+        self._source: DashboardSource = source
+        self._state: JobStoreState = state
+
+    @property
+    def error(self) -> str | None:
+        """Why there are no jobs to read: the database is not set up or cannot be reached. None when it is there."""
+        return None if self._state.store is not None else self._state.error or "the database is not set up"
+
+    @property
+    def store(self) -> JobStore:
+        if self._state.store is None:
+            raise JobStoreError(self.error or "the database is not set up")
+        return self._state.store
+
+    def create(self, project: str, pipe: str | None, title: str, text: str) -> Job:
+        """A job on the project's pipe as it is now. Raises ProjectNotFoundError, ProjectError, PipeNotFoundError."""
+        store: JobStore = self.store
+        pipeline: Pipeline = self._source.pipeline(project, pipe)
+        return store.create(start(pipeline, project=project, title=title.strip(), text=text))
+
+    def get(self, job_id: int) -> Job:
+        job: Job | None = self.store.get(job_id)
+        if job is None:
+            raise JobNotFoundError(f"there is no job {job_id}")
+        return job
+
+    def jobs(self, project: str | None = None, status: str | None = None, limit: int = 100) -> list[Job]:
+        return self.store.jobs(project, status, limit)
+
+    def files(self, job_id: int) -> list[JobFile]:
+        return self.store.files(job_id)
+
+    def file(self, job_id: int, name: str) -> JobFile:
+        """The newest file of that name."""
+        for file in reversed(self.store.files(job_id)):
+            if file.name == name:
+                return file
+        raise JobNotFoundError(f"job {job_id} has no file {name}")
+
+    def pipeline(self, job: Job) -> Pipeline:
+        """The pipe the job started with, not the project's pipe as it is now."""
+        return pipeline_from_declaration(job.pipe, job.pipe_declaration, f"job {job.id}")
+
+    def report(self, job_id: int, step: str, outcome: str, text: str = "", by: str | None = None) -> Job:
+        """The job's ``step`` ended with ``outcome``. ``text`` is saved as ``<step>.md``, which later steps read.
+
+        Raises JobNotFoundError, JobConflictError (the job has moved on from ``step``, or was moved meanwhile) and
+        OutcomeError (the step does not take that outcome).
+        """
+        job: Job = self.get(job_id)
+        if step != job.step:
+            raise JobConflictError(f"job {job_id} has moved on: it is at {job.step} now")
+        moved: Job = move(job, self.pipeline(job), outcome.strip(), by=(by or "").strip() or None)
+        body: str = text.strip()
+        written: list[JobFile] = [JobFile(f"{step}.md", step, body, datetime.now(UTC))] if body else []
+        return self.store.save(moved, written)
+
+    def input_for(self, job: Job) -> str:
+        """What an agent at the job's step is given: the request, then what the earlier steps wrote."""
+        return input_text(job, self.files(job.id))
+
+    # ---- the shapes the API and the tools answer ----
+
+    @staticmethod
+    def summary(job: Job) -> dict[str, Any]:
+        """What a table of jobs shows of one job."""
+        return {
+            "id": job.id,
+            "project": job.project,
+            "pipe": job.pipe,
+            "title": job.title,
+            "status": job.status,
+            "step": job.step,
+            "step_type": job.step_type,
+            "note": job.note,
+            "attempts": job.attempts,
+            "created_at": job.created_at.isoformat(),
+            "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+        }
+
+    def detail(self, job: Job, files: list[JobFile]) -> dict[str, Any]:
+        """One job in full: its history, its files, what its step takes now, and its pipe's graph."""
+        pipeline: Pipeline = self.pipeline(job)
+        options: dict[str, Any] = dict(pipeline.steps[job.step].options) if job.step in pipeline.steps else {}
+        return self.summary(job) | {
+            "text": job.text,
+            "pipe_digest": job.pipe_digest,
+            "version": job.version,
+            "taken": dict(job.taken),
+            "history": history_to_json(job.history),
+            "outcomes": outcomes(job, pipeline),
+            "who": options.get("who"),
+            "ask": options.get("ask"),
+            "shows": options.get("shows"),
+            "files": [{"name": f.name, "step": f.step, "at": f.at.isoformat()} for f in latest_files(files)],
+            "graph": graph_view(pipeline),
+        }

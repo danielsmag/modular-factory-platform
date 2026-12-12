@@ -33,7 +33,7 @@ from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSo
 from mfactory_core.github import Token
 from mfactory_core.home import HomeError, load_platform_settings
 from mfactory_core.home_source import build_home_source
-from mfactory_core.jobs import JobStoreState, job_store_state
+from mfactory_core.jobs import JobService, JobStoreState, job_store_state
 from mfactory_mcp import build_mcp, http_app
 
 GITHUB_CONNECTION = "github_default"
@@ -90,10 +90,11 @@ class Container(containers.DeclarativeContainer):
     agents_routes: Singleton[APIRouter] = providers.Singleton(
         agents_router, loader=agent_loader, home=settings.provided.home, state=agent_store, version=version
     )
-    jobs_routes: Singleton[APIRouter] = providers.Singleton(jobs_router, source=source, state=job_store)
+    jobs: Singleton[JobService] = providers.Singleton(JobService, source=source, state=job_store)
+    jobs_routes: Singleton[APIRouter] = providers.Singleton(jobs_router, jobs=jobs)
 
     mcp_server: Singleton[MCPServer] = providers.Singleton(
-        build_mcp, source=source, connections=connections, version=version
+        build_mcp, source=source, connections=connections, jobs=jobs, version=version
     )
     mcp: Singleton[Starlette] = providers.Singleton(
         http_app, server=mcp_server, allowed_hosts=settings.provided.allowed_hosts
