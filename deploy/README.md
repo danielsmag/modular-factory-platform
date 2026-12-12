@@ -7,9 +7,10 @@ from here. The image it runs is built from the repository's root `Dockerfile` an
 
 | Service | What it does |
 | --- | --- |
-| `postgres` | The platform database (saved connections now, job state later). Not published on the host. |
+| `postgres` | The platform database: saved connections, agents and eval runs, jobs. Not published on the host. |
 | `mfactory-init` | Writes the home's missing starter files and migrates the database, then exits. |
 | `mfactory-api` | The API and the web page on one port, `127.0.0.1:${MFACTORY_PORT:-4747}`. Starts after `mfactory-init` succeeds. |
+| `mfactory-worker` | Runs the deployed agent of each job step ([packages/worker](../packages/worker/README.md)). Needs `ANTHROPIC_API_KEY` in `.env` for the default agents; without it a job waits at its agent step, with the reason on the job. `--scale mfactory-worker=2` runs two. |
 
 Try a checkout's image in a scratch home:
 

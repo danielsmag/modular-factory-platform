@@ -14,6 +14,8 @@
 #   MFACTORY_UID           the user that writes files in this folder: yours, so you own them
 #   MFACTORY_FERNET_KEY    encrypts saved connections. Losing it loses them; changing it makes them unreadable
 #   MFACTORY_GITHUB_TOKEN  reads private repositories, and more than GitHub's 60 requests an hour
+#   ANTHROPIC_API_KEY      lets the worker run the default agents. Without it a job waits at an agent step,
+#                          with the reason shown on the job
 #   MFACTORY_PORT          the port on this machine (default 4747)
 #   MFACTORY_IMAGE         another image, such as one built from a checkout: docker build -t mfactory:dev .
 #   POSTGRES_PASSWORD      the database password (default mfactory; only these containers reach it)
@@ -26,6 +28,7 @@ x-mfactory-common: &mfactory-common
     MFACTORY_DATABASE_URL: postgresql://mfactory:${POSTGRES_PASSWORD:-mfactory}@postgres:5432/mfactory
     MFACTORY_FERNET_KEY: ${MFACTORY_FERNET_KEY:?add MFACTORY_FERNET_KEY to .env, see the top of docker-compose.yaml}
     MFACTORY_GITHUB_TOKEN: ${MFACTORY_GITHUB_TOKEN:-}
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     MFACTORY_API_ALLOWED_HOSTS: 127.0.0.1,localhost
   volumes:
     - .:/opt/mfactory/home            # this home: platform.toml and projects/
@@ -59,6 +62,17 @@ services:
     command: mfactory-api
     ports:
       - "127.0.0.1:${MFACTORY_PORT:-4747}:4747"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mfactory-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  mfactory-worker:
+    # Runs the deployed agent of each job step. More of them: docker compose up -d --scale mfactory-worker=2
+    <<: *mfactory-common
+    command: mfactory-worker
     depends_on:
       postgres:
         condition: service_healthy

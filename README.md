@@ -5,8 +5,8 @@ library and the ways in to it — MCP tools, workers, an API and a web frontend.
 as Airflow does.
 
 > **Status: skeleton.** The frontend, a first core library, a first API and read-only MCP tools are
-> here. Jobs can be created and moved through the API; a worker that runs their agents comes next
-> ([docs/jobs-plan.md](docs/jobs-plan.md)).
+> here. Jobs can be created and moved through the API, and a worker runs the deployed agents of their
+> steps ([docs/jobs-plan.md](docs/jobs-plan.md)); the Jobs page and job tools in MCP come next.
 
 ## Install
 
@@ -73,6 +73,7 @@ job; the image and the GitHub release are not affected, and a rerun uploads it l
 | `packages/connections` | Connections: typed credentials, encrypted in PostgreSQL or in AWS Secrets Manager |
 | `packages/mcp` | The factory as MCP tools, served by the API at `/mcp`: projects, pipes and files now; jobs later |
 | `packages/agents` | Agents: the defaults the app ships, the ones a home adds or extends, and their evals |
+| `packages/worker` | `mfactory-worker`: runs the deployed agent of each job step with LangGraph. A compose service, in the image |
 | `packages/cli` | `mfactory-cli`: list agents, run their evals and deploy them. Installed with pip, not in the image |
 | `web` | The frontend (see below) |
 | `plugin` | The Claude Code plugin |
@@ -80,7 +81,7 @@ job; the image and the GitHub release are not affected, and a rerun uploads it l
 | `docs` | Architecture notes |
 | `tests` | Tests for every package |
 
-Planned packages, added when they get code (see [docs/components-plan.md](docs/components-plan.md)): `worker` (runs a job's agent steps, [docs/jobs-plan.md](docs/jobs-plan.md) PR 2) and `executors` (steps that need a checkout: build, checks, merge).
+Planned packages, added when they get code (see [docs/components-plan.md](docs/components-plan.md)): `executors` (steps that need a checkout: build, checks, merge).
 
 ## The frontend
 
