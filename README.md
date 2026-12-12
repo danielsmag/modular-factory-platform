@@ -88,7 +88,9 @@ Planned packages, added when they get code (see [docs/components-plan.md](docs/c
 - `src/App.tsx`, `src/components/`: the page shell (sidebar, top bar, footer) as React components.
 - `src/legacy/dashboard.ts`: the views, still the original imperative renderer (`// @ts-nocheck`).
   It is being replaced view by view with components; `App` mounts it once the shell is in the page.
-- `src/lib/`: `dom.ts` (typed `el`/`svg` helpers), `markdown.ts`, `dag.ts`.
+- `src/views/`: the views already written as typed modules, which `dashboard.ts` calls: Projects, Pipelines,
+  Settings → Connections, and Agents and Evals (`agent-data.ts` reads `/api/v1/agents` and `/api/v1/evals`).
+- `src/lib/`: `dom.ts` (typed `el`/`svg` helpers), `markdown.ts`, `dag.ts`, `code.ts`, `api.ts`, `format.ts`.
 - `src/styles/dashboard.css`: the stylesheet, unchanged.
 
 The page needs a server that answers the dashboard's GET routes (`/projects.json`, `/queue.json`,

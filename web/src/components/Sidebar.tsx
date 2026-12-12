@@ -17,6 +17,16 @@ function SidebarView() {
         <div className="nav-group">Setup</div>
         <a href="#/projects" data-view="projects" title="Projects"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span className="nav-label">Projects</span></a>
         <a href="#/pipeline" data-view="pipeline" title="Pipelines"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 7h6v4H4zM14 13h6v4h-6zM7 11v2h10"/></svg><span className="nav-label">Pipelines</span></a>
+        {/* Hovering or focusing Agents opens a small flyout with Agents and Evals: plain CSS, see .nav-fly. */}
+        <div className="nav-fly">
+          <a href="#/agents" data-view="agents" data-views="agents evals" title="Agents" aria-haspopup="true"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01M9 16.5h6"/></svg><span className="nav-label">Agents</span><svg className="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+          <div className="fly">
+            <div className="fly-panel">
+              <a className="fly-self" href="#/agents" data-view="agents" tabIndex={-1}>Agents</a>
+              <a href="#/evals" data-view="evals">Evals</a>
+            </div>
+          </div>
+        </div>
         <a href="#/planner" data-view="planner" title="Planner"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7z"/></svg><span className="nav-label">Planner</span><span id="planner-badge" className="planner-badge" hidden aria-label="Planner findings"><span className="dot" id="planner-dot"></span><span id="planner-count">0</span></span></a>
         <a href="#/config" data-view="config" title="Settings"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg><span className="nav-label">Settings</span></a>
       </nav>
