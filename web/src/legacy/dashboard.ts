@@ -5,7 +5,10 @@ import { yamlView } from "../lib/code";
 import { el, svg } from "../lib/dom";
 import { dagLegend, dagView, DAG_STATES } from "../lib/dag";
 import { renderMarkdown, splitHeader } from "../lib/markdown";
+import { refresh as refreshAgentData } from "../views/agent-data";
+import { agentRoute, agentsView } from "../views/agents";
 import { connectionsView, isEditingConnection } from "../views/connections";
+import { evalRoute, evalsView } from "../views/evals";
 import { filesSidebar, pipelineRoute, pipelinesView } from "../views/pipelines";
 import { homeBanner, projectsView } from "../views/projects";
 // Everything shown here may come from a GitHub issue, so no markup is ever built
@@ -3518,6 +3521,13 @@ function projects() {
     rerender: render,
   });
 }
+// Agents and Evals read /api/v1/agents and /api/v1/evals themselves; they need no project.
+function agents() {
+  return agentsView(agentRoute(location.hash), { query: state.query, rerender: render });
+}
+function evals() {
+  return evalsView(evalRoute(location.hash), { query: state.query, rerender: render });
+}
 function pipeProblems() {
   // Each project whose pipes have problems, with its label when the workspace has more than one.
   if (!state.workspace) {
@@ -3585,7 +3595,7 @@ function generalSettings() {
 // ---- shell ----
 function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter((part) => part.length);
-  const view = ["board", "pipeline", "jobs", "overview", "config", "planner", "projects"].includes(parts[0]) ? parts[0] : "overview";
+  const view = ["board", "pipeline", "jobs", "overview", "config", "planner", "projects", "agents", "evals"].includes(parts[0]) ? parts[0] : "overview";
   if (view === "jobs" && state.workspace && parts.length >= 3) {
     return { view, project: decodeURIComponent(parts[1]), id: decodeURIComponent(parts[2]) };
   }
@@ -3819,7 +3829,7 @@ function paintSearch() {
   const input = document.getElementById("search");
   if (!input) return;
   const view = route().view;
-  const text = view === "config" ? "Filter settings" : view === "pipeline" ? "Filter pipelines" : "Filter";
+  const text = view === "config" ? "Filter settings" : view === "pipeline" ? "Filter pipelines" : view === "agents" ? "Filter agents" : view === "evals" ? "Filter runs" : "Filter";
   if (input.placeholder !== text) input.placeholder = text;
 }
 function loadingSkeleton() {
@@ -3842,7 +3852,9 @@ function render() {
   if (state.drawer && state.drawer.inline && !(view === "jobs" && id)) state.drawer = null;
   if (!(view === "jobs" && id)) state.jobNode = null;
   document.querySelectorAll("[data-view]").forEach((a) => {
-    if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    // A link can stand for more than one view: the Agents entry is current on the Evals page too.
+    const views = (a.dataset.views || a.dataset.view).split(" ");
+    if (views.includes(view)) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
   paintLive();
   paintSearch();
@@ -3869,12 +3881,12 @@ function render() {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = workspaceFoot();
     document.title = "factory · " + workspaceTitle();
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsView(id, project) : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsView(id, project) : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
   } else {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = `factory ${state.index.version} · ${state.index.tools.join(", ")}`;
     document.title = `factory · ${state.index.repo}`;
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsView(id, project) : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsView(id, project) : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
   }
   const banners = ready ? [homeBanner(state.homeProblems, view), pipeBanner(view)].filter(Boolean) : [];
   if (banners.length) content = [...banners, ...content];
@@ -4145,5 +4157,10 @@ export function start() {
   render();
   refresh();
   setInterval(refresh, REFRESH_MS);
+  // A deploy or an eval run made from the command line shows on an open Agents or Evals page.
+  setInterval(() => {
+    const view = route().view;
+    if (view === "agents" || view === "evals") refreshAgentData();
+  }, REFRESH_MS);
   setInterval(paintLive, 1000);
 }
