@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
 # The mfactory image, as apache/airflow is Airflow's: the API, its MCP tools, the web page it serves, core,
-# connections, the agents and `mfactory-cli`, and the SDK that pipe and project files import.
-# deploy/docker-compose.yaml runs it twice: `mfactory-init` once, then `mfactory-api`; `mfactory-cli`
-# runs on demand. The release workflow pushes it to ghcr.io/danielsmag/mfactory:<version>.
+# connections, the agents (to list and deploy them; not LangGraph, which only mfactory-cli runs) and the
+# SDK that pipe and project files import. deploy/docker-compose.yaml runs it twice: `mfactory-init`
+# once, then `mfactory-api`. The release workflow pushes it to ghcr.io/danielsmag/mfactory:<version>.
+# mfactory-cli is not in it: developers install that with pip (packages/cli/README.md).
 #
 #   docker build -t mfactory:dev .        (from the repository root: the packages are a uv workspace)
 
@@ -14,7 +15,7 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-# ---- build: the API, the CLI and everything they import, without dev tools, into a self-contained .venv ----
+# ---- build: the API and everything it imports, without dev tools, into a self-contained .venv ----
 FROM python:3.15-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv
 # The .venv is made where the image keeps it: its scripts name their Python by absolute path.
@@ -23,13 +24,13 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 # Every member: uv reads them all to install one from a frozen workspace lock.
 COPY packages packages
-RUN uv sync --frozen --no-dev --no-editable --package mfactory-api --package mfactory-cli --extra aws
+RUN uv sync --frozen --no-dev --no-editable --package mfactory-api --extra aws
 
 # ---- run ----
 FROM python:3.15-slim
 ARG MFACTORY_VERSION=dev
 LABEL org.opencontainers.image.source="https://github.com/danielsmag/modular-factory-platform" \
-      org.opencontainers.image.description="The mfactory platform: its API and web page, mfactory-init and mfactory-cli." \
+      org.opencontainers.image.description="The mfactory platform: its API and web page, and mfactory-init." \
       org.opencontainers.image.licenses="GPL-3.0-only" \
       org.opencontainers.image.version="${MFACTORY_VERSION}"
 # UID 50000 and group 0, as Airflow's image: compose may run it as the host user (MFACTORY_UID),
