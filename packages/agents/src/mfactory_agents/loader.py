@@ -49,6 +49,7 @@ FOLDER: Final = "agents"  # in the home repository
 AGENT_FILE: Final = "agent.yaml"
 TOOLS_FILE: Final = "tools.py"
 CASES_FILE: Final = "evals/cases.yaml"
+MAX_FILE_CHARS: Final = 200_000
 _NAME: Final = re.compile(r"^[a-z][a-z0-9-]*$")
 
 
@@ -227,6 +228,25 @@ def _folders(root: Traversable) -> list[Traversable]:
     )
 
 
+def _folder_files(folder: Traversable, prefix: str) -> dict[str, str]:
+    """Text files under ``folder``, by path. Skips hidden files, caches, symlinks, binary files and huge ones."""
+    found: dict[str, str] = {}
+    for item in folder.iterdir():
+        if item.name.startswith(".") or item.name == "__pycache__" or (isinstance(item, Path) and item.is_symlink()):
+            continue
+        path: str = f"{prefix}{item.name}"
+        if item.is_dir():
+            found |= _folder_files(item, f"{path}/")
+            continue
+        try:
+            text: str = item.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        if len(text) <= MAX_FILE_CHARS:
+            found[path] = text
+    return found
+
+
 def _agent(
     folder: Traversable, label: str, path: Path | None, defaults: Mapping[str, AgentSpec], *, builtin: bool
 ) -> AgentSpec | list[str]:
@@ -260,14 +280,23 @@ class AgentLoader:
     def __init__(self, builtin: Traversable | None = None) -> None:
         self._builtin: Traversable = builtin or files("mfactory_agents").joinpath("builtin")
 
-    def load(self, home: Path) -> AgentSet:
+    def load(self, home: Path | None) -> AgentSet:
+        """The default agents and, when there is a ``home``, its drafts."""
         problems: list[AgentProblem] = []
         defaults: dict[str, AgentSpec] = {}
         for item in _folders(self._builtin):
             result = _agent(item, f"{BUILTIN_SOURCE}:{item.name}", None, defaults, builtin=True)
             _record(defaults, problems, item.name, result)
         agents: dict[str, AgentSpec] = dict(defaults)
-        for path in _folders(Path(home).resolve() / FOLDER):  # a Path is a Traversable
-            agents.pop(path.name, None)  # a draft takes the name of a default, working or not
-            _record(agents, problems, path.name, _agent(path, f"{FOLDER}/{path.name}", path, defaults, builtin=False))
+        if home is not None:
+            root: Path = Path(home).resolve() / FOLDER
+            for item in _folders(root):
+                agents.pop(item.name, None)  # a draft takes the name of a default, working or not
+                result = _agent(item, f"{FOLDER}/{item.name}", root / item.name, defaults, builtin=False)
+                _record(agents, problems, item.name, result)
         return AgentSet(agents=agents, problems=tuple(problems))
+
+    def files(self, agent: AgentSpec) -> dict[str, str]:
+        """The text of every file in the agent's folder, by path: a draft's folder, or a default's in the package."""
+        folder: Traversable = agent.folder or self._builtin.joinpath(agent.name)
+        return dict(sorted(_folder_files(folder, "").items()))

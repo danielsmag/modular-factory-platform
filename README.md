@@ -26,7 +26,22 @@ service). `.env` holds the secrets, and git ignores it; the top of `docker-compo
 else it can set. To upgrade, download the newer release's compose file and run `docker compose up -d`.
 
 Pipe and project files import `mfactory.sdk`, as DAG files import `airflow.sdk`. The image has it;
-install it where your editor and tests run with `pip install mfactory-sdk` (Python 3.15).
+install it where your editor and tests run with `pip install mfactory-sdk` (Python 3.12 or newer).
+
+Agents are tested and deployed from your own machine with `mfactory-cli`, which you install with pip
+where you edit the home repository. It is not in the image or the compose file.
+
+```bash
+pip install mfactory-cli                  # Python 3.12 or newer; or run it with `uvx mfactory-cli`
+cd my-home
+export ANTHROPIC_API_KEY=...              # `eval` calls the agent's model
+mfactory-cli eval reviewer                # run an agent's eval cases
+mfactory-cli agents deploy reviewer       # run them, then deploy the agent to the running platform
+```
+
+It reaches the platform at `http://127.0.0.1:4747`; set `MFACTORY_API_URL` if you changed
+`MFACTORY_PORT`. Install the version the platform runs (`pip install mfactory-cli==X.Y.Z`): see
+[`packages/cli/README.md`](packages/cli/README.md).
 
 To use the platform from Claude Code, add its MCP tools (Cursor and Codex take the same URL):
 
@@ -39,10 +54,14 @@ claude mcp add --transport http mfactory http://127.0.0.1:4747/mcp
 The release workflow pushes the image to ghcr.io with the workflow's own token. The first push
 makes a private package: make it public once (GitHub → Packages → mfactory → Package settings).
 
-Its `pypi` job uploads `mfactory-sdk` with PyPI trusted publishing, so no token is stored. On
-pypi.org (Account → Publishing → *Add a new pending publisher*): owner `danielsmag`, repository
-`modular-factory-platform`, workflow `release.yml`, environment `pypi-sdk`. GitHub creates the
-environment the first time the workflow uses it.
+Its `pypi` job uploads two projects with PyPI trusted publishing, so no token is stored: `mfactory-sdk`
+and `mfactory-cli`. Both get the release's version. For now the CLI's wheel carries `mfactory-core` and
+`mfactory-agents` inside it, built by `scripts/bundle_cli.py`, so those two are not published, and the
+wheel depends on the SDK at exactly that version. On pypi.org (Account → Publishing → *Add a new
+pending publisher*), once per project: owner `danielsmag`, repository `modular-factory-platform`,
+workflow `release.yml`, and the environment `pypi-sdk` or `pypi-cli`. GitHub creates each environment
+the first time the workflow uses it. A project whose publisher is not set up fails its own leg of the
+job; the image and the GitHub release are not affected, and a rerun uploads it later.
 
 ## Layout
 
@@ -53,7 +72,7 @@ environment the first time the workflow uses it.
 | `packages/connections` | Connections: typed credentials, encrypted in PostgreSQL or in AWS Secrets Manager |
 | `packages/mcp` | The factory as MCP tools, served by the API at `/mcp`: projects, pipes and files now; jobs later |
 | `packages/agents` | Agents: the defaults the app ships, the ones a home adds or extends, and their evals |
-| `packages/cli` | `mfactory-cli`: list agents and run their evals |
+| `packages/cli` | `mfactory-cli`: list agents, run their evals and deploy them. Installed with pip, not in the image |
 | `web` | The frontend (see below) |
 | `plugin` | The Claude Code plugin |
 | `deploy` | The home's `docker-compose.yaml` (the image is the root `Dockerfile`) |

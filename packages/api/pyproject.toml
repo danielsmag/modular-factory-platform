@@ -11,6 +11,7 @@ license = "GPL-3.0-only"
 dependencies = [
     "dependency-injector>=4.49",
     "fastapi>=0.165",
+    "mfactory-agents",
     "mfactory-connections",
     "mfactory-core",
     "mfactory-mcp",
@@ -25,6 +26,7 @@ aws = ["mfactory-connections[aws]"]
 mfactory-api = "mfactory_api.__main__:main"
 
 [tool.uv.sources]
+mfactory-agents = { workspace = true }
 mfactory-connections = { workspace = true }
 mfactory-core = { workspace = true }
 mfactory-mcp = { workspace = true }

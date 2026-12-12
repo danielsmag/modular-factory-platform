@@ -16,6 +16,7 @@ from mfactory_agents import (
     Verdict,
     parse_outcome,
 )
+from mfactory_agents.evals import EvalReport
 from mfactory_cli.__main__ import main
 
 
@@ -46,6 +47,17 @@ class FakeTrajectory:
     def called(self, expected: Sequence[str], calls: Sequence[ToolCall]) -> Verdict:
         names: set[str] = {call.name for call in calls}
         return Verdict(set(expected) <= names, f"called {', '.join(sorted(names)) or 'nothing'}")
+
+
+class FakePlatform:
+    """Takes the reports the CLI posts, so no test reaches a platform that may be running on this machine."""
+
+    def __init__(self) -> None:
+        self.reports: list[EvalReport] = []
+
+    def post_run(self, report: EvalReport) -> int:
+        self.reports.append(report)
+        return len(self.reports)
 
 
 @pytest.fixture
@@ -121,23 +133,23 @@ def test_eval_runs_the_default_cases_with_the_homes_and_exits_1_under_the_pass_r
     )
     evaluator = EvalRunner(runner, FakeJudge(), FakeTrajectory())
     env: dict[str, str] = {"MFACTORY_HOME": str(home)}
+    platform = FakePlatform()
 
     # The fake says PASS to everything else: the default's three cases are one pass and two fails, then
     # the home's case passes: 2 of 4, under the default's pass_rate of 0.8.
-    assert main(["eval", "reviewer"], env=env, evaluator=evaluator) == 1
+    assert main(["eval", "reviewer"], env=env, evaluator=evaluator, api=platform) == 1
     shown: str = capsys.readouterr().out
     assert [name for name, _ in runner.asked].count("reviewer") == 4
     assert "FAIL  asks-for-a-test" in shown and "outcome: ended with PASS, expected CHANGES" in shown
     assert "PASS  money-change" in shown
     assert "reviewer: 2/4 passed (50%), FAILED, it needs 80%" in shown
 
-    assert (
-        main(["eval", "ticket-triage"], env=env, evaluator=EvalRunner(FakeRunner({}), FakeJudge(), FakeTrajectory()))
-        == 1
-    )
     runner = FakeRunner({"Printing fails on page 2.": AgentResult("Yes.", "ACCEPT")})
-    assert main(["eval", "ticket-triage"], env=env, evaluator=EvalRunner(runner, FakeJudge(), FakeTrajectory())) == 0
+    evaluator = EvalRunner(runner, FakeJudge(), FakeTrajectory())
+    assert main(["eval", "ticket-triage"], env=env, evaluator=evaluator, api=platform) == 0
     assert "ticket-triage: 1/1 passed (100%), ok" in capsys.readouterr().out
+    reported = [(r.agent, r.passed, r.total) for r in platform.reports]
+    assert reported == [("reviewer", 2, 4), ("ticket-triage", 1, 1)]  # each run is posted, a failing one too
 
 
 def test_extends_and_tool_mistakes_are_problems_and_the_other_agents_still_load(tmp_path: Path) -> None:

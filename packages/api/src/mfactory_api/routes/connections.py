@@ -1,20 +1,16 @@
 """``/api/v1/connections``: list, add, edit, delete and test connections from the web's Settings page.
 
-These are the dashboard's first routes that write (plan D6), so they are guarded:
-
-- the API answers only a local ``Host``, as every route does;
-- a write needs the header ``X-Requested-By: mfactory``. A page on another site cannot add a custom
-  header without the browser asking this server first (CORS), and the server allows no other origin,
-  so another site cannot make your browser write here;
-- secret values go in and never come out: every answer masks them as ``***``, and ``***`` sent back
-  in an edit keeps the stored value.
+These are the dashboard's first routes that write (plan D6), so they are guarded: a write needs the
+header ``X-Requested-By: mfactory`` (see ``guards.py``), and secret values go in and never come out:
+every answer masks them as ``***``, and ``***`` sent back in an edit keeps the stored value.
 """
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 
+from mfactory_api.routes.guards import require_write_header
 from mfactory_connections import (
     CONNECTION_TYPES,
     Connection,
@@ -25,8 +21,6 @@ from mfactory_connections import (
     ReadOnlyStoreError,
     describe_types,
 )
-
-WRITE_HEADER = "mfactory"
 
 
 class NewConnection(BaseModel):
@@ -42,11 +36,6 @@ class ConnectionEdit(BaseModel):
     values: dict[str, str] = Field(default_factory=dict)
 
 
-def _require_write_header(x_requested_by: str | None = Header(default=None)) -> None:
-    if x_requested_by != WRITE_HEADER:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, f"a write needs the header X-Requested-By: {WRITE_HEADER}")
-
-
 def _fail(error: ConnectionsError) -> HTTPException:
     if isinstance(error, ConnectionNotFoundError):
         return HTTPException(status.HTTP_404_NOT_FOUND, str(error))
@@ -57,7 +46,7 @@ def _fail(error: ConnectionsError) -> HTTPException:
 
 def connections_router(state: ConnectionsState) -> APIRouter:
     router = APIRouter(prefix="/api/v1/connections", tags=["connections"])
-    write = [Depends(_require_write_header)]
+    write = [Depends(require_write_header)]
 
     def service() -> Connections:
         if state.service is None:

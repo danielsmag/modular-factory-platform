@@ -6,11 +6,11 @@ build-backend = "hatchling.build"
 name = "mfactory-agents"
 version = "0.0.0"
 description = "The mfactory platform's agents: the defaults it ships, the ones a home adds or extends, and their evals."
-requires-python = ">=3.15"
+requires-python = ">=3.12"
 license = "GPL-3.0-only"
-# Reading agents needs only PyYAML, so the API can show them without LangGraph. Everything that runs
-# an agent or scores an eval is the `run` extra, which `mfactory-cli` installs.
-dependencies = ["mfactory-core", "pyyaml>=6"]
+# Reading agents needs only PyYAML, and the store psycopg, so the API can show and deploy them without
+# LangGraph. Everything that runs an agent or scores an eval is the `run` extra, which `mfactory-cli` installs.
+dependencies = ["mfactory-core", "psycopg[binary]>=3.2", "pyyaml>=6"]
 
 [project.optional-dependencies]
 run = [
@@ -26,3 +26,10 @@ mfactory-core = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mfactory_agents"]
+
+[tool.ruff]
+# `mfactory-cli` is installed with pip on Python 3.12 and newer, and so are the packages it needs: the
+# SDK, core and agents. Ruff checks them as 3.12 code, so it reports syntax from a later version
+# and keeps `except (A, B):` parenthesized. The API, connections and MCP run only in the image (3.15).
+extend = "../../pyproject.toml"
+target-version = "py312"

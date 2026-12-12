@@ -1,11 +1,15 @@
 """The platform API: the dashboard's routes, /api/v1 and the host check."""
 
+from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from dependency_injector import providers
 from fastapi.testclient import TestClient
 
+from mfactory_agents.store import AgentStoreState, Deployment
 from mfactory_api import Container, build_app
 from mfactory_core import DashboardSource, Planner, Projects, Queue
 
@@ -142,7 +146,7 @@ def test_a_bad_setting_is_shown_on_the_project_and_the_pipes_still_load(tmp_path
 
 
 def test_connections_can_be_managed_and_secrets_never_come_back() -> None:
-    from typing import Any, Self
+    from typing import Self
 
     from mfactory_api.routes.connections import ConnectionsState
     from mfactory_connections import Connection, Connections, ConnectionStore, StoreContext
@@ -215,3 +219,62 @@ def test_connections_can_be_managed_and_secrets_never_come_back() -> None:
 
     unset = TestClient(build_app({}), base_url="http://127.0.0.1").get("/api/v1/connections").json()
     assert (unset["configured"], unset["error"]) == (False, "Connections live in a home repository: set MFACTORY_HOME")
+
+
+# ---- /api/v1/agents --------------------------------------------------------
+
+
+class MemoryAgentStore:
+    """The deployments half of AgentStore, in memory: all this test uses of it. No eval run was made."""
+
+    def __init__(self) -> None:
+        self.rows: list[Deployment] = []
+
+    def latest_runs(self) -> dict[str, Any]:
+        return {}
+
+    def deploy(
+        self, name: str, content_hash: str, spec: Mapping[str, Any], files: Mapping[str, str], eval_run_id: int | None
+    ) -> Deployment:
+        version: int = 1 + sum(1 for d in self.rows if d.name == name)
+        self.rows.append(
+            Deployment(len(self.rows) + 1, name, version, content_hash, spec, files, eval_run_id, datetime.now(UTC))
+        )
+        return self.rows[-1]
+
+    def deployments(self, name: str) -> list[Deployment]:
+        return [d for d in reversed(self.rows) if d.name == name]
+
+    def latest_deployments(self) -> dict[str, Deployment]:
+        return {d.name: d for d in self.rows}
+
+
+def test_agents_are_deployed_from_the_home_and_an_edit_marks_them_changed(tmp_path: Path) -> None:
+    (tmp_path / "platform.toml").write_text("schema = 1\n")
+    reviewer: Path = tmp_path / "agents" / "reviewer"
+    reviewer.mkdir(parents=True)
+    (reviewer / "agent.yaml").write_text("extends: reviewer\nextra_prompt: extra.md\n")
+    (reviewer / "extra.md").write_text("Billing service: money is high risk.")
+
+    container = Container(env={"MFACTORY_HOME": str(tmp_path)})
+    container.agent_store.override(providers.Object(AgentStoreState(MemoryAgentStore())))
+    client = TestClient(container.app(), base_url="http://127.0.0.1")
+    write = {"X-Requested-By": "mfactory"}
+    deploy = "/api/v1/agents/reviewer/deploy"
+
+    def status() -> str:
+        return {a["name"]: a for a in client.get("/api/v1/agents").json()["agents"]}["reviewer"]["status"]
+
+    assert status() == "not-deployed"
+    assert client.post(deploy, json={}).status_code == 403  # no header: another site's form
+    first = client.post(deploy, json={}, headers=write)
+    assert first.status_code == 201 and first.json()["deployment"]["version"] == 1
+    assert client.post(deploy, headers=write).status_code == 200  # unchanged: nothing new is stored
+    assert status() == "live"
+
+    (reviewer / "extra.md").write_text("Billing service: money is high risk. Check rounding.")
+    assert status() == "changed"  # the draft moved on; the deployment did not
+
+    (reviewer / "agent.yaml").write_text("extends: reviewer\nextra_prompt: missing.md\n")
+    broken = client.post(deploy, json={}, headers=write)
+    assert broken.status_code == 409 and "not a file" in broken.json()["detail"]["problems"][0]

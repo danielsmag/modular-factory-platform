@@ -126,7 +126,7 @@ def _parse(text: str, wanted: type, variable: str) -> object:
             return int(text)
         if wanted is tuple:  # comma-separated, as Airflow's list settings are
             return tuple(item.strip() for item in text.split(",") if item.strip())
-    except KeyError, ValueError:
+    except (KeyError, ValueError):
         raise HomeError(f"{variable} must be {_KINDS[wanted]}, not {text!r}") from None
     return text
 

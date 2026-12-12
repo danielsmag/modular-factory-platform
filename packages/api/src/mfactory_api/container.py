@@ -2,10 +2,11 @@
 
 Providers say what is built from what. ``dashboard_source`` picks what the dashboard reads: the
 projects a home repository follows (``MFACTORY_HOME``), one repository (``MFACTORY_API_REPO``), or an
-empty workspace. The store's source will
-plug in there and nowhere else. The MCP tools (``mfactory_mcp``) read the same source and connections,
-so a tool and the page agree. Tests keep the graph and swap one
-provider: ``container.source.override(providers.Object(fake))``.
+empty workspace. The store's source will plug in there and nowhere else. ``agent_store`` is where
+deployments and eval runs are kept: PostgreSQL when ``MFACTORY_DATABASE_URL`` is set, else a state that
+says why not. The MCP tools (``mfactory_mcp``) read the same source and connections, so a tool and the
+page agree. Tests keep the graph and swap one provider:
+``container.source.override(providers.Object(fake))``.
 """
 
 from collections.abc import Mapping
@@ -18,7 +19,10 @@ from fastapi.routing import APIRouter
 from mcp.server.mcpserver import MCPServer
 from starlette.applications import Starlette
 
+from mfactory_agents import AgentLoader
+from mfactory_agents.store import AgentStoreState, agent_store_state
 from mfactory_api.app import create_app
+from mfactory_api.routes.agents import agents_router
 from mfactory_api.routes.connections import connections_router
 from mfactory_api.routes.dashboard import dashboard_router
 from mfactory_api.routes.v1 import v1_router
@@ -74,10 +78,15 @@ class Container(containers.DeclarativeContainer):
         dashboard_source, settings=settings, env=env, connections=connections
     )
     version: Callable[str] = providers.Callable(package_version)
+    agent_loader: Singleton[AgentLoader] = providers.Singleton(AgentLoader)
+    agent_store: Singleton[AgentStoreState] = providers.Singleton(agent_store_state, env=env)
 
     dashboard: Singleton[APIRouter] = providers.Singleton(dashboard_router, source=source)
     v1: Singleton[APIRouter] = providers.Singleton(v1_router, version=version)
     connections_routes: Singleton[APIRouter] = providers.Singleton(connections_router, state=connections)
+    agents_routes: Singleton[APIRouter] = providers.Singleton(
+        agents_router, loader=agent_loader, home=settings.provided.home, state=agent_store, version=version
+    )
 
     mcp_server: Singleton[MCPServer] = providers.Singleton(
         build_mcp, source=source, connections=connections, version=version
@@ -87,7 +96,7 @@ class Container(containers.DeclarativeContainer):
     )
 
     app: Singleton[FastAPI] = providers.Singleton(
-        create_app, settings=settings, routers=providers.List(dashboard, v1, connections_routes), mcp=mcp
+        create_app, settings=settings, routers=providers.List(dashboard, v1, connections_routes, agents_routes), mcp=mcp
     )
 
 

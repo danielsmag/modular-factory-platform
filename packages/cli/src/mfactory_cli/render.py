@@ -1,9 +1,10 @@
 """What the commands print. Plain text, no colour: it reads the same in a terminal, a log and CI."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
-from mfactory_agents import AgentSet, AgentSpec, CaseResult, EvalReport
+from mfactory_agents import AgentSet, AgentSpec, AgentStatus, CaseResult, EvalReport, status_of
 from mfactory_agents.runner import system_prompt
+from mfactory_cli.platform import Deployed
 
 
 def _columns(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
@@ -17,13 +18,29 @@ def kind_label(agent: AgentSpec) -> str:
     return f"extends {agent.extends}" if agent.kind == "extends" else agent.kind
 
 
-def agents_list(agents: AgentSet) -> str:
-    """Every agent in a table, then every problem."""
-    rows: list[list[str]] = [
-        [agent.name, kind_label(agent), agent.model, str(len(agent.tools)), str(len(agent.cases))]
-        for agent in agents.agents.values()
-    ]
-    lines: list[str] = _columns(["NAME", "KIND", "MODEL", "TOOLS", "EVALS"], sorted(rows)) if rows else ["No agents."]
+_STATUS_WORDS: dict[AgentStatus, str] = {
+    "live": "live",
+    "changed": "changed since deploy",
+    "not-deployed": "not deployed",
+}
+
+
+def agents_list(agents: AgentSet, deployed: Mapping[str, Deployed] | None = None) -> str:
+    """Every agent in a table, then every problem. With ``deployed`` (what the platform answered): what is live."""
+    header: list[str] = ["NAME", "KIND", "MODEL", "TOOLS", "EVALS"]
+    rows: list[list[str]] = []
+    for name, agent in sorted(agents.agents.items()):
+        row: list[str] = [name, kind_label(agent), agent.model, str(len(agent.tools)), str(len(agent.cases))]
+        if deployed is not None:
+            known: Deployed | None = deployed.get(name)
+            row += [
+                "built-in" if agent.kind == "default" else f"v{known.version}" if known else "-",
+                _STATUS_WORDS[status_of(agent, known.content_hash if known else None)],
+            ]
+        rows.append(row)
+    if deployed is not None:
+        header += ["DEPLOYED", "STATUS"]
+    lines: list[str] = _columns(header, rows) if rows else ["No agents."]
     if agents.problems:
         lines += ["", "Problems:", *(f"  {problem}" for problem in agents.problems)]
     return "\n".join(lines)

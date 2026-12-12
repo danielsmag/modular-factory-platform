@@ -1,7 +1,13 @@
 # cli
 
-`mfactory-cli`: the command line for agents. It is a separate console script in the same image as
-`mfactory-api`, run on demand rather than as a service.
+`mfactory-cli`: the command line for agents. You install it with pip, on the machine where you edit the
+home repository. It is not in the platform's image or its compose file: the platform runs in Docker,
+and this runs next to your files, with your shell's environment and your git.
+
+```bash
+pip install mfactory-cli                # Python 3.12 or newer
+uvx mfactory-cli agents list            # or run it without installing
+```
 
 ```bash
 mfactory-cli agents list              # the default agents and the home's, with problems
@@ -9,23 +15,60 @@ mfactory-cli agents show reviewer     # the agent after extends is merged: setti
 mfactory-cli eval reviewer            # run one agent's eval cases
 mfactory-cli eval --changed           # only agents whose folder has uncommitted git changes
 mfactory-cli eval                     # every agent that has cases
+mfactory-cli agents deploy reviewer   # run its evals, then deploy it if they pass
+mfactory-cli agents deploy reviewer --skip-evals
 ```
 
-It finds the home as the platform does: `MFACTORY_HOME`, else the nearest folder upward with
-`platform.toml`. `eval` calls a model, so `ANTHROPIC_API_KEY` must be in the environment. It exits 1
-when an agent is under its `pass_rate`, when an agent asked for has problems or no cases, and, for a
-plain `eval`, when some agent has problems, so it works as a CI step. `agents list` exits 1 while
-there are problems.
+Run it in the home repository's folder. It finds the home as the platform does: `MFACTORY_HOME`, else
+the nearest folder upward with `platform.toml`. It exits 1 when an agent is under its `pass_rate`, when
+an agent asked for has problems or no cases, and, for a plain `eval`, when some agent has problems, so
+it works as a CI step. `agents list` exits 1 while there are problems. `eval --changed` runs `git`.
 
-In Docker, from the home's folder:
+| Variable | Default |
+| --- | --- |
+| `MFACTORY_HOME` | the nearest folder upward from the current one that has `platform.toml` |
+| `MFACTORY_API_URL` | `http://127.0.0.1:4747`, the port the compose file publishes. Set it when you changed `MFACTORY_PORT` |
+| `ANTHROPIC_API_KEY` | none. `eval` and `agents deploy` call the agent's model with it. Export it in your shell: the CLI does not read the home's `.env` |
+
+## The platform
+
+`eval` and `agents deploy` also talk to the running platform.
+
+- `eval` posts each report, so the Evals page can show it. A platform that is not running is a warning,
+  not a failure; `--no-report` skips it.
+- `agents deploy` asks the platform what is live first, so it runs no evals for a draft that is already
+  deployed. Then it runs the evals, posts the run, and asks the platform to deploy the draft with that
+  run's id. A failing run is posted too but nothing is deployed, and the exit code is 1.
+  `--skip-evals` deploys without running them. A default agent cannot be deployed: it is always live.
+- `agents list` adds the DEPLOYED and STATUS columns when the platform answers.
+
+The platform loads the draft from its own mounted copy of the home, so deploying sends no files.
+
+## Versions
+
+Install the version the platform runs. The default agents ship inside `mfactory-agents`, and the CLI and
+the platform each have their own copy, so on different releases an agent that extends a default hashes
+differently on the two sides, and the platform refuses an eval run made on the other. `agents deploy`
+warns when the versions differ. The platform's version is at `/api/v1/health`:
 
 ```bash
-docker compose run --rm mfactory-cli eval reviewer
+curl http://127.0.0.1:4747/api/v1/health      # {"status":"ok","version":"0.22.0"}
+pip install mfactory-cli==0.22.0
 ```
 
-The `mfactory-cli` service is in the compose file's `tools` profile, so `docker compose up` does not
-start it. It reads `ANTHROPIC_API_KEY` from the home's `.env`.
+Each release publishes `mfactory-sdk` and `mfactory-cli` at one version. For now the CLI's wheel carries
+`mfactory-core` and `mfactory-agents` inside it (`scripts/bundle_cli.py` builds it) and depends on the SDK
+at exactly that version, so `pip install mfactory-cli==X` is the code of release X, and `pip list` shows
+no `mfactory-core` or `mfactory-agents`.
 
-`main` in `__main__.py` is the composition root: it finds the home, builds the loader and, for `eval`,
-the LangGraph runner and the scorers, and passes them to the command. A test passes an `EvalRunner`
-built from fakes, so no model is called.
+## Code
+
+`main` in `__main__.py` is the composition root: it finds the home, builds the loader and the platform
+client and, for `eval`, the LangGraph runner and the scorers, and passes them to the command. A test
+passes an `EvalRunner` built from fakes and a fake platform, so no model and no server are involved.
+
+The CLI and the packages it needs (`mfactory-sdk`, `mfactory-core`, `mfactory-agents`) support Python
+3.12 and newer, and ruff checks them as 3.12 code. The API, connections and MCP packages run only in the
+image, on 3.15. In the repository the three CLI packages stay separate, as the image uses core and agents
+without the CLI; only the published wheel bundles them. CI builds that wheel as a release does, installs it
+into an empty 3.12 and runs the tests against the installed copy.

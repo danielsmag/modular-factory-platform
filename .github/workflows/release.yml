@@ -43,9 +43,11 @@ jobs:
           RELEASE_SHA: ${{ inputs.sha }}
         run: python scripts/cut_release.py
 
-  # The SDK's wheel, attached to the GitHub release and uploaded to PyPI (the `pypi` job below). Pipe
-  # and project files import it, so authors install it where their editor and tests run; the image
-  # has it already.
+  # The wheels of the projects published to PyPI (the `pypi` job below), attached to the GitHub release.
+  # `mfactory-sdk` is what pipe and project files import, so authors install it where their editor and
+  # tests run. `mfactory-cli` is what developers install to test and deploy agents. For now its wheel
+  # carries `mfactory-core` and `mfactory-agents` (scripts/bundle_cli.py), so those two are not published.
+  # The image has all of them but the CLI.
   wheels:
     name: wheels ${{ inputs.version }}
     needs: release
@@ -56,12 +58,15 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v6
       # One run can cut several releases: the input is every tag it cut, such as "v0.14.0 v0.15.0".
-      - name: Build each release's wheel and attach it to it
+      # The script is copied out first: checking out an older tag replaces the working tree, and a tag
+      # from before the CLI has no packages/cli, so it gets no CLI wheel.
+      - name: Build each release's wheels and attach them to it
         env:
           GH_TOKEN: ${{ github.token }}
           TAGS: ${{ inputs.version }}
         run: |
           set -eu
+          cp scripts/bundle_cli.py "$RUNNER_TEMP/bundle_cli.py"
           git fetch --tags --force origin
           for tag in $TAGS; do
             number="${tag#v}"
@@ -69,6 +74,10 @@ jobs:
             git clean -fdxq
             sed -i "s/^version = \"0.0.0\"/version = \"$number\"/" packages/sdk/pyproject.toml
             uv build --package mfactory-sdk --wheel --out-dir "$RUNNER_TEMP/wheels/$tag"
+            if [ -d packages/cli ]; then
+              python3 "$RUNNER_TEMP/bundle_cli.py" "$number" "$RUNNER_TEMP/cli/$tag"
+              uv build --wheel --out-dir "$RUNNER_TEMP/wheels/$tag" "$RUNNER_TEMP/cli/$tag"
+            fi
             gh release upload "$tag" "$RUNNER_TEMP/wheels/$tag"/*.whl --clobber
             mkdir -p "$RUNNER_TEMP/pypi"
             cp "$RUNNER_TEMP/wheels/$tag"/*.whl "$RUNNER_TEMP/pypi/"
@@ -125,8 +134,9 @@ jobs:
             gh release upload "$tag" "$RUNNER_TEMP/compose/$tag/docker-compose.yaml" --clobber
           done
 
-  # Trusted publishing: PyPI trusts this workflow and the `pypi-sdk` environment, so no token is
-  # stored. Set it up on pypi.org (see the README). A rerun picks up a failed upload later
+  # Trusted publishing: PyPI trusts this workflow and one environment per project (`pypi-sdk`,
+  # `pypi-cli`), so no token is stored. Set each up on pypi.org (see the README). A project whose
+  # publisher is not set up fails its own leg and no other. A rerun picks up a failed upload later
   # (`skip-existing` skips what is already there).
   pypi:
     name: pypi ${{ matrix.name }} ${{ inputs.version }}
@@ -141,6 +151,8 @@ jobs:
         include:
           - name: sdk
             wheel: mfactory_sdk
+          - name: cli
+            wheel: mfactory_cli
     steps:
       - uses: actions/download-artifact@v4
         with:

@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "mfactory-sdk"
 version = "0.0.0"
 description = "What pipe and project files import: Pipe, Project and the step helpers, as mfactory.sdk."
-requires-python = ">=3.15"
+requires-python = ">=3.12"
 license = "GPL-3.0-only"
 # Standard library only: user files and the process that runs them need nothing else.
 dependencies = []
@@ -14,3 +14,10 @@ dependencies = []
 [tool.hatch.build.targets.wheel]
 # mfactory is a namespace package (no __init__.py), as airflow is for airflow.sdk.
 packages = ["src/mfactory"]
+
+[tool.ruff]
+# `mfactory-cli` is installed with pip on Python 3.12 and newer, and so are the packages it needs: the
+# SDK, core and agents. Ruff checks them as 3.12 code, so it reports syntax from a later version
+# and keeps `except (A, B):` parenthesized. The API, connections and MCP run only in the image (3.15).
+extend = "../../pyproject.toml"
+target-version = "py312"
