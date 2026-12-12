@@ -1,6 +1,7 @@
 """The platform API: the dashboard's routes, /api/v1 and the host check."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 from mfactory_agents.store import AgentStoreState, Deployment
 from mfactory_api import Container, build_app
 from mfactory_core import DashboardSource, Planner, Projects, Queue
+from mfactory_core.jobs import Job, JobConflictError, JobFile, JobStoreState
 
 
 class FakeSource:
@@ -278,3 +280,77 @@ def test_agents_are_deployed_from_the_home_and_an_edit_marks_them_changed(tmp_pa
     (reviewer / "agent.yaml").write_text("extends: reviewer\nextra_prompt: missing.md\n")
     broken = client.post(deploy, json={}, headers=write)
     assert broken.status_code == 409 and "not a file" in broken.json()["detail"]["problems"][0]
+
+
+# ---- /api/v1/jobs ----------------------------------------------------------
+
+
+class MemoryJobStore:
+    """JobStore in memory, with the same version check as PostgreSQL's."""
+
+    def __init__(self) -> None:
+        self.rows: dict[int, Job] = {}
+        self.written: dict[int, list[JobFile]] = {}
+
+    def create(self, job: Job) -> Job:
+        job = replace(job, id=len(self.rows) + 1, version=1)
+        self.rows[job.id] = job
+        return job
+
+    def get(self, job_id: int) -> Job | None:
+        return self.rows.get(job_id)
+
+    def jobs(self, project: str | None = None, status: str | None = None, limit: int = 100) -> list[Job]:
+        return [j for j in reversed(self.rows.values()) if project in (None, j.project) and status in (None, j.status)]
+
+    def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:
+        if self.rows[job.id].version != job.version:
+            raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
+        self.rows[job.id] = replace(job, version=job.version + 1)
+        self.written.setdefault(job.id, []).extend(files)
+        return self.rows[job.id]
+
+    def files(self, job_id: int) -> list[JobFile]:
+        return list(self.written.get(job_id, []))
+
+
+def test_jobs_are_created_and_moved_through_the_api(tmp_path: Path) -> None:
+    store = MemoryJobStore()
+    container = Container(env={"MFACTORY_API_REPO": str(tmp_path)})
+    container.job_store.override(providers.Object(JobStoreState(store)))
+    client = TestClient(container.app(), base_url="http://127.0.0.1")
+    write = {"X-Requested-By": "mfactory"}
+    new: dict[str, Any] = {"project": tmp_path.name, "title": "Printing fails", "text": "Page 2 is blank."}
+
+    assert client.post("/api/v1/jobs", json=new).status_code == 403  # no header: another site's form
+    missing = client.post("/api/v1/jobs", json=new | {"project": "nope"}, headers=write)
+    assert missing.status_code == 404 and missing.json()["detail"].startswith('no project is named "nope"')
+    created = client.post("/api/v1/jobs", json=new, headers=write)
+    assert created.status_code == 201
+    job: dict[str, Any] = created.json()
+    assert (job["id"], job["pipe"], job["step"], job["status"]) == (1, "default", "intake", "running")
+    assert job["outcomes"] == ["ACCEPT", "NEEDS-INFO", "REJECT"]
+
+    # The intake step's outcome reported by hand, with its text, which later steps read as intake.md.
+    outcome = f"/api/v1/jobs/{job['id']}/outcome"
+    report = {"step": "intake", "outcome": "NEEDS-INFO", "text": "Which printer?", "by": "ana"}
+    moved = client.post(outcome, json=report, headers=write).json()
+    assert (moved["step"], moved["status"], moved["who"], moved["files"][0]["name"]) == (
+        "ask-author",
+        "waiting",
+        "author",
+        "intake.md",
+    )
+    assert client.get(f"/api/v1/jobs/{job['id']}/files/intake.md").text == "Which printer?"
+    stale = client.post(outcome, json=report, headers=write)  # sent again from a page that did not reload
+    assert stale.status_code == 409 and stale.json()["detail"] == "job 1 has moved on: it is at ask-author now"
+    wrong = client.post(outcome, json={"step": "ask-author", "outcome": "ACCEPT"}, headers=write)
+    assert wrong.status_code == 409 and "takes ANSWER, REJECT, MERGED" in wrong.json()["detail"]
+
+    listed = client.get("/api/v1/jobs", params={"status": "waiting"}).json()
+    assert [(j["id"], j["step"]) for j in listed["jobs"]] == [(1, "ask-author")]
+    shown = client.get("/api/v1/jobs/1").json()
+    assert [(e["step"], e["outcome"], e["by"]) for e in shown["history"]] == [("intake", "NEEDS-INFO", "ana")]
+    assert TestClient(build_app({}), base_url="http://127.0.0.1").get("/api/v1/jobs").json()["error"] == (
+        "jobs need the platform database: set MFACTORY_DATABASE_URL"
+    )

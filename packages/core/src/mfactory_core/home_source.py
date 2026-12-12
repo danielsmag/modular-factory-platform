@@ -12,12 +12,13 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Final
 
-from mfactory_core.dashboard import Planner, Projects, Queue
+from mfactory_core.dashboard import Planner, ProjectError, ProjectNotFoundError, Projects, Queue
 from mfactory_core.factory_files import read_factory_file
 from mfactory_core.github import GitHubError, HttpGitHubClient, Token, find_token
 from mfactory_core.home import PlatformSettings, load_platform_settings
 from mfactory_core.mirror import FOLDER as MIRRORED_FOLDER
 from mfactory_core.mirror import Mirrored, RepoMirror
+from mfactory_core.pipes import Pipeline
 from mfactory_core.projects import FOLDER, ProjectLoader, Subscription, build_project_loader
 from mfactory_core.repo_source import ProjectRows, empty_row
 
@@ -75,6 +76,21 @@ class HomeDashboardSource:
             except (GitHubError, OSError):
                 return None
             return read_factory_file(mirrored.root, path)
+
+    def pipeline(self, project: str, name: str | None = None) -> Pipeline:
+        """The pipe from the project's copy of ``factory/``, the same copy its row was read from."""
+        with self._lock:
+            found = self._loader.load(self._home / FOLDER, self._home)
+            subscription: Subscription | None = found.subscriptions.get(project)
+            if subscription is None:
+                known: str = ", ".join(found.subscriptions) or "none"
+                raise ProjectNotFoundError(f'no project is named "{project}". Projects: {known}')
+            try:
+                mirrored: Mirrored = self._mirror.get(subscription.repo, subscription.branch, max_age=self._refresh)
+            except (GitHubError, OSError) as e:
+                raise ProjectError(f"{subscription.repo} cannot be read: {e}") from None
+            # A followed project's settings come from its files only, never from the server's environment.
+            return self._rows.pipeline(mirrored.root, {}, name)
 
     def _row(self, subscription: Subscription) -> dict[str, Any]:
         followed: dict[str, Any] = _subscription_fields(subscription)

@@ -127,6 +127,8 @@ does not import the SDK.
 **D4: Durable execution.** ADR 0006 leaves this open on purpose. *Recommendation:* keep it open.
 When a measured need appears, compare Temporal, DBOS and Hatchet with a Postgres `SKIP LOCKED`
 queue, as ADR 0006 says. No Redis or Celery without a measured need.
+*Applied (2026-12-12, [ADR 0001](adr/0001-jobs-engine.md)): the worker claims jobs from PostgreSQL with
+`FOR UPDATE SKIP LOCKED`.* Temporal, DBOS and Hatchet are still not needed.
 
 **D5: Click.** *Decided (2026-11-30): use Click for the `mfactory` CLI. Replaced (2026-12-10): no
 CLI.* The platform runs as Airflow 3 does in Docker: the `ghcr.io/danielsmag/mfactory` image, and
@@ -146,6 +148,9 @@ the agents; Core never does (S1 inventory). An executor is S1's approach B. The 
 build B only if approach A proves unreliable. *Recommendation:* keep approach A. Start B1 only
 for a measured reason: A unreliable headless, typed structured output needed per step, or per-step
 spend caps that the host tool cannot give.
+*Superseded for deployed agents (2026-12-12, [ADR 0001](adr/0001-jobs-engine.md)):* the
+`mfactory-worker` service runs a step's deployed agent once, with LangGraph. Steps that need a checkout
+(`build`, `checks`, `merge`, `verify`) have no executor yet; their outcome is reported by hand.
 
 **D8: Pipes written in Python.** Airflow finds DAGs written in Python in one folder. Users want the
 same here: YAML or Python, side by side in `factory/pipes/`. A Python pipe file is code, and loading
@@ -172,6 +177,10 @@ engine. *Recommendation:* port the engine and job state as they are, into `packa
 to behave the same. Porting is not rewriting: routing, `max` limits and human steps keep their
 behaviour. The alternative, calling modular-factory's engine from here, is faster now but leaves two
 codebases sharing one set of rules.
+*Decided (2026-12-12, [ADR 0001](adr/0001-jobs-engine.md)): a new small engine, not a port.* The old
+engine is mostly worktrees, `gh`, trackers and local job files, which the platform does not use. Its
+routing rules are kept in `mfactory_core.jobs.engine`; job state is in PostgreSQL. Plan:
+[jobs-plan.md](jobs-plan.md).
 
 ## 6. Phases
 
@@ -357,17 +366,19 @@ fired trigger needs (ADR 0007).
 
 ## 7. Packages
 
-Core keeps its layout. New code goes where the Hub plan puts it.
+The uv workspace under `packages/`; each package's README says what it holds.
 
 ```text
-core/lib/modfactory/   Core: pipes (YAML or Python), contracts, rules, python steps, state carrier, MCP over stdio, eval
-web/                   dashboard, plus the Ask panel
-adapters/              host tools; executor settings when B1 starts
-hub/                   Phase C only: FastAPI, SQLAlchemy + Alembic, OIDC, MCP over HTTP, webhooks
-plugin/                Claude Code plugin and marketplace entry (A5)
+packages/sdk/          what pipe and project files import (mfactory.sdk), on PyPI
+packages/core/         settings, pipes, the jobs engine and job store, the platform database (Alembic)
+packages/connections/  saved connections and their stores
+packages/agents/       agents: defaults, drafts, evals, deployments; LangGraph only in the `run` extra
+packages/api/          mfactory-api: the web page's routes and /api/v1
+packages/mcp/          the MCP tools, served by the API at /mcp
+packages/cli/          mfactory-cli, the developer's tool for evals and deploys, on PyPI
+packages/worker/       mfactory-worker: runs deployed agents for jobs (jobs plan, PR 2)
+web/                   the web page
 ```
-
-Optional extras in `pyproject.toml`, never needed by Core: `mlflow` (A6 exporter), `hub` (Phase C).
 
 ## 8. Testing
 
@@ -399,21 +410,20 @@ Optional extras in `pyproject.toml`, never needed by Core: `mlflow` (A6 exporter
 
 ## 10. Next tasks
 
-Updated 2026-12-05. Done: the Phase A skeletons (pull request #5); A0 pipes folder, `factory.toml`
-settings and the Click CLI (v0.4.0, pull request #7).
+Updated 2026-12-12. Done: the Phase A skeletons (#5); A0 pipes, `factory.toml` settings, the graph checks
+and the problems banner (#7, #11, #15); home and projects; connections; A4's MCP server and read tools
+(#54); agents with evals and deploys ([agents-plan.md](agents-plan.md), v0.22.0 to v0.24.1). D9 is
+decided ([ADR 0001](adr/0001-jobs-engine.md)).
 
-1. Finish A0: the graph checks (about half a day), then the dashboard banner for broken pipe files.
-2. Decide D9, the engine in this repository, and write its ADR. Write ADRs for D1 to D8 too, or
-   record the maintainer's decision on each (D5 and D8 are decided).
-3. Port the engine and job state (if D9 is decided as recommended): characterization tests first,
-   then `engine.py` into `packages/core` and the state carrier into `packages/store`.
-4. Close the ADR 0007 accepted gaps that block A3: two developers, and atomic job numbers.
-5. A1 contracts and rules, starting with characterization tests.
-6. A3 shared state and handoff.
-7. A4 job tools on the MCP server (the server and read tools are done), then A5 plugin.
-8. A2 python steps.
-9. A6 evals, role level first.
-10. A7 Ask panel.
+1. The jobs plan ([jobs-plan.md](jobs-plan.md)): PR 1 jobs, engine, store and API; PR 2 the worker;
+   PR 3 Jobs in the web page and MCP job tools (A4's job tools).
+2. GitHub issues as a job source, and per-project job numbers.
+3. Executors for the steps that need a checkout: `build`, `checks`, `merge`, `verify` (B1).
+4. A1 contracts and rules, starting with tests of today's behaviour.
+5. A3 shared state and handoff, now over the PostgreSQL job store: `take`, `release`, heartbeats.
+6. A5 plugin, pointing at `/mcp`.
+7. A2 python steps.
+8. A6 evals beyond one agent: step and pipe level.
+9. A7 Ask panel.
 
-Port the engine as it is; do not rewrite it, add a workflow engine, or add a third-party dependency
-to Core beyond PyYAML.
+Keep Core free of git, `gh` and third-party dependencies beyond PyYAML and the database libraries.

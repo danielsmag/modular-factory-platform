@@ -1,0 +1,93 @@
+"""A job as the platform holds it: one run of a pipe, where it is, and how it got there.
+
+A job keeps the pipe it started with (``pipe_declaration`` and ``pipe_digest``), so editing the pipe never
+changes a job already running. The database row is the only record of a job: nothing keeps one in memory.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Final, Literal
+
+from mfactory_core.errors import FactoryError
+
+type JobStatus = Literal["running", "waiting", "done", "rejected", "failed"]
+"""``running``: at a step a worker or a person reports on. ``waiting``: at a human step. The rest are end states."""
+
+OPEN_STATUSES: Final[frozenset[str]] = frozenset({"running", "waiting"})
+END_STEP_TYPE: Final = "end"
+"""The ``step_type`` of a finished job: its ``step`` is the end state it reached."""
+
+
+class JobError(FactoryError):
+    """A job cannot be created, moved or found."""
+
+
+class JobNotFoundError(JobError):
+    """No job has the id asked for."""
+
+
+class OutcomeError(JobError):
+    """The outcome is not one the job's step takes, or the job has finished."""
+
+
+class JobConflictError(JobError):
+    """Someone else moved the job since it was read: read it again."""
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryEntry:
+    """One move of a job: the step it left, the outcome, and the step that outcome led to."""
+
+    step: str
+    outcome: str | None
+    """None when the job was escalated without an outcome, such as after an agent failed three times."""
+    to: str
+    at: datetime
+    reason: str = ""
+    by: str | None = None
+    """Who reported the outcome, as they gave it. Not checked: there is no login yet."""
+    skipped: bool = False
+    """The step is switched off, so the job passed through it by its ``skip`` edge."""
+
+
+@dataclass(frozen=True, slots=True)
+class Job:
+    id: int
+    """0 until the store saves the job for the first time."""
+    project: str
+    pipe: str
+    pipe_digest: str
+    pipe_declaration: Mapping[str, Any]
+    """The pipe as it was when the job started, ``extends`` merged: ``Pipeline.to_declaration()``."""
+    title: str
+    text: str
+    status: JobStatus
+    step: str
+    step_type: str
+    """The current step's type (``agent``, ``human`` …), or ``end`` once the job has finished."""
+    created_at: datetime
+    taken: Mapping[str, int] = field(default_factory=dict)
+    """How many times in a row each ``step.OUTCOME`` was taken: what ``max`` on an edge counts."""
+    history: tuple[HistoryEntry, ...] = ()
+    attempts: int = 0
+    """How many times a worker has tried the current step."""
+    note: str = ""
+    """Why the job is not moving, such as a step no agent can run. Cleared by the next move."""
+    version: int = 0
+    """Goes up with every move. A save names the version it read and fails if another save came first."""
+    finished_at: datetime | None = None
+
+    @property
+    def open(self) -> bool:
+        return self.status in OPEN_STATUSES
+
+
+@dataclass(frozen=True, slots=True)
+class JobFile:
+    """A step's text: an agent's answer, or what a person wrote with an outcome. Named ``<step>.md``."""
+
+    name: str
+    step: str
+    body: str
+    at: datetime

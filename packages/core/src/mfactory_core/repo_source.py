@@ -1,8 +1,8 @@
 """The dashboard for one project, read from its repository: its settings and its pipes.
 
 The API uses it when ``MFACTORY_API_REPO`` names a repository. The project row has the shape of a
-project in ``/projects.json``, with no jobs: jobs come with the engine and job
-state (plan D9). Each call reads the files again, so an edit shows on the page's next poll.
+project in ``/projects.json``; its ``jobs`` stay empty, since jobs are read from ``/api/v1/jobs``. Each call
+reads the files again, so an edit shows on the page's next poll.
 """
 
 from collections.abc import Mapping
@@ -11,9 +11,17 @@ from pathlib import Path
 from typing import Any
 
 from mfactory_core.config import LoadedSettings, PipesSettings, SettingsError, load_settings, setting_specs
-from mfactory_core.dashboard import Planner, Projects, Queue
+from mfactory_core.dashboard import Planner, ProjectNotFoundError, Projects, Queue
 from mfactory_core.factory_files import list_factory_files, read_factory_file
-from mfactory_core.pipes import PipeLoader, PipesReport, build_loader, pipes_report
+from mfactory_core.pipes import (
+    Pipeline,
+    PipeLoader,
+    PipeNotFoundError,
+    PipeSet,
+    PipesReport,
+    build_loader,
+    pipes_report,
+)
 
 
 def empty_row(project_id: str, name: str) -> dict[str, Any]:
@@ -57,7 +65,7 @@ class ProjectRows:
         except SettingsError as e:
             error = f"{e}. Showing the pipes with the default settings."
         settings: PipesSettings = loaded.settings.pipes if loaded else PipesSettings()
-        report: PipesReport = self._pipes(root, settings)
+        report: PipesReport = pipes_report(self._pipes(root, settings), settings.folder, settings.default)
         row: dict[str, Any] = empty_row(project_id, name) | {
             "path": str(root),
             "error": error,
@@ -70,14 +78,29 @@ class ProjectRows:
             row["graph"] = default.graph
         return row
 
-    def _pipes(self, root: Path, settings: PipesSettings) -> PipesReport:
+    def pipeline(self, root: Path, env: Mapping[str, str], name: str | None = None) -> Pipeline:
+        """The pipe ``name``, or the default pipe the settings name, as the row shows it."""
+        try:
+            settings: PipesSettings = load_settings(root, env).settings.pipes
+        except SettingsError:
+            settings = PipesSettings()  # as the row does: the pipes still load with the default settings
+        found: PipeSet = self._pipes(root, settings)
+        wanted: str = name or settings.default
+        if wanted in found.pipelines:
+            return found.pipelines[wanted]
+        known: str = ", ".join(found.pipelines) or "none"
+        problems: str = "".join(f"\n  {problem}" for problem in found.problems)
+        message: str = f'no pipe named "{wanted}" can run. Pipes: {known}'
+        raise PipeNotFoundError(message + (f". Problems:{problems}" if problems else ""))
+
+    def _pipes(self, root: Path, settings: PipesSettings) -> PipeSet:
         folder: Path = root / settings.folder
         key: tuple[Path, float] = (folder, settings.load_timeout_seconds)
         for gone in [k for k in self._loaders if not k[0].parent.exists()]:
             del self._loaders[gone]  # an older commit's copy, removed
         if key not in self._loaders:
             self._loaders[key] = build_loader(folder, timeout=settings.load_timeout_seconds)
-        return pipes_report(self._loaders[key].load(folder, root), settings.folder, settings.default)
+        return self._loaders[key].load(folder, root)
 
 
 class RepoDashboardSource:
@@ -101,6 +124,11 @@ class RepoDashboardSource:
 
     def file(self, project: str, path: str) -> bytes | None:
         return read_factory_file(self._repo, path) if project == self._repo.name else None
+
+    def pipeline(self, project: str, name: str | None = None) -> Pipeline:
+        if project != self._repo.name:
+            raise ProjectNotFoundError(f'no project is named "{project}". Projects: {self._repo.name}')
+        return self._rows.pipeline(self._repo, self._env, name)
 
 
 def _config_rows(loaded: LoadedSettings) -> list[dict[str, Any]]:

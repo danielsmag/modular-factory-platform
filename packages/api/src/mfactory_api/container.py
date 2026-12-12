@@ -2,10 +2,10 @@
 
 Providers say what is built from what. ``dashboard_source`` picks what the dashboard reads: the
 projects a home repository follows (``MFACTORY_HOME``), one repository (``MFACTORY_API_REPO``), or an
-empty workspace. The store's source will plug in there and nowhere else. ``agent_store`` is where
-deployments and eval runs are kept: PostgreSQL when ``MFACTORY_DATABASE_URL`` is set, else a state that
-says why not. The MCP tools (``mfactory_mcp``) read the same source and connections, so a tool and the
-page agree. Tests keep the graph and swap one provider:
+empty workspace; a new job reads its project's pipe from the same source. ``agent_store`` is where
+deployments and eval runs are kept, and ``job_store`` where jobs are: PostgreSQL when
+``MFACTORY_DATABASE_URL`` is set, else a state that says why not. The MCP tools (``mfactory_mcp``) read the
+same source and connections, so a tool and the page agree. Tests keep the graph and swap one provider:
 ``container.source.override(providers.Object(fake))``.
 """
 
@@ -25,6 +25,7 @@ from mfactory_api.app import create_app
 from mfactory_api.routes.agents import agents_router
 from mfactory_api.routes.connections import connections_router
 from mfactory_api.routes.dashboard import dashboard_router
+from mfactory_api.routes.jobs import jobs_router
 from mfactory_api.routes.v1 import v1_router
 from mfactory_api.version import package_version
 from mfactory_connections import ConnectionsError, ConnectionsState, GitHubConnection, build_connections
@@ -32,6 +33,7 @@ from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSo
 from mfactory_core.github import Token
 from mfactory_core.home import HomeError, load_platform_settings
 from mfactory_core.home_source import build_home_source
+from mfactory_core.jobs import JobStoreState, job_store_state
 from mfactory_mcp import build_mcp, http_app
 
 GITHUB_CONNECTION = "github_default"
@@ -80,6 +82,7 @@ class Container(containers.DeclarativeContainer):
     version: Callable[str] = providers.Callable(package_version)
     agent_loader: Singleton[AgentLoader] = providers.Singleton(AgentLoader)
     agent_store: Singleton[AgentStoreState] = providers.Singleton(agent_store_state, env=env)
+    job_store: Singleton[JobStoreState] = providers.Singleton(job_store_state, env=env)
 
     dashboard: Singleton[APIRouter] = providers.Singleton(dashboard_router, source=source)
     v1: Singleton[APIRouter] = providers.Singleton(v1_router, version=version)
@@ -87,6 +90,7 @@ class Container(containers.DeclarativeContainer):
     agents_routes: Singleton[APIRouter] = providers.Singleton(
         agents_router, loader=agent_loader, home=settings.provided.home, state=agent_store, version=version
     )
+    jobs_routes: Singleton[APIRouter] = providers.Singleton(jobs_router, source=source, state=job_store)
 
     mcp_server: Singleton[MCPServer] = providers.Singleton(
         build_mcp, source=source, connections=connections, version=version
@@ -96,7 +100,10 @@ class Container(containers.DeclarativeContainer):
     )
 
     app: Singleton[FastAPI] = providers.Singleton(
-        create_app, settings=settings, routers=providers.List(dashboard, v1, connections_routes, agents_routes), mcp=mcp
+        create_app,
+        settings=settings,
+        routers=providers.List(dashboard, v1, connections_routes, agents_routes, jobs_routes),
+        mcp=mcp,
     )
 
 

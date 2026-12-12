@@ -20,6 +20,10 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | `POST /api/v1/agents/{name}/deploy` | body `{"eval_run": 12}` or `{}`. 201 with a new version, 200 when the draft already matches the latest one, 409 with `problems` for a broken draft, a default, or a stale eval run |
 | `GET /api/v1/evals`, `GET /api/v1/evals/{id}` | eval runs (`?agent=`), and one run with its cases |
 | `POST /api/v1/evals` | the CLI posts a finished run. The pass count is worked out again from its cases |
+| `POST /api/v1/jobs` | body `{"project", "pipe"?, "title", "text"}`: a job on the project's pipe (its default when not named), as it is now. 404 for an unknown project or a pipe that cannot run |
+| `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}` | jobs, newest first (`?project=&status=`), and one job: its `history`, its `files`, and what its step takes now (`outcomes`, `who`, `ask`, `shows`) |
+| `GET /api/v1/jobs/{id}/files/{name}` | the newest file of that name, such as `intake.md`, as text |
+| `POST /api/v1/jobs/{id}/outcome` | body `{"step", "outcome", "text"?, "by"?}`: answers a human step, or reports any step's outcome by hand. 409 when the job has moved on from `step`, or the step takes no such outcome. `text` is saved as `<step>.md` |
 | `GET /api/v1/docs` | the interactive OpenAPI page |
 | `POST /mcp` | the MCP tools over streamable HTTP; see `packages/mcp/README.md` |
 
@@ -37,7 +41,7 @@ uv run mfactory-api                      # http://127.0.0.1:4747
 | `MFACTORY_API_ALLOWED_HOSTS` | `127.0.0.1,localhost` (comma-separated) |
 | `MFACTORY_DATABASE_URL` | unset. The platform database (PostgreSQL): deployments and eval runs are kept there. Without it, the agent routes still list agents and answer 503 to a deploy |
 | `MFACTORY_HOME` | unset. A home repository: the dashboard shows every project it follows, read from GitHub (wins over `MFACTORY_API_REPO`) |
-| `MFACTORY_API_REPO` | unset: an empty workspace. A repository path: the dashboard shows that project, its settings and its pipes (no jobs yet) |
+| `MFACTORY_API_REPO` | unset: an empty workspace. A repository path: the dashboard shows that project, its settings and its pipes |
 
 With the frontend: `cd web && npm run dev` forwards the dashboard's routes to port 4747 by default.
 
