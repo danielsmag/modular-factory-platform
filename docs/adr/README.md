@@ -1,0 +1,11 @@
+# Decision records
+
+One file per decision, numbered in the order they were made. Each says what was decided, why, and what
+it costs.
+
+- [0001-jobs-engine.md](0001-jobs-engine.md): jobs run on a small engine in core, kept in PostgreSQL;
+  a worker service runs deployed agents (D9, D7, D4)
+
+The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
+0007) are modular-factory's, in its
+[docs/adr/](https://github.com/danielsmag/modular-factory/tree/master/docs/adr).
