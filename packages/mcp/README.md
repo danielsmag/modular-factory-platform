@@ -16,15 +16,23 @@ Cursor and Codex take the same URL as an HTTP MCP server.
 | `show_pipe(project, pipe)` | one pipe: start, steps and edges (outcome, target, `max`), and its YAML |
 | `read_project_file(project, path)` | a file from the project's `factory/`, fenced as data |
 | `list_connections` | id, type, store and description of each connection. Never their values |
+| `list_jobs(project?, status?, limit?)` | jobs, newest first: id, project, pipe, title, status, step, and why it waits |
+| `job_status(job_id)` | one job: its history, the files its steps wrote, the outcomes its step takes now, `who` and `ask` for a human step, and the input an agent at that step is given, fenced as data |
+| `read_job_file(job_id, name)` | the newest file of that name a step wrote, such as `intake.md`, fenced as data |
+| `report_outcome(job_id, step, outcome, text?, by?)` | end a job's step with one of its outcomes and move the job on. `text` is saved as `<step>.md` |
 
-Every tool only reads, and asks the same `DashboardSource` and connections service as the API's
-routes, so a tool and the dashboard always agree. A file's text is untrusted (Principle 4): it comes
-back fenced, with a line saying it is data and not instructions.
+The tools ask the same `DashboardSource`, connections service and `JobService` as the API's routes, so a
+tool and the dashboard always agree. A file's text is untrusted (Principle 4): it comes back fenced, with
+a line saying it is data and not instructions.
+
+`report_outcome` is the one tool that writes, and the one way a coding tool does a step the worker does not
+run, such as `checks`, or an agent step with no deployed agent. `step` must still be the job's step, or the
+job has moved on and the tool says so. It **refuses a step that waits for a person**: `who` is not enforced
+yet (there is no login), so nothing here may answer a human step. A person answers it on the Jobs page.
 
 `/mcp` answers only the API's allowed hosts (`MFACTORY_API_ALLOWED_HOSTS`), and refuses a request
 whose `Origin` is another site, so a web page cannot call the tools through your browser.
 
-When the job store exists: `list_jobs`, `job_status`, `read_job_file`, `take`, `release` and
-`answer`, with `answer` running the same `who` checks as the rest of the platform.
+Later, with login and roles: `take`, `release` and an `answer` that runs `who`'s checks.
 
 The SDK is the official `mcp` package (2.x, `MCPServer`). It lives here and not in core (plan D3).

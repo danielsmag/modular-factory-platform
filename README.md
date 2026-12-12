@@ -6,7 +6,8 @@ as Airflow does.
 
 > **Status: skeleton.** The frontend, a first core library, a first API and read-only MCP tools are
 > here. Jobs can be created and moved through the API, and a worker runs the deployed agents of their
-> steps ([docs/jobs-plan.md](docs/jobs-plan.md)); the Jobs page and job tools in MCP come next.
+> steps ([docs/jobs-plan.md](docs/jobs-plan.md)). The Jobs page makes a job and answers a person's step, and
+> the MCP tools list jobs and report an outcome.
 
 ## Install
 
@@ -71,7 +72,7 @@ job; the image and the GitHub release are not affected, and a rerun uploads it l
 | `packages/core` | Settings, the dashboard's read models, pipes, and jobs (the engine and the job store); contracts and rules, python steps later |
 | `packages/api` | FastAPI: the dashboard's routes and `/api/v1` (agents, connections, jobs) now; live updates, webhooks, login and roles later |
 | `packages/connections` | Connections: typed credentials, encrypted in PostgreSQL or in AWS Secrets Manager |
-| `packages/mcp` | The factory as MCP tools, served by the API at `/mcp`: projects, pipes and files now; jobs later |
+| `packages/mcp` | The factory as MCP tools, served by the API at `/mcp`: projects, pipes, files and jobs now (`report_outcome` is its one write tool) |
 | `packages/agents` | Agents: the defaults the app ships, the ones a home adds or extends, and their evals |
 | `packages/worker` | `mfactory-worker`: runs the deployed agent of each job step with LangGraph. A compose service, in the image |
 | `packages/cli` | `mfactory-cli`: list agents, run their evals and deploy them. Installed with pip, not in the image |

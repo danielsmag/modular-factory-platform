@@ -9,6 +9,8 @@ import { refresh as refreshAgentData } from "../views/agent-data";
 import { agentRoute, agentsView } from "../views/agents";
 import { connectionsView, isEditingConnection } from "../views/connections";
 import { evalRoute, evalsView } from "../views/evals";
+import { refresh as refreshJobData } from "../views/job-data";
+import { isEditingJob, jobsRoute, jobsView as jobListView } from "../views/jobs";
 import { filesSidebar, pipelineRoute, pipelinesView } from "../views/pipelines";
 import { homeBanner, projectsView } from "../views/projects";
 // Everything shown here may come from a GitHub issue, so no markup is ever built
@@ -3528,6 +3530,10 @@ function agents() {
 function evals() {
   return evalsView(evalRoute(location.hash), { query: state.query, rerender: render });
 }
+// Jobs read /api/v1/jobs themselves too: the jobs of every project, kept by the platform in its database.
+function jobsPage() {
+  return jobListView(jobsRoute(location.hash), { query: state.query, rerender: render });
+}
 function pipeProblems() {
   // Each project whose pipes have problems, with its label when the workspace has more than one.
   if (!state.workspace) {
@@ -3829,7 +3835,7 @@ function paintSearch() {
   const input = document.getElementById("search");
   if (!input) return;
   const view = route().view;
-  const text = view === "config" ? "Filter settings" : view === "pipeline" ? "Filter pipelines" : view === "agents" ? "Filter agents" : view === "evals" ? "Filter runs" : "Filter";
+  const text = view === "config" ? "Filter settings" : view === "pipeline" ? "Filter pipelines" : view === "agents" ? "Filter agents" : view === "evals" ? "Filter runs" : view === "jobs" ? "Filter jobs" : "Filter";
   if (input.placeholder !== text) input.placeholder = text;
 }
 function loadingSkeleton() {
@@ -3881,12 +3887,12 @@ function render() {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = workspaceFoot();
     document.title = "factory · " + workspaceTitle();
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsView(id, project) : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
   } else {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = `factory ${state.index.version} · ${state.index.tools.join(", ")}`;
     document.title = `factory · ${state.index.repo}`;
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsView(id, project) : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
   }
   const banners = ready ? [homeBanner(state.homeProblems, view), pipeBanner(view)].filter(Boolean) : [];
   if (banners.length) content = [...banners, ...content];
@@ -4030,8 +4036,8 @@ async function refreshWorkspace() {
   if (changed) state.jobsStamp += 1;
   const hadError = state.error;
   state.error = null;
-  // An open connection form is never redrawn under the cursor; the page catches up once it closes.
-  const editing = route().view === "config" && isEditingConnection();
+  // An open connection form, or a job form being typed in, is never redrawn under the cursor; the page catches up once it closes.
+  const editing = (route().view === "config" && isEditingConnection()) || (route().view === "jobs" && isEditingJob());
   if (!editing && (changed || hadError || route().view === "config")) {
     render();
     refetchDrawer();
@@ -4052,8 +4058,8 @@ async function refreshSingle() {
     try { state.pipelines = await load("jobs/pipelines.json"); } catch (error) { state.pipelines = state.pipelines || { pipelines: [] }; }
   }
   // Re-drawing only on change keeps selections and scroll positions while you read.
-  // An open connection form is never redrawn under the cursor; the page catches up once it closes.
-  const editing = route().view === "config" && isEditingConnection();
+  // An open connection form, or a job form being typed in, is never redrawn under the cursor; the page catches up once it closes.
+  const editing = (route().view === "config" && isEditingConnection()) || (route().view === "jobs" && isEditingJob());
   if (!editing && (changed || hadError || route().view === "config")) {
     render();
     refetchDrawer();
@@ -4157,10 +4163,12 @@ export function start() {
   render();
   refresh();
   setInterval(refresh, REFRESH_MS);
-  // A deploy or an eval run made from the command line shows on an open Agents or Evals page.
+  // A deploy or an eval run made from the command line shows on an open Agents or Evals page,
+  // and a job a worker moved, or one made by another person, on the Jobs page.
   setInterval(() => {
     const view = route().view;
     if (view === "agents" || view === "evals") refreshAgentData();
+    if (view === "jobs") refreshJobData();
   }, REFRESH_MS);
   setInterval(paintLive, 1000);
 }

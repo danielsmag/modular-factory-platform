@@ -1,0 +1,363 @@
+// Jobs: a table of every job, a form to make one, and a page per job with its pipe, where it is, the files its
+// steps wrote, and a box to answer a person's step or report how another step ended.
+//
+// A job is one run of a pipe. A worker moves it through the steps that have a deployed agent; a person answers
+// the human steps; a coding tool can report the rest (see the MCP tools). The page shows all of them alike.
+//
+// Routes: #/jobs, #/jobs/<id>.
+import { dagLegend, dagView } from "../lib/dag";
+import { el } from "../lib/dom";
+import { ago, plural, when } from "../lib/format";
+import { renderMarkdown } from "../lib/markdown";
+import * as data from "./job-data";
+import type { Graph, HistoryEntry, Job, JobDetail, Listing, ProjectChoice, Slot, Status } from "./job-data";
+
+export type JobsRoute = { kind: "list" } | { kind: "job"; id: number };
+type Options = { query: string; rerender: () => void };
+
+/** Where in the Jobs pages a hash points. */
+export function jobsRoute(hash: string): JobsRoute {
+  const parts = hash.replace(/^#\/?/, "").split("/").filter((p) => p.length);
+  const id = Number(parts[1]);
+  return parts[0] === "jobs" && Number.isInteger(id) && id > 0 ? { kind: "job", id } : { kind: "list" };
+}
+
+export const jobHref = (id: number): string => `#/jobs/${id}`;
+
+// ---- small pieces ----
+type Look = { cls: string; text: string; hint: string };
+const STATUS: Record<Status, Look> = {
+  running: { cls: "st-running", text: "Running", hint: "At a step a worker or a coding tool does." },
+  waiting: { cls: "st-waiting", text: "Waiting for a person", hint: "At a step a person answers." },
+  done: { cls: "st-success", text: "Done", hint: "The job reached done." },
+  rejected: { cls: "st-failed", text: "Rejected", hint: "The job was turned down." },
+  failed: { cls: "st-failed", text: "Failed", hint: "The job ended in failed." },
+};
+
+/** What a job looks like in a pill. A running job with a note is stuck, and the note says why. */
+function look(job: Job): Look {
+  if (job.status === "running" && job.note) return { cls: "st-retry", text: "Blocked", hint: job.note };
+  return STATUS[job.status];
+}
+
+function statusPill(job: Job): HTMLElement {
+  const l = look(job);
+  return el("span", { class: `pill ${l.cls}`, title: l.hint }, el("i", { class: "dot" }), l.text);
+}
+
+function notice(...kids: (Node | string)[]): HTMLElement {
+  return el("div", { class: "notice" }, ...kids);
+}
+
+function sentence(message: string): string {
+  const text = message.trim();
+  return text ? text[0].toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".") : text;
+}
+
+function failure(key: string, title: string): HTMLElement | null {
+  const state = data.pendingOf(key);
+  if (state?.state !== "failed") return null;
+  return el("div", { class: "banner bad", role: "alert" },
+    el("div", {}, el("strong", { text: title }), el("span", { text: `. ${sentence(state.message)}` }),
+      el("button", { type: "button", class: "btn banner-close", text: "Dismiss", onclick: () => data.dismiss(key) })));
+}
+
+// ---- the table of jobs ----
+function rowMatches(job: Job, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [`#${job.id}`, job.title, job.project, job.pipe, job.step, job.note, look(job).text].some((t) => t.toLowerCase().includes(q));
+}
+
+function field(label: string, control: HTMLElement, help = ""): HTMLElement {
+  return el("label", { class: "conn-field" },
+    el("span", { class: "conn-label", text: label }), control, help ? el("span", { class: "conn-help dim", text: help }) : null);
+}
+
+function newJobForm(choices: ProjectChoice[], options: Options): HTMLElement {
+  const form = data.drafts.job;
+  if (!choices.some((c) => c.name === form.project)) form.project = choices[0]?.name ?? "";
+  const chosen = choices.find((c) => c.name === form.project);
+  if (form.pipe && !chosen?.pipes.includes(form.pipe)) form.pipe = "";
+  const sending = data.pendingOf("new")?.state === "sending";
+  const canMake = (): boolean => !sending && form.project !== "" && form.title.trim() !== "" && !chosen?.problem;
+  const create = async (): Promise<void> => {
+    const id = await data.createJob(form.project, form.pipe, form.title.trim(), form.text);
+    if (id === null) return;
+    Object.assign(form, { open: false, pipe: "", title: "", text: "" });
+    location.hash = jobHref(id);
+  };
+  // The button follows the title as it is typed: nothing redraws the page under the cursor.
+  const make = el("button", { type: "button", class: "btn primary", disabled: !canMake(), "data-focus": "job-create", onclick: () => void create(), text: sending ? "Making…" : "Make job" });
+  return el("div", { class: "panel conn-form job-form" },
+    el("h3", { text: "New job" }),
+    el("div", { class: "conn-grid" },
+      field("Project", el("select", {
+        "data-focus": "job-project",
+        onchange: (ev: Event) => {
+          form.project = (ev.target as HTMLSelectElement).value;
+          form.pipe = "";
+          options.rerender();
+        },
+      }, choices.map((c) => el("option", { value: c.name, selected: c.name === form.project, text: c.name })))),
+      field("Pipe", el("select", {
+        "data-focus": "job-pipe",
+        onchange: (ev: Event) => {
+          form.pipe = (ev.target as HTMLSelectElement).value;
+        },
+      }, el("option", { value: "", selected: form.pipe === "", text: chosen?.default ? `${chosen.default} (the project's default)` : "The project's default" }),
+      (chosen?.pipes ?? []).filter((p) => p !== chosen?.default).map((p) => el("option", { value: p, selected: p === form.pipe, text: p }))),
+      "The pipe is read now, and the job keeps it."),
+      field("Title", el("input", {
+        type: "text", value: form.title, maxlength: 200, "data-focus": "job-title", placeholder: "Printing fails on page 2",
+        oninput: (ev: Event) => {
+          form.title = (ev.target as HTMLInputElement).value;
+          make.disabled = !canMake();
+        },
+      }))),
+    field("Request", el("textarea", {
+      rows: 5, "data-focus": "job-text", placeholder: "What the first step reads: the problem, where it happens, what was expected.",
+      oninput: (ev: Event) => {
+        form.text = (ev.target as HTMLTextAreaElement).value;
+      },
+    }, form.text)),
+    chosen?.problem ? el("p", { class: "bad-text", text: `${chosen.name}: ${chosen.problem}` }) : null,
+    failure("new", "The job was not made"),
+    el("div", { class: "conn-actions" },
+      make,
+      el("button", { type: "button", class: "btn", onclick: () => {
+        form.open = false;
+        options.rerender();
+      }, text: "Cancel" })));
+}
+
+function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
+  const form = data.drafts.job;
+  const head = (count: string): HTMLElement => el("div", { class: "head" },
+    el("div", {}, el("h1", { text: "Jobs" }),
+      el("p", { class: "sub", text: count || "Runs of a pipe. A worker moves them through the steps that have a deployed agent; a person answers the rest." })),
+    el("button", { type: "button", class: "btn primary", "aria-expanded": String(form.open), "data-focus": "job-new", text: "New job", onclick: () => {
+      form.open = !form.open;
+      options.rerender();
+    } }));
+  if (slot.state === "loading") return [head(""), el("p", { class: "dim", text: "Loading…" })];
+  if (slot.state === "failed") return [head(""), el("p", { class: "error", text: `Could not load jobs: ${slot.message}` })];
+  const { jobs, error } = slot.data;
+  const running = jobs.filter((j) => j.status === "running").length;
+  const waiting = jobs.filter((j) => j.status === "waiting").length;
+  const shown = jobs.filter((job) => rowMatches(job, options.query));
+  const open = (id: number): void => {
+    location.hash = jobHref(id);
+  };
+  const body = shown.map((job) => el("tr", {
+    class: "link", tabindex: 0, "data-focus": `jobrow:${job.id}`,
+    onclick: (ev: Event) => {
+      if (!(ev.target as HTMLElement).closest("a")) open(job.id);
+    },
+    onkeydown: (ev: KeyboardEvent) => {
+      if (ev.key === "Enter") open(job.id);
+    },
+  },
+    el("td", { class: "wrap" },
+      el("a", { class: "pname", href: jobHref(job.id) }, el("span", { class: "mono dim", text: `#${job.id} ` }), job.title),
+      job.note ? el("div", { class: "dim job-note", text: job.note }) : null),
+    el("td", { class: "mono", text: job.project }),
+    el("td", { class: "mono", text: job.pipe }),
+    el("td", { class: "mono", text: job.step }),
+    el("td", {}, statusPill(job)),
+    el("td", { class: "dim", title: when(job.created_at), text: ago(job.created_at) })));
+  const table = shown.length
+    ? el("div", { class: "scroll" }, el("table", { class: "jobs jobs-table" },
+      el("thead", {}, el("tr", {}, ["Job", "Project", "Pipe", "Step", "Status", "Made"].map((t) => el("th", { scope: "col", text: t })))),
+      el("tbody", {}, body)))
+    : el("div", { class: "empty", text: jobs.length ? "No job matches." : "No jobs yet. Make one with New job." });
+  const form_ = form.open ? projectsForm(options) : null;
+  return [
+    head(`${plural(jobs.length, "job")} · ${running} running · ${waiting} waiting for a person`),
+    error ? el("div", { class: "banner bad", "aria-label": "Jobs database" },
+      el("div", {}, el("strong", { text: "Jobs are not available" }), el("span", { text: ". They are kept in the platform database." })),
+      el("div", { class: "mono wrap dim", text: error })) : null,
+    form_,
+    el("div", { class: "panel flush" }, table),
+  ].filter((node) => node !== null);
+}
+
+/** The New job form, once the projects it offers have arrived. */
+function projectsForm(options: Options): HTMLElement {
+  const found = data.projects();
+  if (found.state === "loading") return el("p", { class: "dim", text: "Loading projects…" });
+  if (found.state === "failed") return el("p", { class: "error", text: `Could not load the projects: ${found.message}` });
+  const choices = data.choicesOf(found.data);
+  if (!choices.length) {
+    return notice("There is no project to run a job on. Follow a repository in ", el("code", { text: "projects/" }), " of the home.");
+  }
+  return newJobForm(choices, options);
+}
+
+// ---- one job ----
+const GRAPH_STATES = { success: "success", running: "running", waiting: "waiting", skipped: "skipped", failed: "failed", none: "none", disabled: "disabled" } as const;
+type NodeState = { state: keyof typeof GRAPH_STATES; visits: string[]; seconds: number };
+
+/** What the pipe's graph shows of the job: each step coloured by what happened in it, and each edge by how often. */
+function graphOf(job: JobDetail): { states: Record<string, NodeState>; taken: Record<string, number> } {
+  const graph: Graph = job.graph;
+  const states: Record<string, NodeState> = {};
+  const taken: Record<string, number> = {};
+  for (const step of graph.steps) states[step.name] = { state: step.enabled ? "none" : "disabled", visits: [], seconds: 0 };
+  for (const entry of job.history) {
+    states[entry.step] ??= { state: "none", visits: [], seconds: 0 };
+    states[entry.step].state = entry.skipped ? "skipped" : "success";
+    states[entry.step].visits.push(entry.at);
+    if (entry.outcome) taken[`${entry.step}.${entry.outcome}`] = (taken[`${entry.step}.${entry.outcome}`] ?? 0) + 1;
+  }
+  if (job.status === "running" || job.status === "waiting") {
+    states[job.step] = { ...(states[job.step] ?? { visits: [], seconds: 0 }), state: job.status === "waiting" ? "waiting" : "running" };
+  } else {
+    states[job.step] = { state: job.status === "done" ? "success" : "failed", visits: [job.finished_at ?? job.created_at], seconds: 0 };
+  }
+  return { states, taken };
+}
+
+function pipePanel(job: JobDetail): HTMLElement {
+  const { states, taken } = graphOf(job);
+  return el("div", { class: "panel pipe-graph" },
+    dagView(job.graph, { states, taken, zoomKey: `job:${job.id}`, label: `Pipe ${job.pipe} for job ${job.id}` }),
+    dagLegend(true));
+}
+
+function whoText(who: JobDetail["who"]): string {
+  return Array.isArray(who) ? who.join(", ") : who ?? "";
+}
+
+function replyPanel(job: JobDetail): HTMLElement | null {
+  if (!job.outcomes.length) return null;
+  const reply = data.drafts.reply;
+  if (reply.jobId !== job.id) Object.assign(reply, { jobId: job.id, text: "" });
+  const key = `report:${job.id}`;
+  const sending = data.pendingOf(key)?.state === "sending";
+  const person = job.step_type === "human";
+  const send = async (outcome: string): Promise<void> => {
+    if (await data.report(job, outcome, reply.text, data.drafts.by.trim())) reply.text = "";
+  };
+  return el("div", { class: "panel job-reply" },
+    el("h3", { text: person ? `Waiting for ${whoText(job.who) || "a person"}` : `Report how ${job.step} ended` }),
+    person
+      ? el("p", { class: "sub", text: job.ask ? sentence(job.ask) : `Answer the ${job.step} step.` })
+      : el("p", { class: "sub" }, "A worker runs this step when an agent named ", el("code", { text: job.step_type === "review" ? "reviewer" : job.step }),
+        " is deployed. To do the step another way, report the outcome here: it moves the job on."),
+    failure(key, "Not sent"),
+    el("div", { class: "conn-grid" },
+      field("Your name", el("input", {
+        type: "text", value: data.drafts.by, maxlength: 80, "data-focus": "job-by", placeholder: "Recorded with the outcome",
+        oninput: (ev: Event) => data.rememberBy((ev.target as HTMLInputElement).value),
+      }))),
+    field(`Text (saved as ${job.step}.md for the next steps)`, el("textarea", {
+      rows: 4, "data-focus": "job-reply", placeholder: "Optional for most outcomes",
+      oninput: (ev: Event) => {
+        reply.text = (ev.target as HTMLTextAreaElement).value;
+      },
+    }, reply.text)),
+    el("div", { class: "conn-actions outcomes" }, job.outcomes.map((outcome, at) => el("button", {
+      type: "button", class: `btn${at === 0 ? " primary" : ""}${/REJECT|FAIL|BLOCK/.test(outcome) ? " danger" : ""}`,
+      disabled: sending, "data-focus": `outcome:${outcome}`, onclick: () => void send(outcome), text: outcome,
+    }))));
+}
+
+let shown: { jobId: number; name: string } | null = null;
+
+function filesPanel(job: JobDetail): HTMLElement {
+  if (!job.files.length) {
+    return el("div", { class: "panel" }, el("h3", { text: "Files" }), el("p", { class: "dim", text: "No step has written a file yet." }));
+  }
+  const names = job.files.map((f) => f.name);
+  const current = shown?.jobId === job.id && names.includes(shown.name) ? shown.name
+    : job.shows && names.includes(job.shows) ? job.shows : names[names.length - 1];
+  const body = data.file(job.id, current);
+  const content = body.state === "loading" ? el("p", { class: "dim", text: "Loading…" })
+    : body.state === "failed" ? el("p", { class: "error", text: `Could not load ${current}: ${body.message}` })
+      : el("div", { class: "file md", tabindex: 0, "data-focus": "job-file" }, renderMarkdown(body.data, el));
+  return el("div", { class: "panel" },
+    el("h3", { text: "Files" }),
+    el("div", { class: "tabs jobtabs", role: "tablist", "aria-label": "Files" }, job.files.map((f) => el("button", {
+      type: "button", role: "tab", "aria-pressed": String(f.name === current), "data-focus": `jobfile:${f.name}`,
+      title: `Written by ${f.step}, ${ago(f.at)}`, text: f.name,
+      onclick: () => {
+        shown = { jobId: job.id, name: f.name };
+        data.refresh();
+        redrawNow();
+      },
+    }))),
+    content);
+}
+
+function requestPanel(job: JobDetail): HTMLElement {
+  return el("div", { class: "panel" }, el("h3", { text: "Request" }),
+    job.text.trim() ? el("pre", { class: "prompt", text: job.text }) : el("p", { class: "dim", text: "No text." }));
+}
+
+function historyPanel(job: JobDetail): HTMLElement {
+  const rows: HistoryEntry[] = [...job.history].reverse();
+  return el("div", { class: "panel flush" },
+    el("div", { class: "panel-title" }, el("h3", { text: "History" }), el("span", { class: "dim", text: plural(job.history.length, "move") })),
+    rows.length
+      ? el("div", { class: "scroll" }, el("table", { class: "jobs" },
+        el("thead", {}, el("tr", {}, ["When", "Step", "Outcome", "Went to", "By", "Why"].map((t) => el("th", { scope: "col", text: t })))),
+        el("tbody", {}, rows.map((h) => el("tr", { class: h.skipped ? "dim" : "" },
+          el("td", { class: "dim", title: when(h.at), text: ago(h.at) }),
+          el("td", { class: "mono", text: h.step }),
+          el("td", { class: "mono", text: h.outcome ?? "escalated" }),
+          el("td", { class: "mono", text: h.to }),
+          el("td", { text: h.by ?? "" }),
+          el("td", { class: "wrap", text: h.skipped ? "switched off" : h.reason }))))))
+      : el("p", { class: "dim job-empty", text: "The job has not left its first step." }));
+}
+
+function jobView(slot: Slot<JobDetail>, id: number): HTMLElement[] {
+  const crumbs = el("nav", { class: "crumbs", "aria-label": "Breadcrumb" },
+    el("a", { href: "#/jobs", text: "Jobs" }), el("span", { class: "dim", text: " / " }), el("span", { class: "mono", text: `#${id}` }));
+  if (slot.state === "loading") return [crumbs, el("p", { class: "dim", text: "Loading…" })];
+  if (slot.state === "failed") {
+    return [crumbs, slot.status === 404 ? notice(`There is no job ${id}.`) : el("p", { class: "error", text: `Could not load job ${id}: ${slot.message}` })];
+  }
+  const job = slot.data;
+  return [
+    crumbs,
+    el("div", { class: "head agent-head" },
+      el("div", {}, el("div", { class: "pipe-title" }, el("h1", { text: job.title }), statusPill(job)),
+        el("p", { class: "sub" },
+          el("span", { class: "mono", text: job.project }), " · pipe ", el("span", { class: "mono", text: job.pipe }),
+          " · at ", el("span", { class: "mono", text: job.step }), ` · made ${ago(job.created_at)}`))),
+    job.note ? el("div", { class: "notice", role: "status" }, el("strong", { text: "Not moving: " }), job.note) : null,
+    el("div", { class: "agent-body" }, pipePanel(job), replyPanel(job), filesPanel(job), requestPanel(job), historyPanel(job)),
+  ].filter((node) => node !== null);
+}
+
+// ---- the page ----
+let redrawNow: () => void = () => {};
+let late = false; // a redraw that waited because a text box had the cursor
+let listening = false;
+
+/** True while a text box of the Jobs pages has the cursor: a redraw then would take it away. */
+export function isEditingJob(): boolean {
+  const at = document.activeElement;
+  return (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) && (at.getAttribute("data-focus") ?? "").startsWith("job-");
+}
+
+export function jobsView(route: JobsRoute, options: Options): HTMLElement[] {
+  redrawNow = options.rerender;
+  if (!listening) {
+    listening = true;
+    // The page catches up once the cursor leaves the text box.
+    document.addEventListener("focusout", () => setTimeout(() => {
+      if (late && !isEditingJob()) {
+        late = false;
+        redrawNow();
+      }
+    }));
+  }
+  data.beginDraw(() => {
+    if (isEditingJob()) late = true;
+    else options.rerender();
+  });
+  return route.kind === "job" ? jobView(data.detail(route.id), route.id) : listView(data.listing(), options);
+}

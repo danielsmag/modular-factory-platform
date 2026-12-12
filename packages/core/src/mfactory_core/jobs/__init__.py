@@ -12,6 +12,7 @@ from mfactory_core.jobs.model import (
     JobStatus,
     OutcomeError,
 )
+from mfactory_core.jobs.service import JobService
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, PostgresJobStore, job_store_state
 
 __all__ = [
@@ -22,6 +23,7 @@ __all__ = [
     "JobError",
     "JobFile",
     "JobNotFoundError",
+    "JobService",
     "JobStatus",
     "JobStore",
     "JobStoreError",

@@ -72,7 +72,7 @@ State: **exists**, **partial**, **planned** (in the Hub plan), **new** (proposed
 | 4 | Shared job state | Job state that survives a human wait and moves between machines | **partial**: `factory-state` branch in the skeleton ([ADR 0006](https://github.com/danielsmag/modular-factory/blob/master/docs/adr/0006-build-vs-buy.md)) | A3 | none |
 | 5 | Developer handoff | `take` / `release`, holder shown, progress pushed | **new** | A3 | none |
 | 6 | Atomic job numbers | No two jobs get the same number | **gap** (ADR 0006, cost 5) | A3 | none |
-| 7 | MCP server | Claude Code, Cursor and Codex call the factory as tools | **partial**: read-only tools at the API's `/mcp` (`packages/mcp`); job tools wait for job state | A4 | D3 (decided) |
+| 7 | MCP server | Claude Code, Cursor and Codex call the factory as tools | **partial**: tools at the API's `/mcp` (`packages/mcp`): read tools, job tools and `report_outcome`; `take`, `release` and `answer` wait for login | A4 | D3 (decided) |
 | 8 | Claude Code plugin | Skill, agents, hooks and MCP in one install | **partial**: `sync` generates `.claude/` files | A5 | none |
 | 9 | Evals from the CLI | `mfactory eval`: datasets from job history, contract and decision scorers | **new** | A6 | none |
 | 10 | MLflow exporter | Optional backend for traces, eval runs and prompt versions | **new** | A6 | D2 |
@@ -282,9 +282,11 @@ Builds on the `factory-state` branch carrier (ADR 0006).
 - [x] Read-only tools over what exists now: `list_projects`, `list_pipes`, `show_pipe`,
       `read_project_file`, `list_connections` (never values).
 - [x] File text is returned as quoted data.
-- [ ] Job tools, once job state exists: `list_jobs`, `job_status`, `read_job_file` (same `.md` /
-      `.log` allowlist as the dashboard), `take`, `release`, `answer`. `answer` runs the same
-      `who` checks as every other way to answer.
+- [x] Job tools: `list_jobs`, `job_status`, `read_job_file`, with file text fenced as data, and
+      `report_outcome`, the first write tool. It refuses a step that waits for a person, because `who`
+      is not enforced without a login.
+- [ ] `take`, `release` and `answer`, once there is a login. `answer` runs the same `who` checks as
+      every other way to answer.
 - [ ] The plugin (A5) points at `/mcp`.
 - Acceptance: Claude Code, Cursor and Codex list the tools and call them; an `answer` from someone
   `who` does not allow is refused exactly as on the CLI.
@@ -412,11 +414,11 @@ web/                   the web page
 
 Updated 2026-12-12. Done: the Phase A skeletons (#5); A0 pipes, `factory.toml` settings, the graph checks
 and the problems banner (#7, #11, #15); home and projects; connections; A4's MCP server and read tools
-(#54); agents with evals and deploys ([agents-plan.md](agents-plan.md), v0.22.0 to v0.24.1). D9 is
-decided ([ADR 0001](adr/0001-jobs-engine.md)).
+(#54); agents with evals and deploys ([agents-plan.md](agents-plan.md), v0.22.0 to v0.24.1); the jobs plan
+([jobs-plan.md](jobs-plan.md)): the engine, store and API (#67), the worker (#70), and the Jobs page and
+MCP job tools. D9 is decided ([ADR 0001](adr/0001-jobs-engine.md)).
 
-1. The jobs plan ([jobs-plan.md](jobs-plan.md)): PR 1 jobs, engine, store and API; PR 2 the worker;
-   PR 3 Jobs in the web page and MCP job tools (A4's job tools).
+1. A real-model run of the worker: it has only run with a fake runner, and parked without a key.
 2. GitHub issues as a job source, and per-project job numbers.
 3. Executors for the steps that need a checkout: `build`, `checks`, `merge`, `verify` (B1).
 4. A1 contracts and rules, starting with tests of today's behaviour.
