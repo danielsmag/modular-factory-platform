@@ -2,11 +2,23 @@
 
 The shapes are the dashboard's ``/projects.json``, ``/queue.json`` and ``/planner.json``. Only the fields the
 page needs to open are modelled; the rest arrive with the data. Callers ask a ``DashboardSource`` and never read
-jobs themselves. Until jobs and state exist, ``EmptyDashboardSource`` answers with no projects.
+a project's files themselves: it also gives the pipe a new job runs (``pipeline``). ``EmptyDashboardSource``
+answers with no projects.
 """
 
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+from mfactory_core.errors import FactoryError
+from mfactory_core.pipes.model import Pipeline
+
+
+class ProjectError(FactoryError):
+    """A project's files cannot be read, such as a repository GitHub does not serve."""
+
+
+class ProjectNotFoundError(ProjectError):
+    """No project has the name asked for."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +61,13 @@ class DashboardSource(Protocol):
         """One of the files a project row lists in ``files``, or None when the row lists no such file."""
         ...
 
+    def pipeline(self, project: str, name: str | None = None) -> Pipeline:
+        """The project's pipe ``name``, or its default pipe, read now: what a new job runs.
+
+        Raises ProjectNotFoundError, ProjectError, or PipeNotFoundError (which lists the pipe problems found).
+        """
+        ...
+
 
 class EmptyDashboardSource:
     """A workspace with no projects, no queue and no findings."""
@@ -64,3 +83,6 @@ class EmptyDashboardSource:
 
     def file(self, project: str, path: str) -> bytes | None:
         return None
+
+    def pipeline(self, project: str, name: str | None = None) -> Pipeline:
+        raise ProjectNotFoundError(f'no project is named "{project}": the workspace has no projects')

@@ -155,6 +155,14 @@ def _build(merged: _Merged) -> tuple[Pipeline | None, list[str]]:
     return (None, found) if found else (pipeline, [])
 
 
+def pipeline_from_declaration(name: str, declaration: Declaration, file: str = "") -> Pipeline:
+    """A pipe from ``Pipeline.to_declaration()``, as a job keeps it. Raises PipeError if it no longer builds."""
+    pipeline, problems = _build(_merge_one(name, declaration, file, None))
+    if pipeline is None:
+        raise PipeError(f'pipe "{name}" cannot be rebuilt: ' + "; ".join(problems))
+    return pipeline
+
+
 def resolve(builtin: PipeFile, files: Sequence[PipeFile]) -> PipeSet:
     """Every pipe the files declare, with ``extends`` merged, plus the built-in ``default`` unless one is declared."""
     if builtin.errors or DEFAULT not in builtin.pipes:

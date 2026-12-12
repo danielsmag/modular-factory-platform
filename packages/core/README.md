@@ -6,8 +6,8 @@ Every other package calls core; none holds rules of its own.
 Plan items: A0 pipes folder, A1 contracts and rules, A2 python steps, A3 shared state and handoff.
 
 Status: started. It holds `Settings`, what the dashboard reads (`Projects`, `Queue`, `Planner`,
-the `DashboardSource` protocol and `EmptyDashboardSource`), pipes, and the platform database
-schema (`mfactory_core.db`, Alembic). The engine and state are not here yet.
+the `DashboardSource` protocol and `EmptyDashboardSource`), pipes, jobs (the engine and the job store),
+and the platform database schema (`mfactory_core.db`, Alembic).
 
 ## Pipes
 
@@ -32,6 +32,20 @@ for svc in ("billing", "auth"):
   time limit), and is cached by its content and the helpers it imports (plan D8).
 - `Pipeline.digest` is the same for the same pipe in either format; `dump_yaml` prints any pipe as YAML.
 - `load_pipes(repo)` reads the main checkout. Never point it at a job's worktree, which agents edit.
+
+## Jobs
+
+A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs/jobs-plan.md)).
+
+- `engine.py` decides where a job goes: `start`, `move` (an outcome), `escalate`, and `outcomes` (what
+  the step takes now). Plain functions with no IO, so the API and the worker follow the same rules: a
+  switched-off step is passed by its `skip` edge, `max` counts an outcome taken in a row and then sends
+  the job to `escalate_to`, and `done`, `rejected` and `failed` finish it.
+- `store.py` keeps jobs in PostgreSQL (`mfactory_jobs`, `mfactory_job_files`), the only record of a job.
+  A save names the version it read, so two writers never both move a job.
+- A job keeps the pipe declaration it started with; `pipes.resolve.pipeline_from_declaration` builds it
+  again.
+- `inputs.input_text` is what an agent at a step is given: the job's text and the earlier steps' files.
 
 ## Home repository and projects
 
@@ -82,7 +96,8 @@ A project needs only `factory/factory.toml` (it may hold just `schema = 1`) and 
 `mfactory-init` (`mfactory_core.init`), the compose file's init service, writes a home's missing
 starter files (`home_starter/` mirrors the home's layout) and brings the database to the latest schema.
 
-Core uses the standard library plus PyYAML, so any package can import it. Its types are plain frozen
+Core uses the standard library plus PyYAML (and SQLAlchemy, Alembic and psycopg for the database), so
+any package can import it. Its types are plain frozen
 dataclasses; FastAPI serializes them as they are.
 
 A member of the uv workspace: `uv sync --all-packages` at the repository root installs it.
