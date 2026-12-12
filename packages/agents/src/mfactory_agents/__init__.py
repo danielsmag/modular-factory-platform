@@ -27,6 +27,7 @@ from mfactory_agents.model import (
     Expectation,
 )
 from mfactory_agents.runner import AgentResult, AgentRunner, ToolCall, missing_keys, parse_outcome, system_prompt
+from mfactory_agents.snapshot import agent_from_deployment
 
 __all__ = [
     "FOLDER",
@@ -51,6 +52,7 @@ __all__ = [
     "Expectation",
     "Judge",
     "ToolCall",
+    "agent_from_deployment",
     "TrajectoryChecker",
     "Verdict",
     "missing_keys",

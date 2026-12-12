@@ -20,6 +20,7 @@ members = [
     "packages/mcp",
     "packages/agents",
     "packages/cli",
+    "packages/worker",
 ]
 
 [dependency-groups]
@@ -45,6 +46,7 @@ src = [
     "packages/mcp/src",
     "packages/agents/src",
     "packages/cli/src",
+    "packages/worker/src",
 ]
 target-version = "py315"
 
@@ -69,4 +71,5 @@ extraPaths = [
     "packages/mcp/src",
     "packages/agents/src",
     "packages/cli/src",
+    "packages/worker/src",
 ]
