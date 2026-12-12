@@ -78,6 +78,9 @@ class FakePlatform:
             raise PlatformError("the platform does not answer")
         return self._deployed
 
+    def version(self) -> str:
+        return "0.22.0"
+
 
 @pytest.fixture
 def home(tmp_path: Path) -> Path:
@@ -180,7 +183,7 @@ def test_eval_runs_the_default_cases_with_the_homes_and_exits_1_under_the_pass_r
 
 
 def test_deploy_runs_the_evals_first_and_deploys_only_when_they_pass(
-    home: Path, capsys: pytest.CaptureFixture[str]
+    home: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     env: dict[str, str] = {"MFACTORY_HOME": str(home)}
     triage: AgentSpec = AgentLoader().load(home).get("ticket-triage")
@@ -206,6 +209,15 @@ def test_deploy_runs_the_evals_first_and_deploys_only_when_they_pass(
     assert main(["agents", "deploy", "ticket-triage"], env=env, evaluator=bad, api=live) == 0
     assert live.deploys == [] and live.reports == []
     assert "already deployed as v3: nothing changed" in capsys.readouterr().out
+
+    # A CLI and a platform on different releases may hash an agent that extends a default differently.
+    assert "warning" not in capsys.readouterr().err  # a checkout has no release version to compare
+    monkeypatch.setattr("mfactory_cli.__main__.installed_version", lambda: "0.23.0")
+    assert main(["agents", "deploy", "ticket-triage", "--skip-evals"], env=env, evaluator=bad, api=platform) == 0
+    assert "mfactory-cli is 0.23.0 but the platform is 0.22.0" in capsys.readouterr().err
+    monkeypatch.setattr("mfactory_cli.__main__.installed_version", lambda: "0.22.0")
+    assert main(["agents", "deploy", "ticket-triage", "--skip-evals"], env=env, evaluator=bad, api=platform) == 0
+    assert "warning" not in capsys.readouterr().err
 
     assert main(["agents", "deploy", "intake"], env=env, evaluator=good, api=platform) == 1  # a default
     assert main(["agents", "deploy", "ticket-triage"], env=env, evaluator=good, api=FakePlatform(down=True)) == 1

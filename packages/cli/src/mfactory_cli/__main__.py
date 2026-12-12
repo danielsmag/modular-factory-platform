@@ -18,6 +18,7 @@ import argparse
 import os
 import sys
 from collections.abc import Mapping, Sequence
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from mfactory_agents import (
@@ -31,7 +32,15 @@ from mfactory_agents import (
     missing_keys,
 )
 from mfactory_cli.changed import changed_agent_names
-from mfactory_cli.platform import DEFAULT_URL, URL_ENV, Deployed, HttpPlatformApi, PlatformApi, PlatformError
+from mfactory_cli.platform import (
+    DEFAULT_URL,
+    URL_ENV,
+    Deployed,
+    HttpPlatformApi,
+    PlatformApi,
+    PlatformError,
+    version_warning,
+)
 from mfactory_cli.render import agent_detail, agents_list, case_lines, report_line
 from mfactory_core.errors import FactoryError
 from mfactory_core.home import find_home
@@ -58,6 +67,14 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--changed", action="store_true", help="only agents with uncommitted changes in agents/")
     run.add_argument("--no-report", action="store_true", help="do not post the results to the platform")
     return parser
+
+
+def installed_version() -> str:
+    """This CLI's release version: stamped into the wheel when a release publishes it, 0.0.0 in a checkout."""
+    try:
+        return version("mfactory-cli")
+    except PackageNotFoundError:
+        return "0.0.0"
 
 
 def _real_evaluator() -> EvalRunner:
@@ -88,7 +105,7 @@ def _evaluator(given: EvalRunner | None, agents: Sequence[AgentSpec], env: Mappi
         return given
     absent: list[str] = missing_keys(agents, env)
     if absent:
-        raise AgentError(f"{', '.join(absent)} is not set. Put it in the home's .env, or export it")
+        raise AgentError(f"{', '.join(absent)} is not set. Export it in your shell: the CLI does not read .env")
     return _real_evaluator()
 
 
@@ -154,6 +171,9 @@ def _deploy(
     if agent.kind == "default":
         raise AgentError(f'"{agent.name}" is a default agent, managed by the app: it is always live')
     known: Deployed | None = api.deployed().get(agent.name)  # asks the platform first: evals cost model calls
+    warning: str | None = version_warning(installed_version(), api.version())
+    if warning:
+        print(f"warning: {warning}", file=sys.stderr)
     if known is not None and known.content_hash == agent.content_hash:
         print(f"{agent.name} is already deployed as v{known.version}: nothing changed")
         return 0
