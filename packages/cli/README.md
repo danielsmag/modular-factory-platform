@@ -56,8 +56,10 @@ curl http://127.0.0.1:4747/api/v1/health      # {"status":"ok","version":"0.22.0
 pip install mfactory-cli==0.22.0
 ```
 
-Each release publishes `mfactory-sdk`, `mfactory-core`, `mfactory-agents` and `mfactory-cli` at one
-version, and each depends on the others at exactly that version.
+Each release publishes `mfactory-sdk` and `mfactory-cli` at one version. For now the CLI's wheel carries
+`mfactory-core` and `mfactory-agents` inside it (`scripts/bundle_cli.py` builds it) and depends on the SDK
+at exactly that version, so `pip install mfactory-cli==X` is the code of release X, and `pip list` shows
+no `mfactory-core` or `mfactory-agents`.
 
 ## Code
 
@@ -67,4 +69,6 @@ passes an `EvalRunner` built from fakes and a fake platform, so no model and no 
 
 The CLI and the packages it needs (`mfactory-sdk`, `mfactory-core`, `mfactory-agents`) support Python
 3.12 and newer, and ruff checks them as 3.12 code. The API, connections and MCP packages run only in the
-image, on 3.15.
+image, on 3.15. In the repository the three CLI packages stay separate, as the image uses core and agents
+without the CLI; only the published wheel bundles them. CI builds that wheel as a release does, installs it
+into an empty 3.12 and runs the tests against the installed copy.

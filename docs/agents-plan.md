@@ -23,8 +23,10 @@ Three PRs, pausing for review between them, as with earlier plans.
 newer, and is not in the image or the compose file.** It runs where the developer edits the home, with
 their shell's environment and their git. Where a section below says otherwise (Wiring, Not in these PRs,
 Verification 3), this paragraph wins. So `mfactory-sdk`, `mfactory-core`, `mfactory-agents` and
-`mfactory-cli` support Python 3.12 and are published to PyPI at one version, each depending on the others
-at exactly that version. The API, connections and MCP stay on 3.15 in the image.
+`mfactory-cli` support Python 3.12. `mfactory-sdk` and `mfactory-cli` are published to PyPI at one version;
+for now the CLI's wheel bundles core and agents (`scripts/bundle_cli.py`) instead of depending on projects
+that are not published, and depends on the SDK at exactly that version. The API, connections and MCP stay
+on 3.15 in the image.
 
 ## The model: draft, then deployed
 

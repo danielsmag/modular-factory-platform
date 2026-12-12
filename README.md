@@ -54,14 +54,14 @@ claude mcp add --transport http mfactory http://127.0.0.1:4747/mcp
 The release workflow pushes the image to ghcr.io with the workflow's own token. The first push
 makes a private package: make it public once (GitHub → Packages → mfactory → Package settings).
 
-Its `pypi` job uploads four projects with PyPI trusted publishing, so no token is stored: `mfactory-sdk`,
-and the three that `mfactory-cli` needs, `mfactory-core`, `mfactory-agents` and `mfactory-cli`. Each is
-stamped with the release's version and depends on the others at exactly that version. On pypi.org
-(Account → Publishing → *Add a new pending publisher*), once per project: owner `danielsmag`,
-repository `modular-factory-platform`, workflow `release.yml`, and the environment `pypi-sdk`,
-`pypi-core`, `pypi-agents` or `pypi-cli`. GitHub creates each environment the first time the workflow
-uses it. A project whose publisher is not set up fails its own leg of the job; the image and the
-GitHub release are not affected, and a rerun uploads it later.
+Its `pypi` job uploads two projects with PyPI trusted publishing, so no token is stored: `mfactory-sdk`
+and `mfactory-cli`. Both get the release's version. For now the CLI's wheel carries `mfactory-core` and
+`mfactory-agents` inside it, built by `scripts/bundle_cli.py`, so those two are not published, and the
+wheel depends on the SDK at exactly that version. On pypi.org (Account → Publishing → *Add a new
+pending publisher*), once per project: owner `danielsmag`, repository `modular-factory-platform`,
+workflow `release.yml`, and the environment `pypi-sdk` or `pypi-cli`. GitHub creates each environment
+the first time the workflow uses it. A project whose publisher is not set up fails its own leg of the
+job; the image and the GitHub release are not affected, and a rerun uploads it later.
 
 ## Layout
 
