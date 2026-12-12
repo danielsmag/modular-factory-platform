@@ -5,7 +5,8 @@ library and the ways in to it — MCP tools, workers, an API and a web frontend.
 as Airflow does.
 
 > **Status: skeleton.** The frontend, a first core library, a first API and read-only MCP tools are
-> here. There are no jobs yet: `executors`, `store`, `worker` and `evals` come when they get code.
+> here. Jobs can be created and moved through the API; a worker that runs their agents comes next
+> ([docs/jobs-plan.md](docs/jobs-plan.md)).
 
 ## Install
 
@@ -67,8 +68,8 @@ job; the image and the GitHub release are not affected, and a rerun uploads it l
 
 | Folder | What it holds |
 | --- | --- |
-| `packages/core` | Settings and the dashboard's read models now; pipes, engine, contracts and rules, python steps, job state and claims later |
-| `packages/api` | FastAPI: the dashboard's routes and `/api/v1` now; live updates, webhooks, login and roles later |
+| `packages/core` | Settings, the dashboard's read models, pipes, and jobs (the engine and the job store); contracts and rules, python steps later |
+| `packages/api` | FastAPI: the dashboard's routes and `/api/v1` (agents, connections, jobs) now; live updates, webhooks, login and roles later |
 | `packages/connections` | Connections: typed credentials, encrypted in PostgreSQL or in AWS Secrets Manager |
 | `packages/mcp` | The factory as MCP tools, served by the API at `/mcp`: projects, pipes and files now; jobs later |
 | `packages/agents` | Agents: the defaults the app ships, the ones a home adds or extends, and their evals |
@@ -79,7 +80,7 @@ job; the image and the GitHub release are not affected, and a rerun uploads it l
 | `docs` | Architecture notes |
 | `tests` | Tests for every package |
 
-Planned packages, added when they get code (see [docs/components-plan.md](docs/components-plan.md)): `executors` (who carries out an agent step), `store` (job state), `worker` (runs jobs from the queue in a sandbox) and `evals` (datasets, scorers, compare and gate).
+Planned packages, added when they get code (see [docs/components-plan.md](docs/components-plan.md)): `worker` (runs a job's agent steps, [docs/jobs-plan.md](docs/jobs-plan.md) PR 2) and `executors` (steps that need a checkout: build, checks, merge).
 
 ## The frontend
 
