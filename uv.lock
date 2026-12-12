@@ -15,6 +15,7 @@ members = [
     "mfactory-core",
     "mfactory-mcp",
     "mfactory-sdk",
+    "mfactory-worker",
     "modular-factory-platform",
 ]
 
@@ -988,6 +989,21 @@ requires-dist = [
 name = "mfactory-sdk"
 version = "0.0.0"
 source = { editable = "packages/sdk" }
+
+[[package]]
+name = "mfactory-worker"
+version = "0.0.0"
+source = { editable = "packages/worker" }
+dependencies = [
+    { name = "mfactory-agents", extra = ["run"] },
+    { name = "mfactory-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "mfactory-agents", extras = ["run"], editable = "packages/agents" },
+    { name = "mfactory-core", editable = "packages/core" },
+]
 
 [[package]]
 name = "modular-factory-platform"

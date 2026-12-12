@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mfactory-worker"
+version = "0.0.0"
+description = "The mfactory platform's worker: runs the deployed agents of a job's steps."
+requires-python = ">=3.15"
+license = "GPL-3.0-only"
+# Outside core and agents: it is the one service that needs LangGraph, which is the agents package's `run` extra.
+dependencies = [
+    "mfactory-agents[run]",
+    "mfactory-core",
+]
+
+[project.scripts]
+# The compose file's worker service.
+mfactory-worker = "mfactory_worker.__main__:main"
+
+[tool.uv.sources]
+mfactory-agents = { workspace = true }
+mfactory-core = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mfactory_worker"]
