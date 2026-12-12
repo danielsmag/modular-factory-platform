@@ -2,12 +2,11 @@
 //
 // Secret values never reach the page: the API masks them as ***. An edit leaves a secret field empty
 // to keep it, and the page sends *** for it, which the API reads as "unchanged".
+import { WRITE_HEADERS } from "../lib/api";
 import { el } from "../lib/dom";
 
 const API = "/api/v1/connections";
 const MASK = "***";
-// Writes carry this header; the API refuses a write without it, so another site cannot post here.
-const WRITE_HEADERS = { "Content-Type": "application/json", "X-Requested-By": "mfactory" };
 
 type Field = { name: string; label: string; secret: boolean; required: boolean; default: string; help: string };
 type ConnType = { conn_type: string; label: string; fields: Field[] };
