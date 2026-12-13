@@ -66,7 +66,7 @@ State: **exists**, **partial**, **planned** (in the Hub plan), **new** (proposed
 | # | Component | What it is for | State today | Lands in | Trigger or gate |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Pipes and engine | Steps, edges, `max`, human steps | **exists** (`engine.py`, `pipelines.py`, `graph.py`, `pipe.schema.json`) | none | none |
-| 1a | Pipes folder, YAML or Python | Pipes found in `factory/pipes/`, written as YAML or as Python that builds the same pipe | **exists** in this repository (v0.4.0); graph checks still to do | A0 | D8 |
+| 1a | Pipes folder, YAML or Python | Pipes found in `factory/pipes/`, written as YAML or as Python that builds the same pipe | **exists** in this repository (v0.4.0, graph checks in v0.5.0) | A0 | D8 |
 | 2 | Contracts and rules | Typed hand-offs between steps; `requires` / `ensures` checks | **partial**: hard-coded in `engine.py` (`_intake_done`, `_require_clean`) | A1 | none |
 | 3 | Python steps | A step that calls a Python function and returns an outcome | **new** (`checks` runs shell commands, PASS/FAIL only) | A2 | none |
 | 4 | Shared job state | Job state that survives a human wait and moves between machines | **partial**: `factory-state` branch in the skeleton ([ADR 0006](https://github.com/danielsmag/modular-factory/blob/master/docs/adr/0006-build-vs-buy.md)) | A3 | none |
@@ -191,26 +191,26 @@ network, and the existing tests pass without changed assertions.
 
 #### A0: Pipes folder, YAML or Python
 
-Shipped in v0.4.0 (pull request #7), except the graph checks. In
+Shipped in v0.4.0 (pull request #7); the graph checks and the banner in v0.5.0 and v0.6.0 (#11, #15). In
 `packages/core/src/mfactory_core/pipes/`. Ports modular-factory's `pipelines.py`,
 `jsonschema_lite.py`, `pipe.schema.json` and the built-in `default` pipe, without the 0.32.0 layout
 and the `factory.toml` steps that only old projects need.
 
-- [ ] One model: `Pipeline`, `Step`, `Edge` (frozen dataclasses). Both file formats produce the same
+- [x] One model: `Pipeline`, `Step`, `Edge` (frozen dataclasses). Both file formats produce the same
       declaration, and one resolver turns it into a `Pipeline`.
-- [ ] Discovery: every `*.yaml`, `*.yml` and `*.py` directly in `factory/pipes/` (a setting can move
+- [x] Discovery: every `*.yaml`, `*.yml` and `*.py` directly in `factory/pipes/` (a setting can move
       it). A file whose name starts with `_` or `.` is skipped, so shared helpers can sit next to
       the pipes. A pipe's name is its key, not the file name. A name declared twice is an error that
       names both files, whatever their formats.
-- [ ] YAML as today: a safe loader with YAML 1.2 booleans, a key given twice refused, the schema check,
+- [x] YAML as today: a safe loader with YAML 1.2 booleans, a key given twice refused, the schema check,
       `extends` (another pipe or `factory:default`) merged step by step, loops in `extends` reported.
-- [ ] Python: `with Pipe(...)` registers a pipe, as `with DAG(...)` does; `agent`, `human`, `step` and
+- [x] Python: `with Pipe(...)` registers a pipe, as `with DAG(...)` does; `agent`, `human`, `step` and
       `override` add steps; `.on(OUTCOME, target, max=N)` adds edges. Standard library only.
       `python(...)` steps arrive with A2.
-- [ ] Python files load under the D8 rules: subprocess, no environment, time limit, content-hash cache.
+- [x] Python files load under the D8 rules: subprocess, no environment, time limit, content-hash cache.
       `factory/` is on the import path, so a pipe file can import `factory/steps/` and its helpers.
-- [ ] A broken file is reported and the other files still load.
-- [ ] Every resolved pipe has a `digest`, and any pipe can be printed as YAML, so a Python pipe can be
+- [x] A broken file is reported and the other files still load.
+- [x] Every resolved pipe has a `digest`, and any pipe can be printed as YAML, so a Python pipe can be
       reviewed in the same form as a YAML one.
 - [x] `mfactory pipes list|validate|show` in `packages/cli` (Click, D5). `validate` exits 1 on any
       problem, so a project's CI can run it.
@@ -221,10 +221,10 @@ and the `factory.toml` steps that only old projects need.
       `factory.local.toml`, then `MFACTORY_<SECTION>_<KEY>` environment variables. An unknown key or a
       wrong type is an error naming the file. `mfactory settings [show|get|set]` shows where each value
       comes from, and `set` edits one line and checks the file before writing.
-- [ ] The graph checks from modular-factory's `graph.py`: an edge to a step that does not exist, a step
+- [x] The graph checks from modular-factory's `graph.py`: an edge to a step that does not exist, a step
       nothing can reach, an `escalate_to` that is not an enabled human step, a `start` that names no
-      step. Until then such a pipe loads with no error and `pipes validate` passes it.
-- [ ] The dashboard banner for broken pipe files.
+      step.
+- [x] The dashboard banner for broken pipe files.
 - Acceptance: the built-in pipe loads unchanged; a YAML pipe and the same pipe in Python get the same
   digest; a Python file that hangs, crashes or prints is reported and the others load; a pipe file
   cannot read the parent's environment.
@@ -412,20 +412,24 @@ web/                   the web page
 
 ## 10. Next tasks
 
-Updated 2026-12-12. Done: the Phase A skeletons (#5); A0 pipes, `factory.toml` settings, the graph checks
+Updated 2026-12-13. Done: the Phase A skeletons (#5); A0 pipes, `factory.toml` settings, the graph checks
 and the problems banner (#7, #11, #15); home and projects; connections; A4's MCP server and read tools
 (#54); agents with evals and deploys ([agents-plan.md](agents-plan.md), v0.22.0 to v0.24.1); the jobs plan
 ([jobs-plan.md](jobs-plan.md)): the engine, store and API (#67), the worker (#70), and the Jobs page and
 MCP job tools. D9 is decided ([ADR 0001](adr/0001-jobs-engine.md)).
 
-1. A real-model run of the worker: it has only run with a fake runner, and parked without a key.
-2. GitHub issues as a job source, and per-project job numbers.
-3. Executors for the steps that need a checkout: `build`, `checks`, `merge`, `verify` (B1).
-4. A1 contracts and rules, starting with tests of today's behaviour.
-5. A3 shared state and handoff, now over the PostgreSQL job store: `take`, `release`, heartbeats.
-6. A5 plugin, pointing at `/mcp`.
-7. A2 python steps.
-8. A6 evals beyond one agent: step and pipe level.
-9. A7 Ask panel.
+The worker has run against a real model (2026-12-13, v0.27.1, `anthropic:claude-sonnet-5-5`): on a job on
+the built-in pipe, `intake` answered `ACCEPT` and `reviewer` answered `CHANGES` with specific findings, one
+model call each, in about 4 s. `spec` and `build` parked with "no agent" and were reported by hand. No change
+was needed. Not yet seen live: a retry after a model error or an answer with no `OUTCOME` line.
+
+1. GitHub issues as a job source, and per-project job numbers.
+2. Executors for the steps that need a checkout: `build`, `checks`, `merge`, `verify` (B1).
+3. A1 contracts and rules, starting with tests of today's behaviour.
+4. A3 shared state and handoff, now over the PostgreSQL job store: `take`, `release`, heartbeats.
+5. A5 plugin, pointing at `/mcp`.
+6. A2 python steps.
+7. A6 evals beyond one agent: step and pipe level.
+8. A7 Ask panel.
 
 Keep Core free of git, `gh` and third-party dependencies beyond PyYAML and the database libraries.
