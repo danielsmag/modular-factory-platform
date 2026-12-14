@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=../../schema/agent.schema.json
+#
+# A default agent, managed by the app: it changes only with a release and is never copied into the
+# home. To add to it, make agents/build/ in the home with `extends: build`.
+
+schema: 1
+description: Makes the change a job asks for in a copy of the project, and tests it.
+model: anthropic:claude-sonnet-5-5
+prompt: prompt.md
+workspace: write            # tools to read, change and test the project's files; the worker commits the change
+outcomes: [READY, BLOCKED]  # the edges of the default pipe's build step
+max_steps: 150              # a model call or a tool call each
+timeout_minutes: 30         # one run
+max_tokens_total: 2000000   # one run, read and written over every model call
