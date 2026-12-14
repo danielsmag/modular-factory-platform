@@ -73,6 +73,18 @@ class IssuesSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class SandboxSettings:
+    url: str = "http://mfactory-sandbox:8790"
+    """Where the worker reaches the sandbox service. Its bearer token is ``MFACTORY_SANDBOX_TOKEN`` in ``.env``."""
+    command_timeout_seconds: int = 600
+    """How long one command may run in a workspace before it is killed."""
+    output_kb: int = 64
+    """How much of a command's output is kept, from its end."""
+    workspace_hours: int = 24
+    """A workspace nobody has used for this long is removed by the sandbox's janitor."""
+
+
+@dataclass(frozen=True, slots=True)
 class PlatformSettings:
     """``platform.toml``, by section. A new section is a new field here."""
 
@@ -81,6 +93,7 @@ class PlatformSettings:
     refresh: RefreshSettings = field(default_factory=RefreshSettings)
     connections: ConnectionsSettings = field(default_factory=ConnectionsSettings)
     issues: IssuesSettings = field(default_factory=IssuesSettings)
+    sandbox: SandboxSettings = field(default_factory=SandboxSettings)
 
 
 def find_home(start: Path, env: Mapping[str, str]) -> Path:
