@@ -14,6 +14,8 @@ export type { Slot };
 export type Status = "running" | "waiting" | "done" | "rejected" | "failed";
 /** The GitHub issue a job was made from. */
 export type IssueRef = { number: number; url: string; author: string };
+/** The pull request a build opened for the job's branch. */
+export type PullRef = { number: number; url: string };
 export type Job = {
   id: number;
   /** The job's place in its project: shown as `hello-world #3`. The id is only what addresses and API routes use. */
@@ -26,6 +28,10 @@ export type Job = {
   status: Status;
   step: string;
   step_type: string;
+  /** The branch the job's builds commit to, once the first one has. */
+  branch: string | null;
+  /** Null until a build opens one (and always, when the build step says `pr: none`). */
+  pr: PullRef | null;
   /** Why a running job is not moving (no agent for the step, no model key, a failed run being retried), or why the
    * job's comment on its GitHub issue could not be written. */
   note: string;
@@ -33,7 +39,9 @@ export type Job = {
   created_at: string;
   finished_at: string | null;
 };
-export type HistoryEntry = { step: string; outcome: string | null; to: string; at: string; reason: string; by: string | null; skipped: boolean };
+/** What a step's agent used: set when an agent ended the step. */
+export type Usage = { input_tokens: number; output_tokens: number };
+export type HistoryEntry = { step: string; outcome: string | null; to: string; at: string; reason: string; by: string | null; skipped: boolean; usage: Usage | null };
 export type GraphStep = { name: string; type: string; enabled: boolean; skip: string | null; who: unknown; edges: { outcome: string; to: string; max: number | null }[] };
 export type Graph = { pipeline: string; start: string; escalate_to: string; end_states: string[]; steps: GraphStep[] };
 export type JobDetail = Job & {
@@ -47,6 +55,10 @@ export type JobDetail = Job & {
   who: string | string[] | null;
   ask: string | null;
   shows: string | null;
+  /** The step is done by a person (`manual: true` in the pipe), though it is not a human step. */
+  manual: boolean;
+  /** The commit at the tip of the branch, as the platform last left it. */
+  head_sha: string | null;
   files: { name: string; step: string; at: string }[];
   graph: Graph;
 };

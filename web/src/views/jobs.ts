@@ -34,6 +34,21 @@ function issueLink(job: Job): HTMLElement | null {
   return el("a", { class: "issue-link", href: issue.url, target: "_blank", rel: "noopener noreferrer", title: `Opened by @${issue.author}`, text: `issue #${issue.number}` });
 }
 
+/** A link to the job's pull request, as for the issue. */
+function prLink(job: Job): HTMLElement | null {
+  const pr = job.pr;
+  if (!pr || !pr.url || !/^https?:\/\//i.test(pr.url)) return null;
+  return el("a", { class: "issue-link", href: pr.url, target: "_blank", rel: "noopener noreferrer", title: job.branch ? `Branch ${job.branch}` : "", text: `PR #${pr.number}` });
+}
+
+/** The tokens a step's agent used, short (`12k`), with the split in the tooltip. */
+function tokensCell(usage: HistoryEntry["usage"]): HTMLElement {
+  if (!usage) return el("td", { class: "dim", text: "" });
+  const total = usage.input_tokens + usage.output_tokens;
+  const short = total >= 10000 ? `${Math.round(total / 1000)}k` : total >= 1000 ? `${(total / 1000).toFixed(1)}k` : String(total);
+  return el("td", { class: "mono", title: `${usage.input_tokens.toLocaleString()} read, ${usage.output_tokens.toLocaleString()} written`, text: short });
+}
+
 // ---- small pieces ----
 type Look = { cls: string; text: string; hint: string };
 const STATUS: Record<Status, Look> = {
@@ -170,7 +185,7 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
   },
     el("td", { class: "wrap" },
       el("a", { class: "pname", href: jobHref(job.id) }, el("span", { class: "mono dim", text: `${jobLabel(job)} ` }), job.title),
-      " ", issueLink(job),
+      " ", issueLink(job), " ", prLink(job),
       job.note ? el("div", { class: "dim job-note", text: job.note }) : null),
     el("td", { class: "mono", text: job.project }),
     el("td", { class: "mono", text: job.pipe }),
@@ -253,13 +268,15 @@ function replyPanel(job: JobDetail): HTMLElement | null {
   if (reply.jobId !== job.id) Object.assign(reply, { jobId: job.id, text: "" });
   const key = `report:${job.id}`;
   const sending = data.pendingOf(key)?.state === "sending";
-  const person = job.step_type === "human";
+  const person = job.step_type === "human" || job.manual; // a manual step is a person's too, as the pipe says
   const send = async (outcome: string): Promise<void> => {
     if (await data.report(job, outcome, reply.text, data.drafts.by.trim())) reply.text = "";
   };
   return el("div", { class: "panel job-reply" },
     el("h3", { text: person ? `Waiting for ${whoText(job.who) || "a person"}` : `Report how ${job.step} ended` }),
-    person ? el("p", { class: "sub", text: job.ask ? sentence(job.ask) : `Answer the ${job.step} step.` }) : null,
+    person ? el("p", { class: "sub", text: job.ask ? sentence(job.ask)
+      : job.manual ? `The pipe says a person does the ${job.step} step (manual: true). Do it, then answer here.`
+        : `Answer the ${job.step} step.` }) : null,
     person && job.issue && whoText(job.who).split(", ").includes("author")
       ? el("p", { class: "sub" },
         `Replies come from the issue: the first reply by @${job.issue.author} after the question answers this step`,
@@ -323,13 +340,14 @@ function historyPanel(job: JobDetail): HTMLElement {
     el("div", { class: "panel-title" }, el("h3", { text: "History" }), el("span", { class: "dim", text: plural(job.history.length, "move") })),
     rows.length
       ? el("div", { class: "scroll" }, el("table", { class: "jobs" },
-        el("thead", {}, el("tr", {}, ["When", "Step", "Outcome", "Went to", "By", "Why"].map((t) => el("th", { scope: "col", text: t })))),
+        el("thead", {}, el("tr", {}, ["When", "Step", "Outcome", "Went to", "By", "Tokens", "Why"].map((t) => el("th", { scope: "col", text: t })))),
         el("tbody", {}, rows.map((h) => el("tr", { class: h.skipped ? "dim" : "" },
           el("td", { class: "dim", title: when(h.at), text: ago(h.at) }),
           el("td", { class: "mono", text: h.step }),
           el("td", { class: "mono", text: h.outcome ?? "escalated" }),
           el("td", { class: "mono", text: h.to }),
           el("td", { text: byText(h) }),
+          tokensCell(h.usage),
           el("td", { class: "wrap", text: h.skipped ? "switched off" : h.reason }))))))
       : el("p", { class: "dim job-empty", text: "The job has not left its first step." }));
 }
@@ -344,6 +362,7 @@ function jobView(slot: Slot<JobDetail>, id: number): HTMLElement[] {
   }
   const job = slot.data;
   const issue = issueLink(job);
+  const pull = prLink(job);
   return [
     crumbs,
     el("div", { class: "head agent-head" },
@@ -351,7 +370,7 @@ function jobView(slot: Slot<JobDetail>, id: number): HTMLElement[] {
         el("p", { class: "sub" },
           el("span", { class: "mono", text: jobLabel(job) }), " · pipe ", el("span", { class: "mono", text: job.pipe }),
           " · at ", el("span", { class: "mono", text: job.step }), ` · made ${ago(job.created_at)}`,
-          issue ? [" · from ", issue] : null))),
+          issue ? [" · from ", issue] : null, pull ? [" · ", pull] : null))),
     job.note ? el("div", { class: "notice", role: "status" }, el("strong", { text: job.status === "running" ? "Not moving: " : "Note: " }), job.note) : null,
     el("div", { class: "agent-body" }, pipePanel(job), replyPanel(job), filesPanel(job), requestPanel(job), historyPanel(job)),
   ].filter((node) => node !== null);
