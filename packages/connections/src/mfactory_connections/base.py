@@ -47,6 +47,8 @@ class Field:
     required: bool = False
     default: str = ""
     help: str = ""
+    multiline: bool = False
+    """Several lines, as a private key: the web shows a text area."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,6 +182,7 @@ def describe_types() -> list[dict[str, Any]]:
                     "required": f.required,
                     "default": f.default,
                     "help": f.help,
+                    "multiline": f.multiline,
                 }
                 for f in kind.fields
             ],

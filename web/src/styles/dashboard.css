@@ -943,7 +943,8 @@ button.kpi:hover { border-color: var(--accent); background: var(--hover); }
 .btn.danger { color: var(--bad); }
 .conn-form { margin: 0 0 16px; }
 .conn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px 16px; margin: 8px 0 12px; }
-.conn-field { display: grid; gap: 4px; }
+.conn-field { display: grid; gap: 4px; align-content: start; }
+.conn-field.conn-wide { grid-column: 1 / -1; }
 .conn-label { font: 500 12px/16px var(--sans); color: var(--text-2); }
 .conn-req { color: var(--bad); }
 .conn-help { font-size: var(--fs-floor); }
@@ -957,6 +958,7 @@ button.kpi:hover { border-color: var(--accent); background: var(--hover); }
 /* Jobs: the New job form, a job's reply box, and the table of jobs */
 .conn-field textarea { font: var(--fs-body)/20px var(--sans); color: var(--text); background: var(--bg, transparent); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 8px; resize: vertical; min-height: 72px; }
 .conn-field textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.conn-field textarea.conn-secret { -webkit-text-security: disc; }
 .job-form .conn-field, .job-reply .conn-field { align-content: start; }
 .job-form > .conn-field, .job-reply > .conn-field { margin: 0 0 12px; }
 .job-form h3, .job-reply h3 { margin: 0 0 4px; }

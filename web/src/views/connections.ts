@@ -8,7 +8,7 @@ import { el } from "../lib/dom";
 const API = "/api/v1/connections";
 const MASK = "***";
 
-type Field = { name: string; label: string; secret: boolean; required: boolean; default: string; help: string };
+type Field = { name: string; label: string; secret: boolean; required: boolean; default: string; help: string; multiline: boolean };
 type ConnType = { conn_type: string; label: string; fields: Field[] };
 type Conn = { conn_id: string; conn_type: string; description: string; values: Record<string, string>; store: string };
 type Store = { kind: string; label: string; writable: boolean };
@@ -169,18 +169,19 @@ async function test(conn: Conn): Promise<void> {
   rerender();
 }
 
-function input(label: string, value: string, onInput: (v: string) => void, opts: { type?: string; placeholder?: string; disabled?: boolean; help?: string; required?: boolean } = {}): HTMLElement {
-  return el("label", { class: "conn-field" },
+function input(label: string, value: string, onInput: (v: string) => void, opts: { type?: string; placeholder?: string; disabled?: boolean; help?: string; required?: boolean; multiline?: boolean } = {}): HTMLElement {
+  const common = {
+    placeholder: opts.placeholder ?? "",
+    disabled: opts.disabled ?? false,
+    autocomplete: "off",
+    spellcheck: "false",
+    oninput: (e: Event) => onInput((e.target as HTMLInputElement | HTMLTextAreaElement).value),
+  };
+  return el("label", { class: opts.multiline ? "conn-field conn-wide" : "conn-field" },
     el("span", { class: "conn-label" }, label, opts.required ? el("span", { class: "conn-req", text: " *" }) : null),
-    el("input", {
-      type: opts.type ?? "text",
-      value,
-      placeholder: opts.placeholder ?? "",
-      disabled: opts.disabled ?? false,
-      autocomplete: "off",
-      spellcheck: "false",
-      oninput: (e: Event) => onInput((e.target as HTMLInputElement).value),
-    }),
+    opts.multiline
+      ? el("textarea", { ...common, text: value, rows: 4, class: opts.type === "password" ? "conn-secret" : "" })
+      : el("input", { ...common, value, type: opts.type ?? "text" }),
     opts.help ? el("span", { class: "conn-help dim", text: opts.help }) : null);
 }
 
@@ -208,6 +209,7 @@ function formView(form: Form): HTMLElement {
       input("Description", form.description, (v) => { form.description = v; }),
       (kind?.fields ?? []).map((f) => input(f.label, form.values[f.name] ?? "", (v) => { form.values[f.name] = v; }, {
         type: f.secret ? "password" : "text",
+        multiline: f.multiline,
         placeholder: f.secret && editing ? "unchanged: type to replace" : f.default,
         help: f.help,
         required: f.required,

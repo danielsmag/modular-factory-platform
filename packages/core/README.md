@@ -73,7 +73,8 @@ twice is a problem naming both files.
 ### Reading the followed repositories
 
 `mfactory_core.github` reads GitHub's REST API with the standard library. The token comes from
-`MFACTORY_GITHUB_TOKEN`, else `GITHUB_TOKEN`, else `gh auth token`; without one only public
+the `github_default` connection (a token, or a GitHub App's installation token for the repository's owner),
+else `MFACTORY_GITHUB_TOKEN`, else `GITHUB_TOKEN`, else `gh auth token`; without one only public
 repositories can be read, at 60 requests an hour. `mfactory_core.mirror` keeps each repository's
 `factory/` folder in the home's `.cache/repos/<owner>/<name>/<commit>/`, asks GitHub for the branch's
 tip at most once per `[refresh] seconds`, and downloads again only when the commit changed.

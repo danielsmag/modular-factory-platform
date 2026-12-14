@@ -9,10 +9,12 @@ Status: started. Managed from the CLI, or in the web under Settings → Connecti
 | Folder | What it holds |
 | --- | --- |
 | `base.py` | `Connection`, the base class: fields, which are secret, masking, `test()`. |
-| `types/` | One subclass per type: `github`, `http`, `jira`, `anthropic`, `slack`. |
+| `types/` | One subclass per type: `github`, `github_app`, `http`, `jira`, `anthropic`, `slack`. |
 | `stores/base.py` | `ConnectionStore`, the base class for where connections are kept. |
 | `stores/` | `env` (read-only), `postgres` (encrypted with Fernet), `aws` (Secrets Manager). |
 | `service.py` | `Connections`: lookup across stores in order, save, delete, test. |
+| `github_app.py` | `GitHubAppTokens`: signs in as a GitHub App and keeps an installation token per repository owner. |
+| `github_token.py` | `GitHubConnectionTokens`: the token for a repository from `github_default`, whichever type it is. |
 
 A subclass with a `conn_type` (a type) or a `kind` (a store) registers itself when defined, so a new
 type or store is one new module. Import it from `types/__init__.py` or `stores/__init__.py`.
@@ -59,3 +61,13 @@ edit that leaves a secret empty sends `***`, which keeps the stored value. Write
 The platform reads followed GitHub repositories with the `github_default` connection when there is
 one, looked up before each request, so a change in the web applies at once. Without it, the token
 comes from `MFACTORY_GITHUB_TOKEN`, `GITHUB_TOKEN` or `gh auth token`.
+
+`github_default` is a `github` connection (a token) or a `github_app` connection. Some organizations
+allow GitHub Apps but not personal tokens; the App signs in as itself, and what it does shows as
+`<app>[bot]`. Once, in GitHub: Organization settings → Developer settings → GitHub Apps → New. Turn
+webhooks off. Give it **Contents: read**, **Issues: read and write** and **Metadata: read**. Generate a
+private key (a `.pem` file) and install the App on the repositories to follow. Then add a `github_app`
+connection with the App ID and the whole text of the `.pem`; its Test button lists where the App is
+installed. An App has one installation per owner, so the platform finds the installation of each
+repository's owner and asks GitHub for its token, which lasts an hour and is renewed five minutes
+before it ends. For an environment variable, write the key's new lines as `\n`.

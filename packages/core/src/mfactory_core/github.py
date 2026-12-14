@@ -1,7 +1,8 @@
 """Reading GitHub repositories through the REST API, with the standard library only.
 
-The API takes the token from the ``github_default`` connection when there is one. Otherwise it comes
-from ``MFACTORY_GITHUB_TOKEN``, else ``GITHUB_TOKEN``, else ``gh auth token`` when the GitHub CLI is
+The API takes the token from the ``github_default`` connection when there is one: a token, or a GitHub
+App's installation token, which is one per repository owner. Otherwise it comes from
+``MFACTORY_GITHUB_TOKEN``, else ``GITHUB_TOKEN``, else ``gh auth token`` when the GitHub CLI is
 installed and logged in. Without one, GitHub allows 60 requests an hour, and only public
 repositories can be read.
 """
@@ -23,7 +24,7 @@ API_VERSION: Final = "2022-11-28"
 USER_AGENT: Final = "mfactory-platform"
 TIMEOUT_SECONDS: Final = 15.0
 
-type TokenSource = Literal["connection", "MFACTORY_GITHUB_TOKEN", "GITHUB_TOKEN", "gh", "none"]
+type TokenSource = Literal["connection", "app", "MFACTORY_GITHUB_TOKEN", "GITHUB_TOKEN", "gh", "none"]
 
 
 class GitHubError(FactoryError):
@@ -94,11 +95,15 @@ class HttpGitHubClient:
     """The REST API over ``urllib``. One request for a head; a few, only when the commit changed, for a folder."""
 
     def __init__(
-        self, api_url: str, token: str | None | Callable[[], str | None], *, timeout: float = TIMEOUT_SECONDS
+        self, api_url: str, token: Token | Callable[[str], Token], *, timeout: float = TIMEOUT_SECONDS
     ) -> None:
-        """``token`` is the token, or a function asked before each request, so a changed connection is used at once."""
+        """``token`` is the token, or a function asked with the repository before each request.
+
+        The function lets a changed connection be used at once, and an App sign in as the installation
+        that owns the repository.
+        """
         self._api = api_url.rstrip("/")
-        self._token: Callable[[], str | None] = token if callable(token) else (lambda: token)
+        self._token: Callable[[str], Token] = token if callable(token) else (lambda _repo: token)
         self._timeout = timeout
 
     def head(self, repo: str, branch: str | None) -> str:
@@ -128,32 +133,39 @@ class HttpGitHubClient:
 
     def _get(self, path: str, accept: str, repo: str) -> bytes:
         headers: dict[str, str] = {"Accept": accept, "X-GitHub-Api-Version": API_VERSION, "User-Agent": USER_AGENT}
-        token: str | None = self._token()
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
+        token: Token = self._token(repo)
+        if token.value:
+            headers["Authorization"] = f"Bearer {token.value}"
         request = urllib.request.Request(self._api + path, headers=headers)  # noqa: S310 - the configured API URL
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:  # noqa: S310
                 body: bytes = response.read()
                 return body
         except urllib.error.HTTPError as e:
-            raise GitHubError(_explain(repo, e.code, e.headers, token is not None), e.code) from None
+            raise GitHubError(_explain(repo, e.code, e.headers, token), e.code) from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             reason: object = getattr(e, "reason", e)
             raise GitHubError(f"{repo}: could not reach {self._api}: {reason}") from None
 
 
-def _explain(repo: str, status: int, headers: Mapping[str, str], has_token: bool) -> str:
+def _explain(repo: str, status: int, headers: Mapping[str, str], token: Token) -> str:
     login: str = (
         "update the github_default connection in Settings, set MFACTORY_GITHUB_TOKEN, or log in with `gh auth login`"
     )
     if status == 401:
+        if token.source == "app":
+            return f"{repo}: GitHub refused the App's installation token (401). Check the App's installation on GitHub"
         return f"{repo}: GitHub refused the token (401). It may have expired: {login}"
     if status in (403, 429) and headers.get("x-ratelimit-remaining") == "0":
-        extra: str = "" if has_token else f". Without a token GitHub allows 60 requests an hour: {login}"
+        extra: str = "" if token.value else f". Without a token GitHub allows 60 requests an hour: {login}"
         return f"{repo}: GitHub's rate limit is used up until it resets{extra}"
     if status in (403, 404):
-        hint: str = "the token cannot see it" if has_token else f"it may be private: {login}"
+        if token.source == "app":
+            return (
+                f"{repo}: not found on GitHub ({status}). Check the name in projects/, and that the GitHub App is "
+                "installed on this repository with Contents: read"
+            )
+        hint: str = "the token cannot see it" if token.value else f"it may be private: {login}"
         return f"{repo}: not found on GitHub ({status}). Check the name in projects/, or {hint}"
     if status == 422:
         return f"{repo}: GitHub has no such branch or commit (422). Check `branch` in projects/"

@@ -1,12 +1,16 @@
 """Connections: the base class and its types, the stores, and the lookup order across them."""
 
+import base64
 import json
 import os
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar, Self
 
 import pytest
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from mfactory_connections import (
     MASK,
@@ -14,6 +18,7 @@ from mfactory_connections import (
     Connections,
     ConnectionsError,
     ConnectionStore,
+    GitHubAppTokens,
     GitHubConnection,
     HttpResponse,
     ReadOnlyStoreError,
@@ -89,6 +94,40 @@ def test_connections_are_looked_up_in_order_and_secrets_never_shown() -> None:
     assert service.test("github_default", http).ok
     [(url, headers)] = seen
     assert (url, headers["Authorization"]) == ("https://api.github.com/user", "Bearer from-env")
+
+
+def test_a_github_app_gets_one_installation_token_per_owner_and_asks_again_near_expiry() -> None:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem: str = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+    now: list[float] = [1_800_000_000.0]
+    calls: list[tuple[str, str]] = []
+    jwts: list[str] = []
+
+    def http(url: str, headers: Mapping[str, str], body: bytes | None) -> HttpResponse:
+        calls.append(("POST" if body else "GET", url.removeprefix("https://api.github.com")))
+        jwts.append(headers["Authorization"].removeprefix("Bearer "))
+        if url.endswith("/installation"):
+            return HttpResponse(200, b'{"id": 7}')
+        expires: str = datetime.fromtimestamp(now[0] + 3600, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return HttpResponse(201, json.dumps({"token": f"ghs_{len(calls)}", "expires_at": expires}).encode())
+
+    tokens = GitHubAppTokens("123", pem, "https://api.github.com", http=http, clock=lambda: now[0])
+    assert tokens.token("acme/web") == "ghs_2"
+    assert tokens.token("acme/api") == "ghs_2"  # the same owner: nothing is asked again
+    assert calls == [("GET", "/repos/acme/web/installation"), ("POST", "/app/installations/7/access_tokens")]
+
+    now[0] += 3000  # ten minutes of life left: kept
+    assert tokens.token("acme/web") == "ghs_2"
+    now[0] += 400  # inside the last five minutes: a new token, and the installation is not looked up again
+    assert tokens.token("acme/web") == "ghs_3"
+    assert calls[2:] == [("POST", "/app/installations/7/access_tokens")]
+
+    head, claims, signature = (base64.urlsafe_b64decode(part + "==") for part in jwts[0].split("."))
+    assert json.loads(head) == {"alg": "RS256", "typ": "JWT"}
+    assert json.loads(claims)["iss"] == "123" and json.loads(claims)["exp"] - 1_800_000_000 <= 600
+    key.public_key().verify(signature, jwts[0].rpartition(".")[0].encode(), padding.PKCS1v15(), hashes.SHA256())
 
 
 def test_the_aws_store_keeps_one_secret_per_connection() -> None:

@@ -214,7 +214,7 @@ def test_connections_can_be_managed_and_secrets_never_come_back() -> None:
         }
     ]
     assert "s3cret" not in client.get("/api/v1/connections").text
-    assert {t["conn_type"] for t in listing["types"]} == {"anthropic", "github", "http", "jira", "slack"}
+    assert {t["conn_type"] for t in listing["types"]} == {"anthropic", "github", "github_app", "http", "jira", "slack"}
 
     assert client.delete("/api/v1/connections/jira_main", headers=write).status_code == 204
     assert client.delete("/api/v1/connections/jira_main", headers=write).status_code == 404
