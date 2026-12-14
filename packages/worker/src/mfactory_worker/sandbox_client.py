@@ -89,6 +89,9 @@ class SandboxClient:
             headers={"Content-Type": "application/octet-stream"},
         )
 
+    def delete_file(self, workspace: str, path: str) -> None:
+        self._call("DELETE", f"/workspaces/{_name(workspace)}/files?{urllib.parse.urlencode({'path': path})}")
+
     def run(
         self,
         workspace: str,

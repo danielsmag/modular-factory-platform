@@ -5,12 +5,13 @@ the files and runs commands. ``commit`` finds what changed in the sandbox and ma
 Git Data API: no checkout and no git here, so nothing in the repository runs in the worker. A workspace commits once.
 """
 
+import difflib
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, Literal
 
 from mfactory_core.errors import FactoryError
-from mfactory_core.github import GitHubContents, NewTreeEntry
+from mfactory_core.github import GitHubContents, GitHubError, NewTreeEntry
 from mfactory_worker.sandbox_client import CommandResult, FileEntry, SandboxClient
 
 WORKSPACE_HOURS: Final = 24.0
@@ -30,6 +31,9 @@ class Change:
     """The file's git mode now; for a deleted file, the one it had."""
     sha: str | None
     """The git blob id of its content now, or None when it is deleted."""
+    before: str | None = field(default=None, compare=False)
+    """The git blob id of its content when the workspace was made, or None for a file that is new. Not what makes two
+    changes equal: it only says where to read the old text from."""
 
 
 class Workspace:
@@ -80,6 +84,9 @@ class Workspace:
     def write(self, path: str, data: bytes) -> None:
         self._sandbox.write(self._id, path, data)
 
+    def delete(self, path: str) -> None:
+        self._sandbox.delete_file(self._id, path)
+
     def run(self, command: str | list[str]) -> CommandResult:
         return self._sandbox.run(self._id, command)
 
@@ -98,22 +105,65 @@ class Workspace:
         for path in sorted(before.keys() | after.keys()):
             old, new = before.get(path), after.get(path)
             if new is None and old is not None:
-                found.append(Change(path, "deleted", old.mode, None))
+                found.append(Change(path, "deleted", old.mode, None, old.sha))
             elif old is None and new is not None:
                 found.append(Change(path, "added", new.mode, new.sha))
             elif old is not None and new is not None and (old.sha, old.mode) != (new.sha, new.mode):
-                found.append(Change(path, "changed", new.mode, new.sha))
+                found.append(Change(path, "changed", new.mode, new.sha, old.sha))
         return found
 
-    def commit(self, branch: str, message: str) -> str:
+    def diff(self) -> str:
+        """The changes as a unified diff, in the style of ``git diff``. A binary file is named, not shown.
+
+        The old text of a file is read from GitHub by its blob id. When GitHub has no such blob (a tarball can rewrite
+        a file), the diff says the old text is not available instead of failing.
+        """
+        parts: list[str] = []
+        for change in self.changes():
+            header: list[str] = [f"diff --git a/{change.path} b/{change.path}"]
+            before: bytes | None = b"" if change.before is None else self._original(change)
+            after: bytes = b"" if change.kind == "deleted" else self._sandbox.read(self._id, change.path)
+            if before is None:
+                parts.append("\n".join([*header, f"(the original of {change.path} is not available)"]) + "\n")
+            elif b"\0" in before[:8000] or b"\0" in after[:8000]:
+                parts.append("\n".join([*header, f"Binary file {change.path} {change.kind}"]) + "\n")
+            else:
+                old_name: str = "/dev/null" if change.kind == "added" else f"a/{change.path}"
+                new_name: str = "/dev/null" if change.kind == "deleted" else f"b/{change.path}"
+                if change.kind == "added":
+                    header.append(f"new file mode {change.mode}")
+                elif change.kind == "deleted":
+                    header.append(f"deleted file mode {change.mode}")
+                elif change.before == change.sha:
+                    header.append(f"new mode {change.mode}")  # only the mode changed: no lines differ
+                lines = difflib.unified_diff(
+                    before.decode("utf-8", "replace").splitlines(keepends=True),
+                    after.decode("utf-8", "replace").splitlines(keepends=True),
+                    fromfile=old_name,
+                    tofile=new_name,
+                )
+                parts.append("\n".join(header) + "\n" + "".join(lines))
+        return "\n".join(parts)
+
+    def _original(self, change: Change) -> bytes | None:
+        assert change.before is not None  # an added file has no original, and the caller does not ask
+        try:
+            return self._github.blob(self._repo, change.before)
+        except GitHubError:
+            return None
+
+    def commit(self, branch: str, message: str, changes: list[Change] | None = None) -> str:
         """Commit the changes on top of the commit this was opened from, and put ``branch`` there. Returns the commit.
+
+        ``changes`` are the ones ``changes()`` gave a moment ago, when the caller has them: the files are not scanned
+        again.
 
         ``branch`` is made when it does not exist. When it does, it is moved only forward: a branch someone else has
         pushed to since this was opened is refused (GitHubError, 422), not overwritten.
         """
         if self._committed:
             raise WorkspaceError("this workspace has made its commit already: open a new one")
-        changes: list[Change] = self.changes()
+        changes = self.changes() if changes is None else changes
         if not changes:
             raise WorkspaceError("nothing changed")
         entries: list[NewTreeEntry] = []

@@ -2,8 +2,13 @@
 
 A job is claimed (a lease the worker renews while it works), its step's deployed agent runs once, and the job is
 moved with the engine and saved. The engine decides the next step; the agent only answers. A step the worker cannot
-run waits with a note instead of failing: there is no agent of that name, or no model key. A failed run is retried
-after a back-off, and the third failure sends the job to ``escalate_to`` with the error as the reason.
+run waits with a note instead of failing: there is no agent of that name, no model key, or an agent that works in a
+workspace and no sandbox for it. A failed run is retried after a back-off, and the third failure sends the job to
+``escalate_to`` with the error as the reason.
+
+An agent with a ``workspace`` runs through ``WorkspaceRuns`` (``workspace_runs.py``): its tools work on a copy of the
+job's repository in the sandbox, and what it changes is committed and opened as a pull request. Everything else
+here is the same for it.
 
 A person who moves the job while the agent runs wins: the worker's save names the version it read, fails, and the
 worker drops its result.
@@ -17,10 +22,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
-from mfactory_agents import AgentLoader, AgentResult, AgentRunner, missing_keys
+from mfactory_agents import AgentLoader, AgentRunner
 from mfactory_agents.model import AgentError, AgentSpec
 from mfactory_agents.snapshot import agent_from_deployment
 from mfactory_agents.store import AgentStore, Deployment
+from mfactory_connections import ConnectionsError, ConnectionsState, ModelKeys, advice, needs_key
 from mfactory_core.jobs import (
     Job,
     JobConflictError,
@@ -32,8 +38,9 @@ from mfactory_core.jobs import (
     move,
     outcomes,
 )
-from mfactory_core.pipes.model import PipeError
+from mfactory_core.pipes.model import PipeError, Pipeline
 from mfactory_core.pipes.resolve import pipeline_from_declaration
+from mfactory_worker.workspace_runs import Executed, WorkspaceRuns
 
 log = logging.getLogger("mfactory.worker")
 
@@ -84,7 +91,11 @@ class _Lease:
 
 
 class Worker:
-    """Takes its collaborators, so a test passes fakes: the stores, the loader of default agents, a runner."""
+    """Takes its collaborators, so a test passes fakes: the stores, the loader of default agents, a runner.
+
+    ``keys`` finds each model's API key (connections, then ``env``); without it only ``env`` is read. ``workspaces``
+    runs the agents that work on the job's repository; without it a step with such an agent waits.
+    """
 
     def __init__(
         self,
@@ -97,13 +108,16 @@ class Worker:
         snapshots: Path,
         settings: WorkerSettings | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        keys: ModelKeys | None = None,
+        workspaces: WorkspaceRuns | None = None,
     ) -> None:
         self._name = name
         self._jobs = jobs
         self._deployments = deployments
         self._loader = loader
         self._runner = runner
-        self._env = env
+        self._keys: ModelKeys = keys or ModelKeys(ConnectionsState(None), env)
+        self._workspaces = workspaces
         self._snapshots = snapshots
         self._settings: WorkerSettings = settings or WorkerSettings()
         self._clock = clock
@@ -143,26 +157,62 @@ class Worker:
             return self._fail(job, f"the deployed {agent_name} agent cannot be loaded: {e}")
         if agent is None:
             return self._park(job, f'no agent "{agent_name}": deploy one with that name, or report the outcome by hand')
-        absent: list[str] = missing_keys([agent], self._env)
-        if absent:
-            return self._park(job, f"{agent_name} needs {', '.join(absent)} in the worker's environment")
+        problem: str | None = self._key_problem(agent) or self._workspace_problem(job, agent)
+        if problem:
+            return self._park(job, f"{agent_name} {problem}")
 
         text: str = input_text(job, self._jobs.files(job.id))
+        allowed: list[str] = outcomes(job, pipeline)
         try:
             with _Lease(self._jobs, job.id, self._name, self._settings):
-                result: AgentResult = self._runner.run(agent, text)
+                executed: Executed = self._execute(job, agent, pipeline, text, allowed)
         except Exception as e:  # a model, a tool or the network can raise anything: this step failed, not the worker
             return self._fail(job, f"{agent_name} failed: {type(e).__name__}: {e}")
-        if result.outcome is None:
+        if executed.outcome is None:
             return self._fail(job, f"{agent_name} did not end with OUTCOME: <{' | '.join(agent.outcomes)}>")
-        if result.outcome not in outcomes(job, pipeline):
-            return self._fail(
-                job, f'step "{job.step}" takes {", ".join(outcomes(job, pipeline))}, not {result.outcome}'
-            )
-        moved: Job = move(job, pipeline, result.outcome, by=f"agent:{agent_name}")
-        written: JobFile = JobFile(f"{job.step}.md", job.step, result.text, self._clock())
-        self._jobs.save(moved, [written])
-        log.info("job %s: %s -> %s (%s)", job.id, job.step, moved.step, result.outcome)
+        if executed.outcome not in allowed:
+            return self._fail(job, f'step "{job.step}" takes {", ".join(allowed)}, not {executed.outcome}')
+        moved: Job = move(
+            executed.job,
+            pipeline,
+            executed.outcome,
+            reason=executed.reason,
+            by=f"agent:{agent_name}",
+            usage=executed.result.usage,
+        )
+        now: datetime = self._clock()
+        written: list[JobFile] = [JobFile(f"{job.step}.md", job.step, executed.result.text, now)]
+        if executed.diff is not None:
+            written.append(JobFile("diff.md", job.step, executed.diff, now))
+        self._jobs.save(moved, written)
+        log.info("job %s: %s -> %s (%s)", job.id, job.step, moved.step, executed.outcome)
+
+    def _execute(self, job: Job, agent: AgentSpec, pipeline: Pipeline, text: str, allowed: list[str]) -> Executed:
+        """Run the agent: in a workspace of the job's repository when it has one, else on the text alone."""
+        if agent.workspace == "none":
+            result = self._runner.run(agent, text)
+            return Executed(result, job, result.outcome)
+        assert self._workspaces is not None  # `_workspace_problem` parked the step otherwise
+        options = pipeline.steps[job.step].options
+        return self._workspaces.run(job, agent, options, text, self._runner, allowed, self._name)
+
+    def _key_problem(self, agent: AgentSpec) -> str | None:
+        """Why the agent's model has no key, with what to do about it, or None."""
+        try:
+            found = self._keys.find(agent.provider, agent.key)
+        except ConnectionsError as e:
+            return f"cannot get its model key: {e}"
+        if found is None and needs_key(agent.provider):
+            return f"needs a key for {agent.provider}: {advice(agent.provider)}"
+        return None
+
+    def _workspace_problem(self, job: Job, agent: AgentSpec) -> str | None:
+        if agent.workspace == "none":
+            return None
+        if self._workspaces is None:
+            return "works on the project's files, and this worker has no sandbox for it"
+        problem: str | None = self._workspaces.problem(job)
+        return f"cannot work on the project's files: {problem}" if problem else None
 
     def _find(self, name: str) -> AgentSpec | None:
         """The latest deployment of ``name``, else the default agent of that name, else None. Never a draft."""

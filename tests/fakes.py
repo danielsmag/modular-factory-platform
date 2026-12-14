@@ -108,6 +108,14 @@ class MemoryJobStore:
         self.due[job_id] = run_after
         del self.claims[job_id]
 
+    def record(self, job_id: int, worker: str, **made: str | int | None) -> bool:
+        held: tuple[str, datetime] | None = self.claims.get(job_id)
+        if held is None or held[0] != worker:
+            return False
+        given = {key: value for key, value in made.items() if value is not None}
+        self.rows[job_id] = replace(self.rows[job_id], **given)
+        return True
+
     def asked(self, job: Job) -> Asked | None:
         for entry in self.comments:
             here: bool = (entry.job_id, entry.version, entry.kind) == (job.id, job.version, "ask")

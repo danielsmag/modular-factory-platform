@@ -88,6 +88,13 @@ class GitHubClient(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class PullRequest:
+    number: int
+    url: str
+    """Its address on GitHub, for a person to open."""
+
+
+@dataclass(frozen=True, slots=True)
 class NewTreeEntry:
     """A file of a tree to make, on top of a base tree."""
 
@@ -109,10 +116,18 @@ class GitHubContents(Protocol):
         """The commit at the tip of ``branch`` (or a commit's own id), or of the default branch when None."""
         ...
 
+    def default_branch(self, repo: str) -> str:
+        """The name of the repository's default branch."""
+        ...
+
     def tarball(self, repo: str, commit: str, out: BinaryIO) -> None:
         """Write ``commit``'s files to ``out`` as a ``.tar.gz`` under one top folder. Submodules and LFS files are
         left out.
         """
+        ...
+
+    def blob(self, repo: str, sha: str) -> bytes:
+        """A file's content by its git blob id."""
         ...
 
     def commit_tree(self, repo: str, commit: str) -> str:
@@ -135,6 +150,21 @@ class GitHubContents(Protocol):
 
     def update_ref(self, repo: str, branch: str, commit: str) -> None:
         """Move ``branch`` to ``commit``, which must be a fast-forward. Raises GitHubError (422) when it is not."""
+        ...
+
+    def compare_diff(self, repo: str, base: str, head: str) -> str:
+        """What ``head`` changes since it left ``base`` (each a branch or a commit), as a unified diff.
+
+        It is the diff of a pull request from ``head`` into ``base``.
+        """
+        ...
+
+
+class GitHubPulls(Protocol):
+    """What the worker does with pull requests."""
+
+    def create_pull(self, repo: str, *, head: str, base: str, title: str, body: str, draft: bool) -> PullRequest:
+        """Open a pull request from branch ``head`` into branch ``base``."""
         ...
 
 
@@ -316,9 +346,29 @@ class HttpGitHubClient:
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise GitHubError(f"{repo}: could not download the tarball: {getattr(e, 'reason', e)}") from None
 
+    def default_branch(self, repo: str) -> str:
+        found: Any = self._json(f"/repos/{repo}", repo)
+        return str(found["default_branch"])
+
     def commit_tree(self, repo: str, commit: str) -> str:
         found: Any = self._json(f"/repos/{repo}/git/commits/{commit}", repo)
         return str(found["tree"]["sha"])
+
+    def compare_diff(self, repo: str, base: str, head: str) -> str:
+        both: str = f"{urllib.parse.quote(base, safe='')}...{urllib.parse.quote(head, safe='')}"
+        diff: bytes = self._get(f"/repos/{repo}/compare/{both}", "application/vnd.github.diff", repo)
+        return diff.decode("utf-8", "replace")
+
+    def create_pull(self, repo: str, *, head: str, base: str, title: str, body: str, draft: bool) -> PullRequest:
+        made, _ = self._open(
+            f"/repos/{repo}/pulls",
+            "application/vnd.github+json",
+            repo,
+            send={"title": title, "head": head, "base": base, "body": body, "draft": draft},
+            area="pulls",
+        )
+        found: Any = json.loads(made or b"{}")
+        return PullRequest(int(found["number"]), str(found["html_url"]))
 
     def create_blob(self, repo: str, content: bytes) -> str:
         return self._create(repo, "blobs", {"content": base64.b64encode(content).decode(), "encoding": "base64"})
@@ -383,7 +433,7 @@ class HttpGitHubClient:
         *,
         send: Mapping[str, Any] | None = None,
         method: str | None = None,
-        area: Literal["issues", "contents"] = "issues",
+        area: Literal["issues", "contents", "pulls"] = "issues",
     ) -> tuple[bytes | None, Mapping[str, str]]:
         """The body and the headers. The body is None when GitHub answered 304 to ``etag``: the last answer holds.
 
@@ -469,7 +519,7 @@ def _explain(
     headers: Mapping[str, str],
     token: Token,
     *,
-    writing: Literal["issues", "contents"] | None = None,
+    writing: Literal["issues", "contents", "pulls"] | None = None,
     said: str = "",
 ) -> str:
     login: str = (
@@ -490,7 +540,14 @@ def _explain(
             else "the token must write to contents: Contents: read and write (fine-grained), or `repo` (classic)"
         )
         return f"{repo}: GitHub would not let the platform commit ({status}): {wanted}"
-    if writing == "contents" and status in (409, 422):
+    if writing == "pulls" and status in (403, 404):
+        wanted = (
+            "the App needs Pull requests: read and write, and the installation must accept it"
+            if token.source == "app"
+            else "the token must write to pull requests: Pull requests: read and write, or `repo` (classic)"
+        )
+        return f"{repo}: GitHub would not let the platform open a pull request ({status}): {wanted}"
+    if writing in ("contents", "pulls") and status in (409, 422):
         return f"{repo}: GitHub refused the change ({status}): {said or 'it was not accepted'}"
     if writing == "issues" and status in (403, 404):
         needs: str = (

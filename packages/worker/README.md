@@ -1,7 +1,7 @@
 # worker
 
-`mfactory-worker`, the compose file's worker service. It runs the agents of a job's steps; the API and the
-engine in `mfactory_core.jobs` do everything else ([docs/jobs-plan.md](../../docs/jobs-plan.md)).
+`mfactory-worker`, the compose file's worker service. It runs the agents of a job's steps, including the one that
+builds; the API and the engine in `mfactory_core.jobs` do everything else ([docs/jobs-plan.md](../../docs/jobs-plan.md)).
 
 A job in PostgreSQL is waiting at a step. The worker:
 
@@ -10,13 +10,15 @@ A job in PostgreSQL is waiting at a step. The worker:
 2. finds the step's agent: the **latest deployment** of the agent named after the step (a `review` step runs
    `reviewer`), else the default agent of that name. A draft in the home is never used;
 3. runs it once with LangGraph, giving it the job's text and what the earlier steps wrote;
-4. saves its answer as `<step>.md`, and moves the job with the engine on the `OUTCOME:` the answer ends with.
+4. saves its answer as `<step>.md`, and moves the job with the engine on the `OUTCOME:` the answer ends with. The
+   tokens the run used are kept on the job's history entry.
 
 LangGraph works inside that one run. It never sees the pipe, and the job's step is not LangGraph state.
 
 A step it cannot run **waits instead of failing**, with the reason in the job's `note`, and is looked at again after
-5 minutes, so a later deploy is picked up: no agent has that name, or the worker has no model key
-(`ANTHROPIC_API_KEY`). A run that fails (a model error, no `OUTCOME:` line, an outcome the step does not take) is
+5 minutes, so a later deploy is picked up: no agent has that name, the agent's model has no key (a connection in
+Settings, or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`: the note says which), or the agent works on the project's files and
+there is no sandbox token or no such project in the home. A run that fails (a model error, no `OUTCOME:` line, an outcome the step does not take) is
 retried after 30 s, then 60 s; the third failure sends the job to `escalate_to` with the error as the reason. A worker
 that dies leaves its job after the lease (2 minutes) and the next claim retries it.
 
@@ -24,13 +26,38 @@ If a person moves the job while the agent runs, the worker's save fails the vers
 
 One job at a time per process. For more, `docker compose up -d --scale mfactory-worker=2`.
 
-It needs `MFACTORY_DATABASE_URL`, and `ANTHROPIC_API_KEY` for the default agents. It is in the platform image, where
-LangGraph is installed; nothing else there imports it.
+It needs `MFACTORY_DATABASE_URL`, a model key for the default agents, and the home (as the scheduler does: it reads the
+projects, the connections and `platform.toml`). It is in the platform image, where LangGraph is installed; nothing else
+there imports it.
+
+## An agent that works on the project's files
+
+An agent with `workspace: read` or `write` in its `agent.yaml` (the default `build` agent has `write`) runs through
+`WorkspaceRuns` (`workspace_runs.py`). For a step of that kind, the worker:
+
+1. opens a **workspace** in the sandbox at the job's branch `factory/<project>-<number>`, else the project's branch, else the
+   repository's default branch;
+2. runs the agent with the workspace tools, and the step's `rules` files named in its input;
+3. for `write`, when the agent says anything but `BLOCKED` and changed files, commits them to the job's branch through
+   GitHub's API, and keeps the branch and the commit on the job as soon as they exist;
+4. the first time, opens a pull request from the branch, as the step's `pr` says (`draft`, the default, `ready` or
+   `none`): its text has `Closes #<issue>` for a job from an issue, a link to the job's page (`[issues] public_url`),
+   and the agent's own summary;
+5. saves `<step>.md` (the agent's answer) and `diff.md` (the branch's whole change against its base, which the review
+   and a later build read), and removes the workspace.
+
+`READY` with no file changed is `BLOCKED`, with the reason on the history. A failure after the commit does not make the
+commit again: the next try opens the workspace at the branch and goes on from the pull request. The GitHub App or token
+needs Contents and Pull requests: read and write (Workflows: write to change `.github/workflows/`). The sandbox is
+reached at `[sandbox] url` with `MFACTORY_SANDBOX_TOKEN`; without that token such a step waits.
+
+A step with `manual: true` in the pipe is not claimed by a worker at all: the job waits there for a person, as at a human
+step, and the Jobs page answers it with the step's outcomes.
 
 ## Workspaces
 
 `mfactory_worker.workspace.Workspace` is a repository at one commit inside the sandbox ([packages/sandbox](../sandbox/README.md)):
 `Workspace.open(...)` downloads the commit's tarball from GitHub and uploads it, the agent's tools read, write and run
 there, and `commit(branch, message)` turns what changed into a commit through GitHub's Git Data API. The worker has no git
-and no checkout, so nothing in a repository ever runs here. The worker's loop does not use workspaces yet: the executors
-that do come in later steps ([ADR 0005](../../docs/adr/0005-executors.md)).
+and no checkout, so nothing in a repository ever runs here. The worker's loop uses workspaces for the agents that have
+one (above); the checks, merge and verify steps come in later steps ([ADR 0005](../../docs/adr/0005-executors.md)).
