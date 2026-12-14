@@ -105,3 +105,24 @@ class JobFile:
     step: str
     body: str
     at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Outgoing:
+    """A comment waiting to be written on a job's GitHub issue: the outbox of ``JobStore``."""
+
+    id: int
+    job_id: int
+    version: int
+    """The job's version when the comment was made: one comment per move."""
+    kind: str
+    """``ask`` (the job waits at a human step), or the end status: ``done``, ``rejected``, ``failed``."""
+    body: str
+    """The text, without the link and the marker: ``comments.render`` adds them when it is written."""
+    token: str
+    """Made up when the row is, and known only to the platform: it makes the marker one nobody else can write."""
+    project: str
+    number: int
+    """The job's number in its project."""
+    issue_number: int
+    created_at: datetime

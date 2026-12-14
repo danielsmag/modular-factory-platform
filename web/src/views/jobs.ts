@@ -341,7 +341,7 @@ function jobView(slot: Slot<JobDetail>, id: number): HTMLElement[] {
           el("span", { class: "mono", text: jobLabel(job) }), " · pipe ", el("span", { class: "mono", text: job.pipe }),
           " · at ", el("span", { class: "mono", text: job.step }), ` · made ${ago(job.created_at)}`,
           issue ? [" · from ", issue] : null))),
-    job.note ? el("div", { class: "notice", role: "status" }, el("strong", { text: "Not moving: " }), job.note) : null,
+    job.note ? el("div", { class: "notice", role: "status" }, el("strong", { text: job.status === "running" ? "Not moving: " : "Note: " }), job.note) : null,
     el("div", { class: "agent-body" }, pipePanel(job), replyPanel(job), filesPanel(job), requestPanel(job), historyPanel(job)),
   ].filter((node) => node !== null);
 }

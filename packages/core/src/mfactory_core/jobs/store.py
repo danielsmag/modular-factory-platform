@@ -9,11 +9,16 @@ A save names the version it read. When another save came first, it fails with Jo
 nothing, so a person's answer and a worker's result can never both move one job. A step's files are saved
 in the same transaction as the move they belong to.
 
+A move of a job that came from a GitHub issue also writes its outbox row, in the same transaction, when the job is now
+at a human step or has ended: the comment the scheduler writes on the issue. A comment that cannot be written stays in
+the outbox, with the reason on the job's ``note``.
+
 A worker claims a running job at a step it can run with ``claim``: a lease it renews while it works. A claim is
 not a move, so it does not change ``version``; the move that follows saves against the version the claim read,
 and clears the claim.
 """
 
+import secrets
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -27,11 +32,21 @@ from psycopg.types.json import Json, Jsonb
 from mfactory_core.db import DatabaseSchema
 from mfactory_core.errors import DatabaseError
 from mfactory_core.init import DATABASE_ENV
-from mfactory_core.jobs.model import HistoryEntry, IssueRef, Job, JobConflictError, JobError, JobFile
+from mfactory_core.jobs.comments import NOTE_PREFIX, due
+from mfactory_core.jobs.model import (
+    HistoryEntry,
+    IssueRef,
+    Job,
+    JobConflictError,
+    JobError,
+    JobFile,
+    Outgoing,
+)
 
 JOBS_TABLE: Final = "mfactory_jobs"
 FILES_TABLE: Final = "mfactory_job_files"
 NUMBERS_TABLE: Final = "mfactory_job_numbers"
+OUTBOX_TABLE: Final = "mfactory_job_outbox"
 _COLUMNS: Final = (
     "id, project, pipe, pipe_digest, pipe_declaration, title, text, status, step, step_type, created_at, "
     "taken, history, attempts, note, version, finished_at, number, issue_number, issue_url, issue_author"
@@ -64,6 +79,7 @@ class JobStore(Protocol):
         """Store a move and the files written with it, if nobody saved the job since ``job.version`` was read.
 
         Returns the job with its new version. Raises JobConflictError, and stores nothing, when someone did.
+        A job from an issue that is now at a human step, or has ended, also gets its comment in the outbox.
         """
         ...
 
@@ -86,6 +102,21 @@ class JobStore(Protocol):
         """Give the job back without moving it: say why in ``note``, and not before ``run_after``.
 
         ``attempts`` is what the job keeps. Does nothing when the worker no longer holds the claim.
+        """
+        ...
+
+    def outbox(self, limit: int = 50) -> list[Outgoing]:
+        """The comments not yet written on their issues, oldest first."""
+        ...
+
+    def sent(self, outgoing_id: int) -> None:
+        """The comment was written. Clears the job's ``note`` if it was only saying the comment failed."""
+        ...
+
+    def failed(self, outgoing_id: int, error: str, *, final: bool = False) -> None:
+        """The comment could not be written: keep it for the next try, and say why on the job's ``note``.
+
+        ``final`` gives it up instead, for a comment that can never be written, such as one on a deleted issue.
         """
         ...
 
@@ -210,8 +241,10 @@ class PostgresJobStore:
             except UniqueViolation:
                 db.rollback()  # another writer stored this issue's job between the check and the insert
                 return None
-        assert row is not None  # INSERT ... RETURNING gives a row
-        return replace(job, id=row[0], number=numbered[0], version=1)
+            assert row is not None  # INSERT ... RETURNING gives a row
+            created: Job = replace(job, id=row[0], number=numbered[0], version=1)
+            self._enqueue(db, created)
+        return created
 
     def get(self, job_id: int) -> Job | None:
         with self._db() as db:
@@ -263,7 +296,24 @@ class PostgresJobStore:
                     f"INSERT INTO {FILES_TABLE} (job_id, name, step, body, at) VALUES (%s, %s, %s, %s, %s)",
                     (job.id, file.name, file.step, file.body, file.at),
                 )
-        return replace(job, version=row[0])
+            moved: Job = replace(job, version=row[0])
+            self._enqueue(db, moved)
+        return moved
+
+    def _enqueue(self, db: psycopg.Connection[Any], job: Job) -> None:
+        """Write the comment this version of the job owes its issue, in the transaction that stored the version."""
+        if job.issue is None or (job.open and job.status != "waiting"):
+            return  # most moves: nothing is owed, and the files are not read
+        rows = db.execute(
+            f"SELECT name, step, body, at FROM {FILES_TABLE} WHERE job_id = %s ORDER BY at, id", (job.id,)
+        ).fetchall()
+        owed: tuple[str, str] | None = due(job, [JobFile(*row) for row in rows])
+        if owed is not None:
+            db.execute(
+                f"""INSERT INTO {OUTBOX_TABLE} (job_id, version, kind, body, token) VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (job_id, version) DO NOTHING""",
+                (job.id, job.version, owed[0], owed[1], secrets.token_hex(8)),
+            )
 
     def files(self, job_id: int) -> list[JobFile]:
         with self._db() as db:
@@ -302,3 +352,38 @@ class PostgresJobStore:
                 claimed_until = NULL WHERE id = %s AND claimed_by = %s""",
                 (note, run_after, attempts, job_id, worker),
             )
+
+    def outbox(self, limit: int = 50) -> list[Outgoing]:
+        with self._db() as db:
+            rows = db.execute(
+                f"""SELECT o.id, o.job_id, o.version, o.kind, o.body, o.token, j.project, j.number, j.issue_number,
+                o.created_at FROM {OUTBOX_TABLE} o JOIN {JOBS_TABLE} j ON j.id = o.job_id
+                WHERE o.sent_at IS NULL ORDER BY o.id LIMIT %s""",
+                (limit,),
+            ).fetchall()
+        return [Outgoing(*row) for row in rows]
+
+    def sent(self, outgoing_id: int) -> None:
+        with self._db() as db:
+            row = db.execute(
+                f"UPDATE {OUTBOX_TABLE} SET sent_at = now(), error = '' WHERE id = %s RETURNING job_id, version",
+                (outgoing_id,),
+            ).fetchone()
+            if row is not None:  # the job is no longer saying the comment failed
+                db.execute(
+                    f"UPDATE {JOBS_TABLE} SET note = '' WHERE id = %s AND version = %s AND note LIKE %s",
+                    (row[0], row[1], NOTE_PREFIX + "%"),
+                )
+
+    def failed(self, outgoing_id: int, error: str, *, final: bool = False) -> None:
+        with self._db() as db:
+            row = db.execute(
+                f"""UPDATE {OUTBOX_TABLE} SET error = %s, sent_at = CASE WHEN %s THEN now() END WHERE id = %s
+                RETURNING job_id, version""",
+                (error, final, outgoing_id),
+            ).fetchone()
+            if row is not None and not final:  # only while the job is still at the move the comment is about
+                db.execute(
+                    f"UPDATE {JOBS_TABLE} SET note = %s WHERE id = %s AND version = %s",
+                    (NOTE_PREFIX + error, row[0], row[1]),
+                )

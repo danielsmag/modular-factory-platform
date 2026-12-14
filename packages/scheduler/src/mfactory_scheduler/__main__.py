@@ -40,6 +40,7 @@ def main() -> int:
         github,
         JobService(build_home_source(home, os.environ, connection=tokens), state),
         settings.issues.label,
+        settings.issues.public_url,
     )
     stop = threading.Event()
 

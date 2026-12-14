@@ -8,7 +8,8 @@ as Airflow does.
 > here. Jobs can be created and moved through the API, and a worker runs the deployed agents of their
 > steps ([docs/jobs-plan.md](docs/jobs-plan.md)). The Jobs page makes a job and answers a person's step, and
 > the MCP tools list jobs and report an outcome. The scheduler turns open GitHub issues with a label (`factory`)
-> into jobs, numbered within their project ([ADR 0002](docs/adr/0002-issue-jobs.md)).
+> into jobs, numbered within their project ([ADR 0002](docs/adr/0002-issue-jobs.md)), and comments on the issue
+> when the job needs a person or ends ([ADR 0003](docs/adr/0003-issue-comments.md)).
 
 ## Install
 
