@@ -5,6 +5,7 @@ from mfactory_connections.types.github import GitHubConnection
 from mfactory_connections.types.github_app import GitHubAppConnection
 from mfactory_connections.types.http import HttpConnection
 from mfactory_connections.types.jira import JiraConnection
+from mfactory_connections.types.llm import LlmConnection
 from mfactory_connections.types.slack import SlackConnection
 
 __all__ = [
@@ -13,5 +14,6 @@ __all__ = [
     "GitHubConnection",
     "HttpConnection",
     "JiraConnection",
+    "LlmConnection",
     "SlackConnection",
 ]

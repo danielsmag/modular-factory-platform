@@ -57,10 +57,11 @@ def due(job: Job, files: Iterable[JobFile]) -> tuple[str, str] | None:
 def _waiting(job: Job, files: list[JobFile]) -> str:
     pipeline: Pipeline = pipeline_from_declaration(job.pipe, job.pipe_declaration, f"job {job.id}")
     options = pipeline.steps[job.step].options if job.step in pipeline.steps else {}
-    parts: list[str] = [f"**{name_of(job.project, job.number)}: {options.get('ask') or 'needs a person'}**"]
+    fallback: str = f"does {job.step} by hand" if options.get("manual") is True else "needs a person"
+    parts: list[str] = [f"**{name_of(job.project, job.number)}: {options.get('ask') or fallback}**"]
     last: HistoryEntry | None = job.history[-1] if job.history else None
     if last is not None and last.reason:
-        parts.append(f"Why: {_inert(last.reason)}")
+        parts.append(f"Why: {inert(last.reason)}")
     shown: JobFile | None = next((f for f in latest_files(files) if f.name == options.get("shows")), None)
     if shown is not None and shown.body.strip():
         parts.append(_quote(shown.body))
@@ -77,14 +78,14 @@ def _ended(job: Job, files: list[JobFile]) -> str:
     last: HistoryEntry | None = next((h for h in reversed(job.history) if not h.skipped), None)
     if last is not None:
         if last.reason:
-            parts.append(f"Why: {_inert(last.reason)}")
+            parts.append(f"Why: {inert(last.reason)}")
         written: JobFile | None = next((f for f in latest_files(files) if f.name == f"{last.step}.md"), None)
         if written is not None and written.body.strip():
             parts.append(_quote(written.body))
     return "\n\n".join(parts)
 
 
-def _inert(text: str) -> str:
+def inert(text: str) -> str:
     """``text`` with a zero-width space after each ``@`` that would mention someone."""
     return _MENTION.sub("@​", text)
 
@@ -93,7 +94,7 @@ def _quote(text: str) -> str:
     """``text`` as a quotation, cut if it is long."""
     body: str = text.strip()
     cut: bool = len(body) > MAX_QUOTE
-    lines: list[str] = _inert(body[:MAX_QUOTE].rstrip()).splitlines()
+    lines: list[str] = inert(body[:MAX_QUOTE].rstrip()).splitlines()
     quoted: str = "\n".join(f"> {line}" if line else ">" for line in lines)
     return quoted + ("\n>\n> … (cut: the whole text is on the job's page)" if cut else "")
 

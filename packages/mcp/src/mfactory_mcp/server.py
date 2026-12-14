@@ -190,7 +190,7 @@ def build_mcp(source: DashboardSource, connections: ConnectionsState, jobs: JobS
         person (``who``, ``ask``) is refused: it is theirs to answer on the Jobs page.
         """
         job: Job = job_of(job_id)
-        if job.step_type == "human":
+        if job.step_type == "human" or job.status == "waiting":  # a human step, or one with `manual: true`
             raise ToolError(f'step "{job.step}" waits for a person ({job.status}): answer it on the Jobs page')
         try:
             moved: Job = jobs.report(job_id, step, outcome, text, f"mcp:{by.strip()}" if by.strip() else "mcp")

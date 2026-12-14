@@ -49,6 +49,7 @@ pipes:
       build:
         type: agent
         port: true
+        pr: draft             # draft, ready or none: how the first build opens the pull request
         # The default AGENTS.md falls back to CLAUDE.md, and is skipped when neither exists.
         rules: [AGENTS.md, "user:CLAUDE.md"]
         on:

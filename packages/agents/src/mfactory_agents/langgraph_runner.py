@@ -4,6 +4,8 @@ The only module that imports LangGraph or LangChain, so replacing them touches t
 else. It is the ``run`` extra's: importing it needs ``mfactory-agents[run]``.
 """
 
+import time
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from langchain.agents import create_agent
@@ -13,41 +15,83 @@ from langgraph.errors import GraphRecursionError
 
 from mfactory_agents.loader import TOOLS_FILE
 from mfactory_agents.model import AgentError, AgentSpec
-from mfactory_agents.runner import AgentResult, ToolCall, parse_outcome, system_prompt
+from mfactory_agents.runner import (
+    AgentResult,
+    AgentTool,
+    ModelCredentials,
+    ModelKeys,
+    ToolCall,
+    parse_outcome,
+    system_prompt,
+)
 from mfactory_agents.tools import load_tool_functions
+from mfactory_core.usage import TokenUsage
 
 
 class LangGraphRunner:
     """Adapter: ``AgentRunner`` over ``langchain.agents.create_agent``, which builds the LangGraph graph.
 
-    The model comes from ``agent.model`` (``provider:model``) and its key from the environment. A graph is
-    built once per agent content, so an eval of many cases imports ``tools.py`` once.
+    The model comes from ``agent.model`` (``provider:model``). Its key comes from ``keys`` when that finds one, asked
+    at every run so a connection changed in the web applies at once; else the provider's own environment variable.
+    A graph is built once per agent content, so an eval of many cases imports ``tools.py`` once; a run that is given
+    tools of its own builds its graph for that run.
     """
 
-    def __init__(self) -> None:
-        self._graphs: dict[tuple[str, str], Any] = {}
+    def __init__(self, keys: ModelKeys | None = None, clock: Callable[[], float] = time.monotonic) -> None:
+        self._keys = keys
+        self._clock = clock
+        self._graphs: dict[tuple[str, str, str, str], Any] = {}
 
-    def run(self, agent: AgentSpec, text: str) -> AgentResult:
+    def run(self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = ()) -> AgentResult:
+        started: float = self._clock()
+        state: dict[str, Any] | None = None
         try:
-            state: dict[str, Any] = self._graph(agent).invoke(
-                {"messages": [HumanMessage(text)]}, config={"recursion_limit": agent.max_steps}
+            stream = self._graph(agent, tools).stream(
+                {"messages": [HumanMessage(text)]},
+                config={"recursion_limit": agent.max_steps},
+                stream_mode="values",  # the state after each step, so a cap is checked between steps
             )
+            for state in stream:
+                self._check_caps(agent, usage_of(state["messages"]), self._clock() - started)
         except GraphRecursionError:
             raise AgentError(f"{agent.name}: no final answer within max_steps = {agent.max_steps}") from None
-        messages: list[BaseMessage] = state["messages"]
+        messages: list[BaseMessage] = state["messages"] if state else []
         answers: list[AIMessage] = [message for message in messages if isinstance(message, AIMessage)]
         answer: str = answers[-1].text if answers else ""
         calls: tuple[ToolCall, ...] = tuple(
             ToolCall(call["name"], dict(call["args"])) for message in answers for call in message.tool_calls
         )
-        return AgentResult(answer, parse_outcome(answer, agent.outcomes), calls)
+        return AgentResult(answer, parse_outcome(answer, agent.outcomes), calls, usage_of(messages))
 
-    def _graph(self, agent: AgentSpec) -> Any:
-        key: tuple[str, str] = (agent.name, agent.content_hash)
-        if key not in self._graphs:
-            self._graphs[key] = create_agent(
-                init_chat_model(agent.model), tools=self._tools(agent), system_prompt=system_prompt(agent)
+    @staticmethod
+    def _check_caps(agent: AgentSpec, used: TokenUsage, seconds: float) -> None:
+        """Stop the run when it has passed a cap of the agent. A model call in flight is not cut short."""
+        if agent.max_tokens_total is not None and used.total > agent.max_tokens_total:
+            raise AgentError(
+                f"{agent.name}: used {used.total} tokens, over its max_tokens_total of {agent.max_tokens_total}"
             )
+        if agent.timeout_minutes is not None and seconds > agent.timeout_minutes * 60:
+            raise AgentError(
+                f"{agent.name}: ran for {seconds / 60:.0f} minutes, over its timeout_minutes of {agent.timeout_minutes}"
+            )
+
+    def _graph(self, agent: AgentSpec, tools: Sequence[AgentTool]) -> Any:
+        credentials: ModelCredentials | None = self._keys(agent) if self._keys else None
+        key: tuple[str, str, str, str] = (
+            agent.name,
+            agent.content_hash,
+            credentials.api_key if credentials else "",
+            credentials.base_url if credentials else "",
+        )
+        if tools or key not in self._graphs:
+            built: Any = create_agent(
+                init_chat_model(agent.model, **_client_options(credentials)),
+                tools=[*self._tools(agent), *tools],
+                system_prompt=system_prompt(agent),
+            )
+            if tools:
+                return built
+            self._graphs[key] = built
         return self._graphs[key]
 
     @staticmethod
@@ -57,3 +101,24 @@ class LangGraphRunner:
         if agent.folder is None:
             raise AgentError(f"{agent.name}: a default agent has no tools.py to load its tools from")
         return list(load_tool_functions(agent.folder / TOOLS_FILE, agent.tools))
+
+
+def _client_options(credentials: ModelCredentials | None) -> dict[str, str]:
+    """The key and the address as the chat model's constructor takes them (both providers use these names)."""
+    if credentials is None:
+        return {}
+    options: dict[str, str] = {"api_key": credentials.api_key}
+    if credentials.base_url:
+        options["base_url"] = credentials.base_url
+    return options
+
+
+def usage_of(messages: Sequence[BaseMessage]) -> TokenUsage:
+    """The tokens the model reported for its calls in ``messages``."""
+    read: int = 0
+    written: int = 0
+    for message in messages:
+        if isinstance(message, AIMessage) and message.usage_metadata:
+            read += message.usage_metadata.get("input_tokens", 0)
+            written += message.usage_metadata.get("output_tokens", 0)
+    return TokenUsage(read, written)

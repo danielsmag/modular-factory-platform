@@ -9,7 +9,9 @@
 #   mfactory-cli eval <name>
 #   mfactory-cli agents deploy <name>
 #
-# The model's key is ANTHROPIC_API_KEY in your shell's environment, never in this file.
+# The model's key is never in this file. `eval` reads ANTHROPIC_API_KEY (or OPENAI_API_KEY) from your shell's
+# environment. Jobs read it from a connection in Settings (`anthropic_default`, `openai_default`, or the one `key:` names),
+# else from the same variable in the worker's .env.
 
 schema: 1
 description: Sorts a new ticket.
@@ -17,6 +19,14 @@ model: anthropic:claude-sonnet-5-5
 prompt: prompt.md                          # a file in this folder
 tools: [lookup_ticket]                     # functions in tools.py
 outcomes: [ACCEPT, NEEDS-INFO, REJECT]     # the answer ends with OUTCOME: <one of these>
+
+# Optional keys:
+#
+#   workspace: read     # none (default), read or write: tools to list, read and search the project's files and run
+#                       # commands in a copy of it. With write the worker commits what the agent changed
+#   key: my-gateway     # the connection the model's API key comes from. Default: <provider>_default, then the environment
+#   timeout_minutes: 30      # a cap on one run
+#   max_tokens_total: 500000 # a cap on the tokens one run may use
 
 # To build on an agent the app ships instead (`mfactory-cli agents list` shows them), name it and add
 # to it. Its prompt, its tools and its eval cases stay, and yours are added. The folder name may be

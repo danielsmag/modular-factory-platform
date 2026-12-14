@@ -19,6 +19,7 @@ Every request but `/health` carries `Authorization: Bearer <token>`. Errors are 
 | `GET /workspaces/{id}/tree[?base=1]` | Each file's `path`, git `mode` and git blob id (`sha`), without `.git/` and what a `.gitignore` names. With `base`: as unpacked |
 | `GET /workspaces/{id}/files?path=` | A file's bytes; a symlink gives its target |
 | `PUT /workspaces/{id}/files?path=` | Makes or replaces a file, and the folders above it |
+| `DELETE /workspaces/{id}/files?path=` | Deletes a file or a symlink; a folder is refused |
 | `POST /workspaces/{id}/run` | `{"argv": [...]}` or `{"shell": "..."}`, `"timeout"` (seconds), `"output_kb"`. Gives `exit_code`, `timed_out`, `output` (the end of it) and `truncated` |
 | `DELETE /workspaces/{id}` | Removes it and every process of its user. Nothing to remove is fine |
 

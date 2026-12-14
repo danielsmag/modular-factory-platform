@@ -10,12 +10,21 @@ import threading
 from pathlib import Path
 from types import FrameType
 
-from mfactory_agents import AgentLoader
+from mfactory_agents import AgentLoader, AgentSpec
 from mfactory_agents.langgraph_runner import LangGraphRunner
 from mfactory_agents.store import AgentStore, agent_store_state
+from mfactory_connections import GitHubConnectionTokens, ModelKey, ModelKeys, connections_state
 from mfactory_core.errors import FactoryError
+from mfactory_core.github import HttpGitHubClient
+from mfactory_core.home import PlatformSettings, find_home, load_platform_settings
+from mfactory_core.home_source import github_tokens
 from mfactory_core.jobs import JobStore, job_store_state
+from mfactory_core.projects import build_project_loader
+from mfactory_worker.sandbox_client import SandboxClient
 from mfactory_worker.worker import Worker
+from mfactory_worker.workspace_runs import HomeSubscriptions, WorkspaceRuns
+
+SANDBOX_TOKEN_ENV = "MFACTORY_SANDBOX_TOKEN"
 
 
 def main() -> int:
@@ -26,18 +35,66 @@ def main() -> int:
         return 1
     store: JobStore = jobs.store
     agents: AgentStore = deployments.store
+    try:
+        home: Path = find_home(Path.cwd(), os.environ)
+        settings: PlatformSettings = load_platform_settings(home, os.environ)
+    except FactoryError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    connections = connections_state(home, os.environ)
+    keys = ModelKeys(connections, os.environ)
+    github = HttpGitHubClient(
+        settings.github.api_url,
+        github_tokens(os.environ, settings.github.api_url, GitHubConnectionTokens(connections)),
+    )
+    token: str = os.environ.get(SANDBOX_TOKEN_ENV, "")
+    sandbox: SandboxClient | None = (
+        SandboxClient(
+            settings.sandbox.url,
+            token,
+            command_timeout_seconds=settings.sandbox.command_timeout_seconds,
+            output_kb=settings.sandbox.output_kb,
+        )
+        if token
+        else None
+    )
+    workspaces = WorkspaceRuns(
+        sandbox,
+        github,
+        github,
+        HomeSubscriptions(home, build_project_loader(home)),
+        store,
+        workspace_hours=settings.sandbox.workspace_hours,
+        public_url=settings.issues.public_url,
+    )
     stop = threading.Event()
 
     def stop_after_this_job(signum: int, frame: FrameType | None) -> None:
         stop.set()
+
+    def model_key(agent: AgentSpec) -> ModelKey | None:
+        return keys.find(agent.provider, agent.key)
 
     signal.signal(signal.SIGTERM, stop_after_this_job)
     signal.signal(signal.SIGINT, stop_after_this_job)
     name: str = f"{socket.gethostname()}:{os.getpid()}"
     try:
         with tempfile.TemporaryDirectory(prefix="mfactory-agents-") as snapshots:
-            worker = Worker(name, store, agents, AgentLoader(), LangGraphRunner(), os.environ, Path(snapshots))
-            logging.getLogger("mfactory.worker").info("%s is waiting for jobs", name)
+            worker = Worker(
+                name,
+                store,
+                agents,
+                AgentLoader(),
+                LangGraphRunner(keys=model_key),
+                os.environ,
+                Path(snapshots),
+                keys=keys,
+                workspaces=workspaces,
+            )
+            log = logging.getLogger("mfactory.worker")
+            log.info("%s is waiting for jobs", name)
+            if sandbox is None:
+                log.warning("%s is not set: agents that work on a project's files will wait", SANDBOX_TOKEN_ENV)
             worker.run_forever(stop)
     except FactoryError as e:
         print(f"Error: {e}", file=sys.stderr)

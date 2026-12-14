@@ -223,6 +223,19 @@ class Workspaces:
                     os.fchown(file_fd, info.uid, info.uid)
                 file.write(data)
 
+    def remove(self, workspace: str, path: str) -> None:
+        """Delete a file, or a symlink without following it. A folder is refused."""
+        *folders, name = _parts(path)
+        info: _Info = self._info(workspace)
+        with _Folder(self._repo_fd(workspace), folders, create=False, owner=info.uid) as fd:
+            try:
+                status: os.stat_result = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                raise NotFoundError(f"{path}: no such file") from None
+            if stat.S_ISDIR(status.st_mode):
+                raise BadRequestError(f"{path} is a folder: only files are deleted")
+            os.unlink(name, dir_fd=fd)
+
     # ---- commands ----
 
     def run(self, workspace: str, argv: Sequence[str], timeout: float, output_kb: int) -> RunResult:

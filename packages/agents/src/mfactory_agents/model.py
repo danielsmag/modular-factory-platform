@@ -17,6 +17,10 @@ from mfactory_core.errors import FactoryError
 type AgentKind = Literal["default", "extends", "custom"]
 """``default`` ships with the app; ``extends`` is a home folder on top of a default; ``custom`` stands alone."""
 
+type WorkspaceMode = Literal["none", "read", "write"]
+"""What an agent may do with the project's files: ``none`` answers from text, ``read`` looks around and runs commands in
+a workspace, ``write`` also changes files there, and the worker commits the changes."""
+
 BUILTIN_SOURCE: Final = "built-in"
 """The ``source`` of a default agent."""
 DEFAULT_MAX_STEPS: Final = 25
@@ -60,7 +64,8 @@ class AgentSpec:
     kind: AgentKind
     description: str
     model: str
-    """``provider:model``, as LangChain names it. The key comes from the environment, never from the agent."""
+    """``provider:model``, as LangChain names it. The key comes from a connection or the environment, never from the
+    agent."""
     base_prompt: str
     """The prompt: a default's own, or the one the folder gives."""
     extra_prompt: str
@@ -79,6 +84,18 @@ class AgentSpec:
     """The draft's folder, where ``tools.py`` is run from. None for a default."""
     tools_source: str = ""
     """The text of ``tools.py``: part of what a deployment is, so editing a tool changes ``content_hash``."""
+    workspace: WorkspaceMode = "none"
+    key: str | None = None
+    """The id of the connection the model's API key comes from. None: ``<provider>_default``, else the environment."""
+    timeout_minutes: int | None = None
+    """The longest one run may take. None: no cap."""
+    max_tokens_total: int | None = None
+    """The most tokens (read and written, over every model call) one run may use. None: no cap."""
+
+    @property
+    def provider(self) -> str:
+        """The ``provider`` of ``provider:model``."""
+        return self.model.partition(":")[0]
 
     @property
     def prompt(self) -> str:
@@ -100,6 +117,17 @@ class AgentSpec:
             "tools_source": self.tools_source,
             "outcomes": list(self.outcomes),
             "max_steps": self.max_steps,
+        }
+        # Only what an agent sets: a deployment made before these keys existed keeps its hash.
+        document |= {
+            name: value
+            for name, value in (
+                ("workspace", self.workspace if self.workspace != "none" else None),
+                ("key", self.key),
+                ("timeout_minutes", self.timeout_minutes),
+                ("max_tokens_total", self.max_tokens_total),
+            )
+            if value is not None
         }
         text: str = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         return hashlib.sha256(text.encode()).hexdigest()

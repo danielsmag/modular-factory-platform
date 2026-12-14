@@ -1,15 +1,32 @@
-"""The worker: runs a step's deployed agent, waits at a step it cannot run, escalates a step that keeps failing."""
+"""The worker: runs a step's deployed agent, waits at a step it cannot run, escalates a step that keeps failing.
 
+An agent with a workspace works on the job's repository in the sandbox, and what it changes is committed.
+"""
+
+import io
+import tarfile
+import threading
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import BinaryIO
 
+import pytest
 from fakes import MemoryJobStore
 
-from mfactory_agents import AgentLoader, AgentResult, AgentSpec, agent_from_deployment, spec_json
+from mfactory_agents import AgentLoader, AgentResult, AgentSpec, ToolCall, agent_from_deployment, spec_json
+from mfactory_agents.runner import AgentTool
 from mfactory_agents.store import Deployment
-from mfactory_core.jobs import Job, JobFile, input_text, start
+from mfactory_core.github import NewTreeEntry, PullRequest
+from mfactory_core.jobs import IssueRef, Job, JobFile, input_text, move, start
 from mfactory_core.pipes import Pipeline, load_pipes
-from mfactory_worker import Worker, WorkerSettings
+from mfactory_core.projects import Subscription
+from mfactory_core.usage import TokenUsage
+from mfactory_sandbox import Workspaces, make_server
+from mfactory_worker import SandboxClient, SandboxError, Worker, WorkerSettings
+from mfactory_worker.workspace_runs import WorkspaceRuns
 
 
 class Clock:
@@ -103,3 +120,177 @@ def test_the_worker_runs_intake_then_waits_at_a_step_with_no_agent(tmp_path: Pat
         "did not end with OUTCOME" in escalated.history[-1].reason and "failed 3 times" in escalated.history[-1].reason
     )
     assert input_text(job, [JobFile("intake.md", "intake", "ok", clock())]).endswith("### intake.md\n\nok\n")
+
+
+# ---- an agent that works on the job's repository ----
+
+
+class FakeGitHub:
+    """One repository, acme/shop: ``main`` is at commit ``c1``. Keeps what it is asked to make."""
+
+    FILES: dict[str, bytes] = {"README.md": b"# Shop\n", "AGENTS.md": b"Run the tests."}
+
+    def __init__(self) -> None:
+        self.tarballs: list[str] = []
+        self.blobs: dict[str, bytes] = {}
+        self.trees: list[tuple[str, list[NewTreeEntry]]] = []
+        self.commits: list[tuple[str, str, list[str]]] = []
+        self.refs: dict[str, str] = {}
+        self.pulls: list[dict[str, object]] = []
+
+    def head(self, repo: str, branch: str | None) -> str:
+        return "c1"
+
+    def default_branch(self, repo: str) -> str:
+        return "main"
+
+    def commit_tree(self, repo: str, commit: str) -> str:
+        return "t1"
+
+    def tarball(self, repo: str, commit: str, out: BinaryIO) -> None:
+        self.tarballs.append(commit)
+        with tarfile.open(fileobj=out, mode="w:gz") as tar:
+            for path, data in self.FILES.items():
+                member = tarfile.TarInfo(f"acme-shop-{commit}/{path}")
+                member.size = len(data)
+                tar.addfile(member, io.BytesIO(data))
+
+    def blob(self, repo: str, sha: str) -> bytes:
+        return self.blobs[sha]
+
+    def create_blob(self, repo: str, content: bytes) -> str:
+        sha = f"blob{len(self.blobs) + 1}"
+        self.blobs[sha] = content
+        return sha
+
+    def create_tree(self, repo: str, base_tree: str, entries: Sequence[NewTreeEntry]) -> str:
+        self.trees.append((base_tree, list(entries)))
+        return f"t{len(self.trees) + 1}"
+
+    def create_commit(self, repo: str, message: str, tree: str, parents: Sequence[str]) -> str:
+        self.commits.append((message, tree, list(parents)))
+        return f"c{len(self.commits) + 1}"
+
+    def ref(self, repo: str, branch: str) -> str | None:
+        return self.refs.get(branch)
+
+    def create_ref(self, repo: str, branch: str, commit: str) -> None:
+        self.refs[branch] = commit
+
+    def update_ref(self, repo: str, branch: str, commit: str) -> None:
+        self.refs[branch] = commit
+
+    def compare_diff(self, repo: str, base: str, head: str) -> str:
+        return "".join(f"+++ b/{e.path}\n" for _, entries in self.trees for e in entries)
+
+    def create_pull(self, repo: str, *, head: str, base: str, title: str, body: str, draft: bool) -> PullRequest:
+        self.pulls.append({"head": head, "base": base, "title": title, "body": body, "draft": draft})
+        return PullRequest(12, f"https://github.com/{repo}/pull/12")
+
+
+class Shop:
+    """The one project the home follows."""
+
+    def get(self, project: str) -> Subscription:
+        return Subscription(name="shop", repo="acme/shop", file="projects/shop.yaml", branch="main")
+
+
+class Builder:
+    """Stands in for the model: writes a file with the `write_file` tool it was given, or none, and says READY."""
+
+    def __init__(self, writes: bool = True) -> None:
+        self.writes = writes
+        self.asked: list[tuple[str, str, list[str]]] = []
+
+    def run(self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = ()) -> AgentResult:
+        named = {tool.__name__: tool for tool in tools}
+        self.asked.append((agent.name, text, sorted(named)))
+        calls: tuple[ToolCall, ...] = ()
+        if self.writes:
+            assert named["write_file"]("hello.py", "print('hello')\n") == "wrote hello.py: 1 lines"
+            assert "AGENTS.md" in named["list_files"](".")
+            calls = (ToolCall("write_file", {"path": "hello.py"}),)
+        return AgentResult("Added hello.py.\nOUTCOME: READY", "READY", calls, TokenUsage(1200, 300))
+
+
+@contextmanager
+def serving(root: Path) -> Iterator[SandboxClient]:
+    server = make_server(Workspaces(root, isolate=False), "s" * 32, "127.0.0.1", 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield SandboxClient(f"http://127.0.0.1:{server.server_address[1]}", "s" * 32)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_build_commits_to_the_jobs_branch_and_opens_a_draft_pr(tmp_path: Path) -> None:
+    clock = Clock()
+    jobs = MemoryJobStore(clock)
+    pipe: Pipeline = load_pipes(tmp_path).get("default")
+    issue = IssueRef(7, "https://github.com/acme/shop/issues/7", "noa")
+    at_build: Job = move(
+        move(start(pipe, project="shop", title="Printing fails", text="Page 2 is blank.", issue=issue), pipe, "ACCEPT"),
+        pipe,
+        "DONE",  # the spec approval is switched off: the job passes it
+    )
+    assert at_build.step == "build"
+    job: Job | None = jobs.create(at_build)
+    assert job is not None
+
+    github, builder = FakeGitHub(), Builder()
+    with serving(tmp_path / "workspaces") as sandbox:
+        runs = WorkspaceRuns(sandbox, github, github, Shop(), jobs, public_url="http://127.0.0.1:4747")
+        worker = Worker(
+            "w1",
+            jobs,
+            Deployed(),
+            AgentLoader(),
+            builder,
+            {"ANTHROPIC_API_KEY": "k"},
+            tmp_path / "snapshots",
+            WorkerSettings(),
+            clock,
+            workspaces=runs,
+        )  # type: ignore[arg-type]  # Deployed is the half of AgentStore the worker uses
+
+        assert worker.run_one() is True
+
+        # The default `build` agent had the workspace tools, and the step's rules files (its own user file left out).
+        name, text, tools = builder.asked[0]
+        assert name == "build" and "write_file" in tools and "run" in tools and "diff" in tools
+        assert "## Rules files" in text and "AGENTS.md" in text and "user:" not in text
+
+        # The change is a commit on the job's branch on top of main's, and a draft pull request closes the issue.
+        built: Job = jobs.rows[job.id]
+        assert (built.step, built.branch, built.head_sha, built.pr_number) == ("gate", "factory/shop-1", "c2", 12)
+        assert built.pr_url == "https://github.com/acme/shop/pull/12"
+        assert github.tarballs == ["c1"] and github.refs == {"factory/shop-1": "c2"}
+        assert github.commits[0][1:] == ("t2", ["c1"]) and github.commits[0][0].startswith("Printing fails")
+        assert [(e.path, e.mode) for e in github.trees[0][1]] == [("hello.py", "100644")]
+        assert github.blobs["blob1"] == b"print('hello')\n"
+        [pull] = github.pulls
+        assert (pull["head"], pull["base"], pull["draft"]) == ("factory/shop-1", "main", True)
+        assert str(pull["body"]).startswith("Closes #7\n") and "http://127.0.0.1:4747/#/jobs/1" in str(pull["body"])
+        assert "OUTCOME" not in str(pull["body"]) and "Added hello.py." in str(pull["body"])
+
+        # The step's answer and the branch's diff are files for the steps that follow; the tokens are on the history.
+        files = {f.name: f.body for f in jobs.files(job.id)}
+        assert files["build.md"].endswith("OUTCOME: READY") and "+++ b/hello.py" in files["diff.md"]
+        last = built.history[-1]
+        assert (last.by, last.usage) == ("agent:build", TokenUsage(1200, 300))
+        assert "committed c2 to factory/shop-1" in last.reason and "opened draft pull request #12" in last.reason
+
+        # The workspace is gone from the sandbox once the step is over.
+        with pytest.raises(SandboxError, match="no workspace"):
+            sandbox.tree("job-1-v1-build")
+
+        # A build that says READY and changed no file is BLOCKED, and nothing is committed.
+        idle: Job | None = jobs.create(replace(at_build, issue=None))  # made by hand: an issue gives one job
+        assert idle is not None
+        builder.writes = False
+        assert worker.run_one() is True
+        blocked: Job = jobs.rows[idle.id]
+        assert (blocked.step, blocked.history[-1].reason) == ("escalated", "the build changed no file")
+        assert len(github.commits) == 1 and blocked.branch is None

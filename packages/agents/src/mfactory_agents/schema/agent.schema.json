@@ -21,7 +21,11 @@
     "model": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]*:\\S+$",
-      "description": "provider:model, such as anthropic:claude-sonnet-5-5. Required without extends. The key is read from the environment (ANTHROPIC_API_KEY), never from this file."
+      "description": "provider:model, such as anthropic:claude-sonnet-5-5 or openai:gpt-5. Required without extends. The API key is never in this file: it comes from the connection named by key, else <provider>_default, else the environment (ANTHROPIC_API_KEY, OPENAI_API_KEY)."
+    },
+    "key": {
+      "$ref": "#/$defs/connection_id",
+      "description": "The id of the connection the model's API key comes from: an llm or an anthropic connection. Default: <provider>_default, else the environment."
     },
     "prompt": {
       "$ref": "#/$defs/file",
@@ -51,6 +55,20 @@
       "type": "integer",
       "minimum": 1,
       "description": "The most graph steps one run may take: a model call or a tool call each. Default 25."
+    },
+    "workspace": {
+      "enum": ["none", "read", "write"],
+      "description": "What the agent may do with the project's files. none (the default): it answers from the text it is given. read: it gets tools to list, read and search files and to run commands in a copy of the repository. write: it can also change files there, and the worker commits the changes to the job's branch."
+    },
+    "timeout_minutes": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The longest one run may take. A run over it fails, and is retried, then escalated."
+    },
+    "max_tokens_total": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The most tokens one run may use, read and written, over every model call. A run over it fails, and is retried, then escalated."
     }
   },
   "$defs": {
@@ -63,6 +81,11 @@
       "type": "string",
       "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
       "description": "A Python function name."
+    },
+    "connection_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+      "description": "A connection's id: lowercase letters, digits, _ and -."
     },
     "outcome": {
       "type": "string",

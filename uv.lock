@@ -859,6 +859,7 @@ run = [
     { name = "agentevals" },
     { name = "langchain" },
     { name = "langchain-anthropic" },
+    { name = "langchain-openai" },
     { name = "langgraph" },
     { name = "openevals" },
 ]
@@ -868,6 +869,7 @@ requires-dist = [
     { name = "agentevals", marker = "extra == 'run'", specifier = ">=0.0.9" },
     { name = "langchain", marker = "extra == 'run'", specifier = ">=1.6" },
     { name = "langchain-anthropic", marker = "extra == 'run'", specifier = ">=1.9" },
+    { name = "langchain-openai", marker = "extra == 'run'", specifier = ">=1.8" },
     { name = "langgraph", marker = "extra == 'run'", specifier = ">=1.3" },
     { name = "mfactory-core", editable = "packages/core" },
     { name = "openevals", marker = "extra == 'run'", specifier = ">=0.2.6" },
@@ -1018,12 +1020,14 @@ version = "0.0.0"
 source = { editable = "packages/worker" }
 dependencies = [
     { name = "mfactory-agents", extra = ["run"] },
+    { name = "mfactory-connections" },
     { name = "mfactory-core" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "mfactory-agents", extras = ["run"], editable = "packages/agents" },
+    { name = "mfactory-connections", editable = "packages/connections" },
     { name = "mfactory-core", editable = "packages/core" },
 ]
 

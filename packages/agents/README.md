@@ -72,6 +72,34 @@ cases:
 
 The editor can check both files against `schema/agent.schema.json` and `schema/cases.schema.json`.
 
+## Working on the project's files
+
+An agent answers from the text it is given, unless its `agent.yaml` says it may look at the project:
+
+```yaml
+workspace: write           # none (the default), read or write
+key: my-gateway            # the connection the model's API key comes from (see below)
+timeout_minutes: 30        # a cap on one run
+max_tokens_total: 2000000  # a cap on the tokens one run may use, read and written
+```
+
+With `workspace: read` or `write`, the worker opens a copy of the job's repository in the sandbox and gives the run these
+tools (`workspace_tools.py`): `list_files`, `read_file` (by line range), `search`, `run` (a shell command in the
+repository's root, such as its tests) and `diff`; with `write` also `write_file`, `edit_file` (replace one exact match)
+and `delete_file`. Each answer is cut to a size a model can read, and a failure in the workspace is an answer, not an
+error, so the model can try something else. The agent never commits: the worker commits what a `write` agent changed
+and opens a pull request ([packages/worker](../worker/README.md)). A run that passes `timeout_minutes` or
+`max_tokens_total` fails, and a failed run is retried, then escalated, as for any agent.
+
+The default **`build`** agent is the one that makes a change: `workspace: write`, outcomes `READY` and `BLOCKED`, 150
+steps, 30 minutes, 2 million tokens. To change it, make `agents/build/` in the home with `extends: build`: an `extra_prompt`
+with the project's way of working, another `model`, or other caps.
+
+The model's **key** is looked up when a run starts, not written in the file: the connection named by `key:`, else the
+connection `<provider>_default` (`anthropic_default`, `openai_default`), else the provider's environment variable
+(`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`). A connection is an `anthropic` one, or an `llm` one with a `provider` (`openai`),
+a key, and a base URL for a gateway or a local model. `mfactory-cli` has no connections, so it reads the environment only.
+
 ## Deploy
 
 Editing a file changes only the draft. The system keeps using the last deployed snapshot until the
@@ -113,7 +141,7 @@ The tables come from Alembic revision `0002` in `packages/core`, applied by `mfa
   default's replaces it. `pass_rate` is the folder's, else the default's.
 - When the spec declares `outcomes`, the agent ends its answer with `OUTCOME: <NAME>`; the runner adds
   that instruction to the prompt.
-- Model keys come from the environment (`ANTHROPIC_API_KEY`), never from `agent.yaml`.
+- Model keys come from a connection or the environment, never from `agent.yaml`. `key` names a connection, not a key.
 - A broken agent is reported and the others still load. A broken draft keeps its name: it does not
   fall back to the default it would have replaced.
 - **The API never imports `tools.py`.** Reading an agent lists the tools with `ast`; only the CLI's
@@ -129,11 +157,12 @@ LangGraph. Running them is the `run` extra, `mfactory-agents[run]`, which `mfact
 | `model.py` | `AgentSpec`, `AgentSet`, `EvalCase`, `AgentError`; frozen dataclasses. `content_hash` says what an agent does |
 | `loader.py` | `AgentLoader`: the defaults from package resources, the drafts from the home, `extends` merged |
 | `tools.py` | tool names and problems with `ast` (safe); importing the functions (runner only) |
-| `runner.py` | the `AgentRunner` protocol, `AgentResult`, `OUTCOME:` parsing |
-| `langgraph_runner.py` | `LangGraphRunner`: the only module that imports LangGraph |
+| `runner.py` | the `AgentRunner` protocol (a run takes tools of its own), `AgentResult` with its `usage`, `OUTCOME:` parsing |
+| `langgraph_runner.py` | `LangGraphRunner`: the only module that imports LangGraph. Checks the caps between steps |
+| `workspace_tools.py` | the tools of an agent with a `workspace`, over a `WorkspaceAccess` the worker provides |
 | `evals.py` | `EvalRunner`, `EvalReport`, and the `Judge` and `TrajectoryChecker` protocols |
 | `records.py` | an eval report as JSON: what the CLI posts and the platform stores |
 | `store.py` | `AgentStore` and `PostgresAgentStore`: deployments and eval runs |
 | `deploy.py` | `Deployer`, `status_of`: a draft becomes the agent's next version |
 | `scorers.py` | the two protocols over `openevals` (the judge) and `agentevals` (tool calls) |
-| `builtin/` | the default agents: `reviewer` and `intake`, whose outcomes match the default pipe |
+| `builtin/` | the default agents: `intake`, `reviewer` and `build`, whose outcomes match the default pipe |

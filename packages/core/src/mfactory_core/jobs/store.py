@@ -43,6 +43,7 @@ from mfactory_core.jobs.model import (
     JobFile,
     Outgoing,
 )
+from mfactory_core.usage import TokenUsage
 
 JOBS_TABLE: Final = "mfactory_jobs"
 FILES_TABLE: Final = "mfactory_job_files"
@@ -50,7 +51,8 @@ NUMBERS_TABLE: Final = "mfactory_job_numbers"
 OUTBOX_TABLE: Final = "mfactory_job_outbox"
 _COLUMNS: Final = (
     "id, project, pipe, pipe_digest, pipe_declaration, title, text, status, step, step_type, created_at, "
-    "taken, history, attempts, note, version, finished_at, number, issue_number, issue_url, issue_author"
+    "taken, history, attempts, note, version, finished_at, number, issue_number, issue_url, issue_author, "
+    "branch, head_sha, pr_number, pr_url"
 )
 _LIMIT: Final = 500
 
@@ -106,6 +108,24 @@ class JobStore(Protocol):
         """
         ...
 
+    def record(
+        self,
+        job_id: int,
+        worker: str,
+        *,
+        branch: str | None = None,
+        head_sha: str | None = None,
+        pr_number: int | None = None,
+        pr_url: str | None = None,
+    ) -> bool:
+        """Keep what a build has made so far on the job, without moving it or letting go of the claim.
+
+        Only the values given are written. A build calls it as soon as its commit and its pull request exist, so a
+        retry after a failure builds on them instead of making them again. False when the worker no longer holds the
+        job: a person moved it meanwhile.
+        """
+        ...
+
     def outbox(self, limit: int = 50) -> list[Outgoing]:
         """The comments not yet written on their issues, oldest first."""
         ...
@@ -152,6 +172,9 @@ def history_to_json(history: Sequence[HistoryEntry]) -> list[dict[str, Any]]:
             "reason": entry.reason,
             "by": entry.by,
             "skipped": entry.skipped,
+            "usage": None
+            if entry.usage is None
+            else {"input_tokens": entry.usage.input_tokens, "output_tokens": entry.usage.output_tokens},
         }
         for entry in history
     ]
@@ -167,6 +190,7 @@ def history_from_json(rows: Sequence[Mapping[str, Any]]) -> tuple[HistoryEntry, 
             reason=row.get("reason", ""),
             by=row.get("by"),
             skipped=bool(row.get("skipped", False)),
+            usage=TokenUsage(**row["usage"]) if row.get("usage") else None,
         )
         for row in rows
     )
@@ -175,9 +199,17 @@ def history_from_json(rows: Sequence[Mapping[str, Any]]) -> tuple[HistoryEntry, 
 def _job(row: Sequence[Any]) -> Job:
     values: list[Any] = list(row)
     values[12] = history_from_json(values[12])  # history
-    number, issue_number, issue_url, issue_author = values[17:]
+    number, issue_number, issue_url, issue_author, branch, head_sha, pr_number, pr_url = values[17:]
     issue: IssueRef | None = None if issue_number is None else IssueRef(issue_number, issue_url, issue_author)
-    return Job(*values[:17], number=number, issue=issue)
+    return Job(
+        *values[:17],
+        number=number,
+        issue=issue,
+        branch=branch,
+        head_sha=head_sha,
+        pr_number=pr_number,
+        pr_url=pr_url,
+    )
 
 
 class PostgresJobStore:
@@ -279,8 +311,8 @@ class PostgresJobStore:
             # A move also releases the job: the worker that held it is done, or a person moved it past the worker.
             row = db.execute(
                 f"""UPDATE {JOBS_TABLE} SET status = %s, step = %s, step_type = %s, taken = %s, history = %s,
-                attempts = %s, note = %s, finished_at = %s, version = version + 1, updated_at = now(),
-                run_after = now(), claimed_by = NULL, claimed_until = NULL
+                attempts = %s, note = %s, finished_at = %s, branch = %s, head_sha = %s, pr_number = %s, pr_url = %s,
+                version = version + 1, updated_at = now(), run_after = now(), claimed_by = NULL, claimed_until = NULL
                 WHERE id = %s AND version = %s RETURNING version""",
                 (
                     job.status,
@@ -291,6 +323,10 @@ class PostgresJobStore:
                     job.attempts,
                     job.note,
                     job.finished_at,
+                    job.branch,
+                    job.head_sha,
+                    job.pr_number,
+                    job.pr_url,
                     job.id,
                     job.version,
                 ),
@@ -358,6 +394,25 @@ class PostgresJobStore:
                 claimed_until = NULL WHERE id = %s AND claimed_by = %s""",
                 (note, run_after, attempts, job_id, worker),
             )
+
+    def record(
+        self,
+        job_id: int,
+        worker: str,
+        *,
+        branch: str | None = None,
+        head_sha: str | None = None,
+        pr_number: int | None = None,
+        pr_url: str | None = None,
+    ) -> bool:
+        with self._db() as db:
+            row = db.execute(
+                f"""UPDATE {JOBS_TABLE} SET branch = COALESCE(%s, branch), head_sha = COALESCE(%s, head_sha),
+                pr_number = COALESCE(%s, pr_number), pr_url = COALESCE(%s, pr_url)
+                WHERE id = %s AND claimed_by = %s AND claimed_until >= now() RETURNING id""",
+                (branch, head_sha, pr_number, pr_url, job_id, worker),
+            ).fetchone()
+        return row is not None
 
     def outbox(self, limit: int = 50) -> list[Outgoing]:
         with self._db() as db:

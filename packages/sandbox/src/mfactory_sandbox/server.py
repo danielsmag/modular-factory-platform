@@ -6,6 +6,7 @@
     GET    /workspaces/{id}/tree[?base=1]    the files: path, git mode, git blob id. ``base``: as uploaded
     GET    /workspaces/{id}/files?path=      a file's bytes
     PUT    /workspaces/{id}/files?path=      body: the file's bytes
+    DELETE /workspaces/{id}/files?path=      deletes a file (not a folder)
     POST   /workspaces/{id}/run              {"argv": [...]} or {"shell": "..."}, "timeout", "output_kb"
     DELETE /workspaces/{id}
 """
@@ -107,6 +108,9 @@ class _Handler(BaseHTTPRequestHandler):
                     self._send(200, work.read(workspace, _one(query, "path")), "application/octet-stream")
                 case ("PUT", "files"):
                     work.write(workspace, _one(query, "path"), self._upload(MAX_FILE_BYTES).read())
+                    self._send(204)
+                case ("DELETE", "files"):
+                    work.remove(workspace, _one(query, "path"))
                     self._send(204)
                 case ("POST", "run"):
                     self._run(workspace)

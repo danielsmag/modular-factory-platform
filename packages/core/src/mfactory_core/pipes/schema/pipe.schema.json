@@ -254,8 +254,15 @@
           "type",
           "enabled",
           "skip",
-          "on"
+          "on",
+          "manual"
         ]
+      },
+      "properties": {
+        "manual": {
+          "type": "boolean",
+          "description": "A person does this step on the Jobs page, with the step's outcomes. No executor runs."
+        }
       }
     },
     "agentStep": {
@@ -265,6 +272,8 @@
           "enabled",
           "skip",
           "on",
+          "manual",
+          "pr",
           "role",
           "instructions",
           "instructions_file",
@@ -319,6 +328,18 @@
         },
         "models": {
           "$ref": "#/$defs/stepModels"
+        },
+        "manual": {
+          "type": "boolean",
+          "description": "A person does this step on the Jobs page, with the step's outcomes. No executor runs."
+        },
+        "pr": {
+          "enum": [
+            "draft",
+            "ready",
+            "none"
+          ],
+          "description": "For a step whose agent changes files: open the pull request as a draft (the default), as ready for review, or not at all."
         }
       }
     },
@@ -329,6 +350,7 @@
           "enabled",
           "skip",
           "on",
+          "manual",
           "who",
           "shows",
           "ask",
@@ -355,6 +377,10 @@
             "commands",
             "tool"
           ]
+        },
+        "manual": {
+          "type": "boolean",
+          "description": "A person does this step on the Jobs page, with the step's outcomes. No executor runs."
         }
       }
     },
@@ -365,6 +391,7 @@
           "enabled",
           "skip",
           "on",
+          "manual",
           "after",
           "commands",
           "agent",
@@ -428,6 +455,10 @@
         },
         "port": {
           "type": "boolean"
+        },
+        "manual": {
+          "type": "boolean",
+          "description": "A person does this step on the Jobs page, with the step's outcomes. No executor runs."
         }
       }
     },
@@ -438,6 +469,8 @@
           "enabled",
           "skip",
           "on",
+          "manual",
+          "pr",
           "role",
           "instructions",
           "instructions_file",
@@ -466,6 +499,18 @@
       "properties": {
         "models": {
           "$ref": "#/$defs/stepModels"
+        },
+        "manual": {
+          "type": "boolean",
+          "description": "A person does this step on the Jobs page, with the step's outcomes. No executor runs."
+        },
+        "pr": {
+          "enum": [
+            "draft",
+            "ready",
+            "none"
+          ],
+          "description": "For a step whose agent changes files: open the pull request as a draft (the default), as ready for review, or not at all."
         }
       }
     },

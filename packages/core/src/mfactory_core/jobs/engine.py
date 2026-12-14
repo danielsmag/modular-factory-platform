@@ -9,6 +9,8 @@ The API and the worker both call these functions and save what they return, so b
 - ``done``, ``rejected`` and ``failed`` finish the job.
 - A person who merged by hand reports ``MERGED`` at a human step. The job continues from the merge step's
   ``MERGED`` edge, as if that step had run, or finishes as ``done`` when the pipe has no merge step.
+- A step with ``manual: true`` is done by a person: the job waits there, as at a human step, so no worker claims
+  it, and the person ends it with one of the step's own outcomes.
 """
 
 from dataclasses import replace
@@ -18,6 +20,7 @@ from typing import Final
 from mfactory_core.jobs.model import END_STEP_TYPE, HistoryEntry, IssueRef, Job, JobError, JobStatus, OutcomeError
 from mfactory_core.pipes.graph import END_STATES, live_edges
 from mfactory_core.pipes.model import Edge, Pipeline, Step
+from mfactory_core.usage import TokenUsage
 
 MERGED_BY_HAND: Final = "MERGED"
 
@@ -62,9 +65,19 @@ def outcomes(job: Job, pipeline: Pipeline) -> list[str]:
 
 
 def move(
-    job: Job, pipeline: Pipeline, outcome: str, *, reason: str = "", by: str | None = None, at: datetime | None = None
+    job: Job,
+    pipeline: Pipeline,
+    outcome: str,
+    *,
+    reason: str = "",
+    by: str | None = None,
+    usage: TokenUsage | None = None,
+    at: datetime | None = None,
 ) -> Job:
-    """The job after its step ends with ``outcome``. Raises OutcomeError for an outcome the step does not take."""
+    """The job after its step ends with ``outcome``. Raises OutcomeError for an outcome the step does not take.
+
+    ``usage`` is what the step's agent used, kept in the history entry.
+    """
     when: datetime = at or datetime.now(UTC)
     allowed: list[str] = outcomes(job, pipeline)
     if outcome not in allowed:
@@ -87,7 +100,7 @@ def move(
         reason = f"max {edge.max} reached for {key}" + (f": {reason}" if reason else "")
     else:
         taken[key] = taken.get(key, 0) + 1
-    entry = HistoryEntry(step=job.step, outcome=outcome, to=target, at=when, reason=reason, by=by)
+    entry = HistoryEntry(step=job.step, outcome=outcome, to=target, at=when, reason=reason, by=by, usage=usage)
     return _enter(replace(job, taken=taken, history=(*job.history, entry)), pipeline, target, when)
 
 
@@ -126,4 +139,5 @@ def _enter(job: Job, pipeline: Pipeline, name: str, at: datetime) -> Job:
         status: JobStatus = name  # type: ignore[assignment]  # END_STATES are the end statuses
         return replace(moved, step=name, step_type=END_STEP_TYPE, status=status, finished_at=at)
     step_type: str = pipeline.steps[name].type
-    return replace(moved, step=name, step_type=step_type, status="waiting" if step_type == "human" else "running")
+    by_a_person: bool = step_type == "human" or pipeline.steps[name].options.get("manual") is True
+    return replace(moved, step=name, step_type=step_type, status="waiting" if by_a_person else "running")

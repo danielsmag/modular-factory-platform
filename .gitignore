@@ -5,6 +5,7 @@ __pycache__/
 .ruff_cache/
 dist/
 build/
+!packages/agents/src/mfactory_agents/builtin/build/
 *.egg-info/
 node_modules/
 .env

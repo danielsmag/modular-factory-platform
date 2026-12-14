@@ -18,8 +18,9 @@
 #   MFACTORY_SANDBOX_TOKEN the password between the worker and the sandbox (the only secret the sandbox has)
 #   MFACTORY_GITHUB_TOKEN  reads private repositories, and more than GitHub's 60 requests an hour. An organization
 #                          that allows only GitHub Apps adds a github_app connection in Settings instead
-#   ANTHROPIC_API_KEY      lets the worker run the default agents. Without it a job waits at an agent step,
-#                          with the reason shown on the job
+#   ANTHROPIC_API_KEY      lets the worker run the default agents. Without it (or an anthropic_default or
+#                          openai_default connection in Settings) a job waits at an agent step, with the reason
+#                          shown on the job. OPENAI_API_KEY is the same for a model from openai
 #   MFACTORY_PORT          the port on this machine (default 4747)
 #   MFACTORY_IMAGE         another image, such as one built from a checkout: docker build -t mfactory:dev .
 #   MFACTORY_SANDBOX_IMAGE another sandbox image: make sandbox-image, or one built FROM the release's with more tools
@@ -31,6 +32,7 @@ x-mfactory-env: &mfactory-env
   MFACTORY_FERNET_KEY: ${MFACTORY_FERNET_KEY:?add MFACTORY_FERNET_KEY to .env, see the top of docker-compose.yaml}
   MFACTORY_GITHUB_TOKEN: ${MFACTORY_GITHUB_TOKEN:-}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   MFACTORY_API_ALLOWED_HOSTS: 127.0.0.1,localhost
 
 x-mfactory-common: &mfactory-common

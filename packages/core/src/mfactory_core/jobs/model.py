@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any, Final, Literal
 
 from mfactory_core.errors import FactoryError
+from mfactory_core.usage import TokenUsage
 
 type JobStatus = Literal["running", "waiting", "done", "rejected", "failed"]
 """``running``: at a step a worker or a person reports on. ``waiting``: at a human step. The rest are end states."""
@@ -49,6 +50,8 @@ class HistoryEntry:
     """Who reported the outcome, as they gave it. Not checked: there is no login yet."""
     skipped: bool = False
     """The step is switched off, so the job passed through it by its ``skip`` edge."""
+    usage: TokenUsage | None = None
+    """The tokens the step's agent used, when an agent ended the step."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +94,13 @@ class Job:
     """The job's place in its project, as ``hello-world #3``. 0 until the store saves the job for the first time."""
     issue: IssueRef | None = None
     """The GitHub issue the job was made from. None for a job made by hand."""
+    branch: str | None = None
+    """The branch the job's builds commit to, ``factory/<project>-<number>``. None until the first build commits."""
+    head_sha: str | None = None
+    """The commit at the tip of ``branch`` as the platform last left it: what the checks and the merge are pinned to."""
+    pr_number: int | None = None
+    pr_url: str | None = None
+    """The pull request the first build opened for ``branch``. None before it, and when the step says ``pr: none``."""
 
     @property
     def open(self) -> bool:
