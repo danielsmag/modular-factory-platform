@@ -28,22 +28,11 @@ from mfactory_api.routes.dashboard import dashboard_router
 from mfactory_api.routes.jobs import jobs_router
 from mfactory_api.routes.v1 import v1_router
 from mfactory_api.version import package_version
-from mfactory_connections import ConnectionsError, ConnectionsState, GitHubConnectionTokens, build_connections
+from mfactory_connections import ConnectionsState, GitHubConnectionTokens, connections_state
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
-from mfactory_core.home import HomeError, load_platform_settings
 from mfactory_core.home_source import build_home_source
 from mfactory_core.jobs import JobService, JobStoreState, job_store_state
 from mfactory_mcp import build_mcp, http_app
-
-
-def connections_state(settings: Settings, env: Mapping[str, str]) -> ConnectionsState:
-    """The home's connections, or why there are none. A store that cannot start never stops the API."""
-    if settings.home is None:
-        return ConnectionsState(None, "Connections live in a home repository: set MFACTORY_HOME")
-    try:
-        return ConnectionsState(build_connections(load_platform_settings(settings.home, env).connections, env))
-    except (ConnectionsError, HomeError) as e:
-        return ConnectionsState(None, str(e))
 
 
 def dashboard_source(settings: Settings, env: Mapping[str, str], connections: ConnectionsState) -> DashboardSource:
@@ -59,7 +48,9 @@ class Container(containers.DeclarativeContainer):
     env: Dependency[Mapping[Any, Any]] = providers.Dependency(instance_of=Mapping)
 
     settings: Singleton[Settings] = providers.Singleton(Settings.from_env, env)
-    connections: Singleton[ConnectionsState] = providers.Singleton(connections_state, settings=settings, env=env)
+    connections: Singleton[ConnectionsState] = providers.Singleton(
+        connections_state, home=settings.provided.home, env=env
+    )
     source: Singleton[DashboardSource] = providers.Singleton(
         dashboard_source, settings=settings, env=env, connections=connections
     )

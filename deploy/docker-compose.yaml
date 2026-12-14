@@ -84,5 +84,19 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  mfactory-scheduler:
+    # Turns open issues labelled `factory` (see [issues] in platform.toml) into jobs, every [refresh] seconds.
+    # One copy does the work: a second one waits for the first to stop. It never reads the web page.
+    <<: *mfactory-common
+    command: mfactory-scheduler
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mfactory-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
 volumes:
   postgres-data:

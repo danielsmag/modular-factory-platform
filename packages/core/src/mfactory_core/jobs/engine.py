@@ -15,14 +15,22 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Final
 
-from mfactory_core.jobs.model import END_STEP_TYPE, HistoryEntry, Job, JobError, JobStatus, OutcomeError
+from mfactory_core.jobs.model import END_STEP_TYPE, HistoryEntry, IssueRef, Job, JobError, JobStatus, OutcomeError
 from mfactory_core.pipes.graph import END_STATES, live_edges
 from mfactory_core.pipes.model import Edge, Pipeline, Step
 
 MERGED_BY_HAND: Final = "MERGED"
 
 
-def start(pipeline: Pipeline, *, project: str, title: str, text: str, at: datetime | None = None) -> Job:
+def start(
+    pipeline: Pipeline,
+    *,
+    project: str,
+    title: str,
+    text: str,
+    issue: IssueRef | None = None,
+    at: datetime | None = None,
+) -> Job:
     """A new job at the pipe's ``start`` step (or past it, when it is switched off). Not saved yet: ``id`` is 0."""
     when: datetime = at or datetime.now(UTC)
     job: Job = Job(
@@ -37,6 +45,7 @@ def start(pipeline: Pipeline, *, project: str, title: str, text: str, at: dateti
         step=pipeline.start,
         step_type=pipeline.steps[pipeline.start].type,
         created_at=when,
+        issue=issue,
     )
     return _enter(job, pipeline, pipeline.start, when)
 

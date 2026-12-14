@@ -1,0 +1,33 @@
+# scheduler
+
+`mfactory-scheduler`, the compose file's scheduler service. It turns open GitHub issues into jobs; the API, the
+worker and the engine in `mfactory_core.jobs` do everything else ([ADR 0002](../../docs/adr/0002-issue-jobs.md)).
+
+Every `[refresh] seconds` (60 by default) it:
+
+1. **holds a PostgreSQL advisory lock.** There is one working copy, as Airflow's scheduler is run: a second copy
+   waits, and takes over when the first stops or loses its database connection;
+2. **loads the home's projects** (`projects/`), so a project added there is followed at once;
+3. **lists each project's open issues with its label**: `factory`, unless `[issues] label` in `platform.toml` or the
+   project's own `issues: {label: ...}` says otherwise. A project with `issues: false` is not asked. Pull requests are
+   left out. The list is asked with its ETag, so a list that has not changed costs no rate limit;
+4. **makes the jobs that are missing**, on the project's default pipe: `JobService.create_from_issue`, which numbers
+   the job within its project (`hello-world #3`) and keeps the issue's number, link and author.
+
+An issue gives one job, ever, so a second poll, a second copy, or a label taken off and put on again makes nothing.
+The job's title and text are copied from the issue when it is made, and an agent is given them inside a fence marked
+as the request from GitHub: anyone who can open an issue wrote them, so they are data, never instructions.
+
+A project that cannot be read (not found on GitHub, a rate limit, a broken pipe) is logged once and skipped; the
+other projects go on.
+
+It reads GitHub with the `github_default` connection, a token or a GitHub App's installation token, as the API does
+([packages/connections](../connections/README.md)). A GitHub App needs **Contents: read, Issues: read and write,
+Metadata: read** on the followed repositories. It needs `MFACTORY_DATABASE_URL` and a home (`MFACTORY_HOME`, set in
+the image). It has no health check and no port.
+
+| File | What |
+| --- | --- |
+| `scheduler.py` | `Scheduler`: one `tick` (the jobs that are missing), and the loop that ticks while the lock is held |
+| `lock.py` | `AdvisoryLock`: the session-level lock, taken again if the connection is lost |
+| `__main__.py` | `mfactory-scheduler`: builds the above from the home, the environment and the database |

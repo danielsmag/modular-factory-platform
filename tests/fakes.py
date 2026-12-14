@@ -17,8 +17,13 @@ class MemoryJobStore:
         self.claims: dict[int, tuple[str, datetime]] = {}
         self._clock = clock
 
-    def create(self, job: Job) -> Job:
-        job = replace(job, id=len(self.rows) + 1, version=1)
+    def create(self, job: Job) -> Job | None:
+        if job.issue is not None and any(
+            j.project == job.project and j.issue and j.issue.number == job.issue.number for j in self.rows.values()
+        ):
+            return None  # as the unique index on (project, issue_number)
+        number: int = 1 + sum(1 for j in self.rows.values() if j.project == job.project)
+        job = replace(job, id=len(self.rows) + 1, number=number, version=1)
         self.rows[job.id] = job
         self.due[job.id] = self._clock()
         return job

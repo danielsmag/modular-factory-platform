@@ -85,7 +85,7 @@ State: **exists**, **partial**, **planned** (in the Hub plan), **new** (proposed
 | 17 | Team policies | Pinned, approved profiles | **planned** (P3) | C3 | G1 trigger |
 | 18 | Claims, leases, quotas | Atomic coordination with server-clock leases | **planned** (P4) | C4 | G1 trigger |
 | 19 | Remote MCP + office roles | Non-engineers use the factory from Claude, Slack or Teams | **new** | C5 | G1 trigger, D3 |
-| 20 | Webhooks / GitHub App | Events into the factory, bot identity | **partial**: Actions triggers in the skeleton; the platform can sign in as a GitHub App (`github_app` connection) | C6 | G1 trigger |
+| 20 | Webhooks / GitHub App | Events into the factory, bot identity | **partial**: Actions triggers in the skeleton; the platform can sign in as a GitHub App (`github_app` connection); a polling scheduler turns labelled issues into jobs | C6 | G1 trigger |
 | 21 | Workers, queue, sandbox | Durable headless execution with isolation | **planned** (P5) | C7 | ADR 0006 "not decided", D4 |
 | 22 | Notifications | "Spec waits for you", "job escalated" | **partial**: GitHub comments | C8 | G1 trigger |
 | 23 | Ask panel, confirmed actions | Claude proposes, a person confirms | **new** | C9 | D6 |
@@ -379,6 +379,7 @@ packages/api/          mfactory-api: the web page's routes and /api/v1
 packages/mcp/          the MCP tools, served by the API at /mcp
 packages/cli/          mfactory-cli, the developer's tool for evals and deploys, on PyPI
 packages/worker/       mfactory-worker: runs deployed agents for jobs (jobs plan, PR 2)
+packages/scheduler/    mfactory-scheduler: turns labelled GitHub issues into jobs (ADR 0002)
 web/                   the web page
 ```
 
@@ -412,11 +413,14 @@ web/                   the web page
 
 ## 10. Next tasks
 
-Updated 2026-12-13. Done: the Phase A skeletons (#5); A0 pipes, `factory.toml` settings, the graph checks
+Updated 2026-12-14. Done: the Phase A skeletons (#5); A0 pipes, `factory.toml` settings, the graph checks
 and the problems banner (#7, #11, #15); home and projects; connections; A4's MCP server and read tools
 (#54); agents with evals and deploys ([agents-plan.md](agents-plan.md), v0.22.0 to v0.24.1); the jobs plan
 ([jobs-plan.md](jobs-plan.md)): the engine, store and API (#67), the worker (#70), and the Jobs page and
-MCP job tools. D9 is decided ([ADR 0001](adr/0001-jobs-engine.md)).
+MCP job tools. D9 is decided ([ADR 0001](adr/0001-jobs-engine.md)). GitHub issues as a job source, in part: the
+platform can sign in as a GitHub App (#78), and open issues with a label become jobs, numbered within their
+project, through the `mfactory-scheduler` service ([ADR 0002](adr/0002-issue-jobs.md)). Comments on the issue, and
+the author's reply as an answer, are still to do.
 
 The worker has run against a real model (2026-12-13, v0.27.1, `anthropic:claude-sonnet-5-5`): on a job on
 the built-in pipe, `intake` answered `ACCEPT` and `reviewer` answered `CHANGES` with specific findings, one

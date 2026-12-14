@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mfactory-scheduler"
+version = "0.0.0"
+description = "The mfactory platform's scheduler: turns labelled GitHub issues into jobs."
+requires-python = ">=3.15"
+license = "GPL-3.0-only"
+# Core for jobs and GitHub, connections for the github_default token (a token, or a GitHub App).
+dependencies = [
+    "mfactory-connections",
+    "mfactory-core",
+]
+
+[project.scripts]
+# The compose file's scheduler service.
+mfactory-scheduler = "mfactory_scheduler.__main__:main"
+
+[tool.uv.sources]
+mfactory-connections = { workspace = true }
+mfactory-core = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mfactory_scheduler"]

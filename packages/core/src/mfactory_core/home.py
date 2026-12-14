@@ -65,6 +65,14 @@ class ConnectionsSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class IssuesSettings:
+    label: str = "factory"
+    """An open issue with this label becomes a job. A project may name another label, or take no issues."""
+    public_url: str = ""
+    """The page's address, which the platform's comments on an issue link to. No link while it is empty."""
+
+
+@dataclass(frozen=True, slots=True)
 class PlatformSettings:
     """``platform.toml``, by section. A new section is a new field here."""
 
@@ -72,6 +80,7 @@ class PlatformSettings:
     github: GitHubSettings = field(default_factory=GitHubSettings)
     refresh: RefreshSettings = field(default_factory=RefreshSettings)
     connections: ConnectionsSettings = field(default_factory=ConnectionsSettings)
+    issues: IssuesSettings = field(default_factory=IssuesSettings)
 
 
 def find_home(start: Path, env: Mapping[str, str]) -> Path:

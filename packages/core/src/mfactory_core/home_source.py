@@ -133,23 +133,30 @@ def _subscription_fields(subscription: Subscription) -> dict[str, Any]:
     }
 
 
-def build_home_source(
-    home: Path, env: Mapping[str, str], *, connection: Callable[[str], Token | None] | None = None
-) -> HomeDashboardSource:
-    """The home source as the API runs it: settings from ``platform.toml``, the token, the GitHub client.
+def github_tokens(
+    env: Mapping[str, str], api_url: str, connection: Callable[[str], Token | None] | None = None
+) -> Callable[[str], Token]:
+    """The token to read a repository with: asked before each request to GitHub, as the API and the scheduler do.
 
     ``connection`` gives the ``github_default`` connection's token for a repository, or None when there
-    is none. It is asked before each request to GitHub, so a connection added in the web is used at
-    once, and an App can sign in as the installation that owns the repository. Without one, the token
-    from the environment or ``gh`` (looked up once) is used.
+    is none. Asking each time means a connection added in the web is used at once, and an App can sign in as
+    the installation that owns the repository. Without one, the token from the environment or ``gh``
+    (looked up once) is used.
     """
-    settings: PlatformSettings = load_platform_settings(home, env)
-    url: str = settings.github.api_url
-    fallback: Token = find_token(env, url)
+    fallback: Token = find_token(env, api_url)
 
     def current(repo: str) -> Token:
         return (connection(repo) if connection else None) or fallback
 
-    client = HttpGitHubClient(url, current)
+    return current
+
+
+def build_home_source(
+    home: Path, env: Mapping[str, str], *, connection: Callable[[str], Token | None] | None = None
+) -> HomeDashboardSource:
+    """The home source as the API runs it: settings from ``platform.toml``, the token, the GitHub client."""
+    settings: PlatformSettings = load_platform_settings(home, env)
+    current: Callable[[str], Token] = github_tokens(env, settings.github.api_url, connection)
+    client = HttpGitHubClient(settings.github.api_url, current)
     mirror = RepoMirror(client, home / CACHE, clock=time.monotonic)
     return HomeDashboardSource(home, mirror, refresh_seconds=settings.refresh.seconds, token=current)

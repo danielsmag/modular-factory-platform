@@ -5,6 +5,8 @@ A file in the home repository's ``projects/`` folder creates ``Project`` objects
     from mfactory.sdk import Project
 
     Project("acme/payments-api", tags=["backend", "pci"], teams=["acme/payments"], owners=["dana"])
+    Project("acme/docs", issues=False)                       # no issue of it becomes a job
+    Project("acme/ops", issues={"label": "needs-factory"})   # another label than the platform's
 
     for name in ("web", "admin"):
         Project(f"acme/{name}", tags=["frontend"], teams=["acme/web"], owners=["noa"])
@@ -14,7 +16,7 @@ schema, so a Python file can declare nothing a YAML file cannot. Loops and helpe
 repositories short. Outside the loader a ``Project`` is a plain object, so it can be used in tests.
 """
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import Any
@@ -39,7 +41,9 @@ class Project:
         tags: Sequence[str] = (),
         teams: Sequence[str] = (),
         owners: Sequence[str] = (),
+        issues: bool | Mapping[str, str] = True,
     ) -> None:
+        """``issues``: False takes no issues from the repository; ``{"label": "..."}`` sets the label an issue needs."""
         for key, value in (("tags", tags), ("teams", teams), ("owners", owners)):
             if isinstance(value, str):
                 raise ProjectDefinitionError(f'{key} must be a list, as {key}=["{value}"]')
@@ -50,6 +54,7 @@ class Project:
         self.tags: tuple[str, ...] = tuple(tags)
         self.teams: tuple[str, ...] = tuple(teams)
         self.owners: tuple[str, ...] = tuple(owners)
+        self.issues: bool | Mapping[str, str] = issues
         registry: _Registry | None = _REGISTRY.get()
         if registry is not None:
             registry.add(self)
@@ -64,6 +69,8 @@ class Project:
         for key in ("tags", "teams", "owners"):
             if getattr(self, key):
                 out[key] = list(getattr(self, key))
+        if self.issues is not True:
+            out["issues"] = self.issues if self.issues is False else dict(self.issues)
         return out
 
     def __repr__(self) -> str:

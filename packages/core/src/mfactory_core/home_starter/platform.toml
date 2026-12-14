@@ -23,6 +23,11 @@ schema = 1
 [refresh]
 # seconds = 60   # how often each project's repository is checked for a new commit
 
+[issues]
+# label = "factory"   # an open issue with this label becomes a job (`mfactory-scheduler` polls every [refresh] seconds).
+#                     # A project in projects/ may set issues: {label: "other"}, or issues: false
+# public_url = ""     # the page's address, as http://127.0.0.1:4747: the platform's comments on an issue link to it
+
 [connections]
 # stores = ["env", "postgres"]     # lookup order: the first store with the id wins. Also: "aws"
 # default = "postgres"             # where a new connection is saved
