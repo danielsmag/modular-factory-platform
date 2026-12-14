@@ -6,14 +6,18 @@ outcome, and which environment variable each model provider needs.
 """
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Protocol
 
 from mfactory_agents.model import AgentSpec
+from mfactory_core.usage import TokenUsage
 
-PROVIDER_KEYS: Final[Mapping[str, str]] = {"anthropic": "ANTHROPIC_API_KEY"}
+PROVIDER_KEYS: Final[Mapping[str, str]] = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
 """The environment variable each ``provider:`` prefix of a model needs. Keys never go in ``agent.yaml``."""
+
+type AgentTool = Callable[..., object]
+"""A function the model may call: typed parameters and a docstring, as a tool in ``tools.py`` is."""
 _OUTCOME_LINE: Final = re.compile(r"^OUTCOME:\s*([A-Z][A-Z0-9-]*)$")
 
 
@@ -31,12 +35,34 @@ class AgentResult:
     """The ``OUTCOME:`` word the answer ends with, when it is one the agent declares."""
     tool_calls: tuple[ToolCall, ...] = ()
     """Every tool call of the run, in order."""
+    usage: TokenUsage = field(default_factory=TokenUsage)
+    """The tokens the run used, over every model call."""
+
+
+class ModelCredentials(Protocol):
+    """What a model's client is given besides its name: the API key, and an address other than the provider's own."""
+
+    @property
+    def api_key(self) -> str: ...
+
+    @property
+    def base_url(self) -> str:
+        """Where the API is, such as a gateway or a local model. Empty: the provider's own address."""
+        ...
+
+
+type ModelKeys = Callable[[AgentSpec], ModelCredentials | None]
+"""Finds the credentials for an agent's model, or None to leave it to the provider's own environment variable."""
 
 
 class AgentRunner(Protocol):
     """Runs one agent on one input."""
 
-    def run(self, agent: AgentSpec, text: str) -> AgentResult: ...
+    def run(self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = ()) -> AgentResult:
+        """Run ``agent`` on ``text``. ``tools`` are for this run only, on top of the agent's own: they are what gives
+        a run a workspace to read, change and test. Raises AgentError when the run fails or passes a cap of the agent.
+        """
+        ...
 
 
 def system_prompt(agent: AgentSpec) -> str:
@@ -59,9 +85,5 @@ def parse_outcome(text: str, outcomes: Iterable[str]) -> str | None:
 
 def missing_keys(agents: Iterable[AgentSpec], env: Mapping[str, str]) -> list[str]:
     """The environment variables the agents' models need and ``env`` lacks, each named once."""
-    needed: list[str] = [
-        PROVIDER_KEYS[agent.model.partition(":")[0]]
-        for agent in agents
-        if agent.model.partition(":")[0] in PROVIDER_KEYS
-    ]
+    needed: list[str] = [PROVIDER_KEYS[agent.provider] for agent in agents if agent.provider in PROVIDER_KEYS]
     return [key for key in dict.fromkeys(needed) if not env.get(key)]

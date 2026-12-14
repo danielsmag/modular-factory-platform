@@ -18,6 +18,20 @@ def kind_label(agent: AgentSpec) -> str:
     return f"extends {agent.extends}" if agent.kind == "extends" else agent.kind
 
 
+def _limits(agent: AgentSpec) -> list[tuple[str, str]]:
+    """The facts an agent only has when it sets them: its workspace, its key's connection, and its caps."""
+    facts: list[tuple[str, str]] = []
+    if agent.workspace != "none":
+        facts.append(("workspace", agent.workspace))
+    if agent.key:
+        facts.append(("key", f"connection {agent.key}"))
+    if agent.timeout_minutes:
+        facts.append(("timeout", f"{agent.timeout_minutes} minutes"))
+    if agent.max_tokens_total:
+        facts.append(("max tokens", f"{agent.max_tokens_total:,}"))
+    return facts
+
+
 _STATUS_WORDS: dict[AgentStatus, str] = {
     "live": "live",
     "changed": "changed since deploy",
@@ -55,6 +69,7 @@ def agent_detail(agent: AgentSpec) -> str:
         ("outcomes", ", ".join(agent.outcomes) or "none"),
         ("tools", ", ".join(agent.tools) or "none"),
         ("max steps", str(agent.max_steps)),
+        *_limits(agent),
         ("eval cases", f"{len(agent.cases)}, passing at {agent.pass_rate:.0%}"),
         ("source", agent.source),
         ("content hash", agent.content_hash[:12]),
