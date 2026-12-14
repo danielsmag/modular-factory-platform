@@ -11,6 +11,12 @@ the scheduler looks for it on the issue before writing, so a crash between writi
 twice. A comment that fails (no permission to write, a rate limit) stays in the outbox with the reason on the job's
 ``note``, and the project's later comments wait for it so an issue's comments stay in order; it is tried again on the
 next tick.
+
+A job that waits at a step for the author answers from the issue. The first comment written after the platform's
+question (GitHub's ids only grow, so "after" is exact) by the author of the issue, and not by the platform itself,
+is the answer: the job takes ``ANSWER`` with its text, and the step's file is that text. Someone else's comment is
+not an answer, so ``who`` is enforced here, because GitHub knows who wrote a comment. When the author closes the
+issue, the job takes ``REJECT`` if the step takes it.
 """
 
 import logging
@@ -18,9 +24,9 @@ import threading
 from collections.abc import Callable, Mapping
 
 from mfactory_core.errors import FactoryError
-from mfactory_core.github import GitHubError, GitHubIssues, Issue
-from mfactory_core.jobs import Job, JobService, Outgoing
-from mfactory_core.jobs.comments import marker, name_of, render
+from mfactory_core.github import Comment, GitHubError, GitHubIssues, Issue
+from mfactory_core.jobs import Asked, Job, JobConflictError, JobService, Outgoing, outcomes
+from mfactory_core.jobs.comments import is_ours, marker, name_of, render, waits_for_author
 from mfactory_core.projects import ProjectSet, Subscription
 from mfactory_scheduler.lock import AdvisoryLock
 
@@ -49,23 +55,27 @@ class Scheduler:
         self._failing: dict[str, str] = {}  # project -> the last reason it was skipped, so a repeat is not logged again
 
     def tick(self) -> list[Job]:
-        """Make the jobs that are missing, in every project that takes issues, then write the comments that are due.
+        """Make the jobs that are missing, in every project that takes issues, write the comments that are due, then
+        read the issues for the answers the jobs wait for.
 
         Returns the new jobs.
         """
         subscriptions: Mapping[str, Subscription] = self._projects().subscriptions
         created: list[Job] = []
+        still_open: dict[str, set[int]] = {}  # project -> the numbers of its open labelled issues, when they were read
         for subscription in subscriptions.values():
             if not subscription.issues:
                 continue
             try:
-                created += self._follow(subscription)
+                made, still_open[subscription.name] = self._follow(subscription)
+                created += made
                 self._failing.pop(subscription.name, None)
             except FactoryError as e:
                 if self._failing.get(subscription.name) != str(e):
                     log.warning("%s: skipped: %s", subscription.name, e)
                 self._failing[subscription.name] = str(e)
         self._write_comments(subscriptions)
+        self._read_answers(subscriptions, still_open)
         return created
 
     def run_forever(self, stop: threading.Event, interval: float, lock: AdvisoryLock) -> None:
@@ -81,7 +91,7 @@ class Scheduler:
         finally:
             lock.release()
 
-    def _follow(self, subscription: Subscription) -> list[Job]:
+    def _follow(self, subscription: Subscription) -> tuple[list[Job], set[int]]:
         label: str = subscription.issue_label or self._label
         issues: list[Issue] = self._github.issues(subscription.repo, label)
         made: list[Job] = []
@@ -90,7 +100,7 @@ class Scheduler:
             if job is not None:
                 log.info("%s #%d: made from issue #%d, %s", subscription.name, job.number, issue.number, issue.url)
                 made.append(job)
-        return made
+        return made, {issue.number for issue in issues}
 
     def _write_comments(self, subscriptions: Mapping[str, Subscription]) -> None:
         waiting: set[str] = set()  # projects with a comment that failed this tick: their later comments wait for it
@@ -100,7 +110,7 @@ class Scheduler:
                 continue
             key: str = f"{entry.project} comments"
             try:
-                self._write(subscription.repo, entry)
+                comment_id: int = self._write(subscription.repo, entry)
             except GitHubError as e:
                 final: bool = e.status == 410  # the issue is gone: no later try can write it
                 self._jobs.store.failed(entry.id, str(e), final=final)
@@ -111,12 +121,79 @@ class Scheduler:
                     log.warning("%s: %s on issue #%d: %s", entry.project, what, entry.issue_number, e)
                 self._failing[key] = str(e)
             else:
-                self._jobs.store.sent(entry.id)
+                self._jobs.store.sent(entry.id, comment_id)
                 self._failing.pop(key, None)
                 log.info("%s: commented on issue #%d", name_of(entry.project, entry.number), entry.issue_number)
 
-    def _write(self, repo: str, entry: Outgoing) -> None:
-        """Write the comment, unless the issue already has it: a try that wrote it and then failed to say so."""
-        seen = self._github.comments(repo, entry.issue_number, entry.created_at)
-        if not any(marker(entry) in comment.body for comment in seen):
-            self._github.comment(repo, entry.issue_number, render(entry, self._public_url))
+    def _write(self, repo: str, entry: Outgoing) -> int:
+        """Write the comment, unless the issue already has it: a try that wrote it and then failed to say so.
+
+        Returns GitHub's id for the comment.
+        """
+        for comment in self._github.comments(repo, entry.issue_number, entry.created_at):
+            if marker(entry) in comment.body:
+                return comment.id
+        return self._github.comment(repo, entry.issue_number, render(entry, self._public_url))
+
+    def _read_answers(self, subscriptions: Mapping[str, Subscription], still_open: Mapping[str, set[int]]) -> None:
+        for subscription in subscriptions.values():
+            try:
+                waiting: list[Job] = self._jobs.jobs(subscription.name, "waiting", 500)
+            except FactoryError as e:  # the database is down: the next tick tries again
+                log.warning("%s: %s", subscription.name, e)
+                continue
+            for job in waiting:
+                if job.issue is None:
+                    continue
+                key: str = f"{name_of(job.project, job.number)} reply"
+                try:
+                    self._answer(subscription, job, still_open.get(subscription.name))
+                    self._failing.pop(key, None)
+                except JobConflictError:
+                    pass  # a person moved the job on the page meanwhile: nothing to answer
+                except FactoryError as e:
+                    if self._failing.get(key) != str(e):
+                        log.warning("%s: %s", name_of(job.project, job.number), e)
+                    self._failing[key] = str(e)
+
+    def _answer(self, subscription: Subscription, job: Job, still_open: set[int] | None) -> None:
+        """Move a job that waits for the author if the author has answered, or closed the issue.
+
+        ``still_open`` is the project's open labelled issues as read this tick, or None when they could not be read.
+        """
+        assert job.issue is not None
+        pipeline = self._jobs.pipeline(job)
+        step = pipeline.steps.get(job.step)
+        asked: Asked | None = self._jobs.store.asked(job)
+        if step is None or not waits_for_author(step) or asked is None:  # asked is None: the question is not there yet
+            return
+        takes: list[str] = outcomes(job, pipeline)
+        repo: str = subscription.repo
+        author: str = job.issue.author.lower()
+        if "ANSWER" in takes:
+            for comment in self._github.comments(repo, job.issue.number, asked.at):
+                if self._is_answer(comment, asked, author):
+                    self._jobs.report(job.id, job.step, "ANSWER", comment.body, f"github:{comment.author}")
+                    log.info("%s: answered by @%s on issue #%d", name_of(job.project, job.number), comment.author,
+                             job.issue.number)
+                    return
+        if "REJECT" in takes and still_open is not None and job.issue.number not in still_open:
+            # Absent from the list of open labelled issues: closed, or only unlabelled. GitHub says which.
+            closer: str | None = self._github.closed_by(repo, job.issue.number)
+            if closer is not None and closer.lower() == author:
+                self._jobs.report(
+                    job.id, job.step, "REJECT", "The issue's author closed it on GitHub, so the job was rejected.",
+                    f"github:{closer}",
+                )
+                label: str = name_of(job.project, job.number)
+                log.info("%s: @%s closed issue #%d: rejected", label, closer, job.issue.number)
+
+    @staticmethod
+    def _is_answer(comment: Comment, asked: Asked, author: str) -> bool:
+        """After the question, by the issue's author (GitHub logins ignore case), and not one the platform wrote."""
+        return (
+            (asked.comment_id is None or comment.id > asked.comment_id)
+            and comment.author.lower() == author
+            and not is_ours(comment.body)
+            and bool(comment.body.strip())
+        )

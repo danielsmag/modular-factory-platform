@@ -15,7 +15,7 @@ from typing import Final
 
 from mfactory_core.jobs.inputs import latest_files
 from mfactory_core.jobs.model import HistoryEntry, Job, JobFile, Outgoing
-from mfactory_core.pipes.model import Pipeline
+from mfactory_core.pipes.model import Pipeline, Step
 from mfactory_core.pipes.resolve import pipeline_from_declaration
 
 NOTE_PREFIX: Final = "could not comment on GitHub: "
@@ -24,11 +24,19 @@ MAX_QUOTE: Final = 4000
 """GitHub allows 65,536 characters in a comment; a step's file is cut well short of that."""
 _MENTION: Final = re.compile(r"@(?=[A-Za-z0-9])")
 _ENDED: Final[dict[str, str]] = {"done": "is done", "rejected": "was rejected", "failed": "failed"}
+_MARKER: Final = re.compile(r"<!-- mfactory job \d+ v\d+ [0-9a-f]+ -->")
 
 
 def name_of(project: str, number: int) -> str:
     """A job as people name it: ``hello-world #3``."""
     return f"{project} #{number}"
+
+
+def waits_for_author(step: Step) -> bool:
+    """True when the step's ``who`` includes the author: GitHub knows who wrote a reply, so a reply on the issue can
+    answer it. A step for anyone else (a maintainer) is answered on the page."""
+    who: object = step.options.get("who")
+    return "author" in ([who] if isinstance(who, str) else who if isinstance(who, list) else [])
 
 
 def due(job: Job, files: Iterable[JobFile]) -> tuple[str, str] | None:
@@ -56,7 +64,11 @@ def _waiting(job: Job, files: list[JobFile]) -> str:
     shown: JobFile | None = next((f for f in latest_files(files) if f.name == options.get("shows")), None)
     if shown is not None and shown.body.strip():
         parts.append(_quote(shown.body))
-    parts.append("Answer on the job's page.")
+    if job.step in pipeline.steps and waits_for_author(pipeline.steps[job.step]):
+        closing: str = " Closing the issue rejects the job." if "REJECT" in pipeline.steps[job.step].on else ""
+        parts.append(f"Reply on this issue to answer.{closing}")
+    else:
+        parts.append("Answer on the job's page.")
     return "\n\n".join(parts)
 
 
@@ -90,6 +102,15 @@ def marker(entry: Outgoing) -> str:
     """The hidden line that says this comment was written, so a crash between writing and marking it sent does not
     write it twice. Its token is known only to the platform: nobody else can write a comment that passes for it."""
     return f"<!-- mfactory job {entry.job_id} v{entry.version} {entry.token} -->"
+
+
+def is_ours(body: str) -> bool:
+    """True when the comment ends with a marker line, as every comment the platform writes does.
+
+    The marker has to be the last line, unquoted: a reply that quotes the platform's comment has ``> `` in front of it.
+    """
+    lines: list[str] = body.strip().splitlines()
+    return bool(lines) and _MARKER.fullmatch(lines[-1].strip()) is not None
 
 
 def render(entry: Outgoing, public_url: str) -> str:

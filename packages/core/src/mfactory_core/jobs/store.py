@@ -34,6 +34,7 @@ from mfactory_core.errors import DatabaseError
 from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs.comments import NOTE_PREFIX, due
 from mfactory_core.jobs.model import (
+    Asked,
     HistoryEntry,
     IssueRef,
     Job,
@@ -109,8 +110,9 @@ class JobStore(Protocol):
         """The comments not yet written on their issues, oldest first."""
         ...
 
-    def sent(self, outgoing_id: int) -> None:
-        """The comment was written. Clears the job's ``note`` if it was only saying the comment failed."""
+    def sent(self, outgoing_id: int, comment_id: int | None = None) -> None:
+        """The comment was written, as GitHub's comment ``comment_id``. Clears the job's ``note`` if it was only saying
+        the comment failed."""
         ...
 
     def failed(self, outgoing_id: int, error: str, *, final: bool = False) -> None:
@@ -118,6 +120,10 @@ class JobStore(Protocol):
 
         ``final`` gives it up instead, for a comment that can never be written, such as one on a deleted issue.
         """
+        ...
+
+    def asked(self, job: Job) -> Asked | None:
+        """The comment that asked the job's question at its current step, once it is written on the issue, else None."""
         ...
 
 
@@ -363,11 +369,12 @@ class PostgresJobStore:
             ).fetchall()
         return [Outgoing(*row) for row in rows]
 
-    def sent(self, outgoing_id: int) -> None:
+    def sent(self, outgoing_id: int, comment_id: int | None = None) -> None:
         with self._db() as db:
             row = db.execute(
-                f"UPDATE {OUTBOX_TABLE} SET sent_at = now(), error = '' WHERE id = %s RETURNING job_id, version",
-                (outgoing_id,),
+                f"""UPDATE {OUTBOX_TABLE} SET sent_at = now(), error = '', comment_id = %s WHERE id = %s
+                RETURNING job_id, version""",
+                (comment_id, outgoing_id),
             ).fetchone()
             if row is not None:  # the job is no longer saying the comment failed
                 db.execute(
@@ -387,3 +394,12 @@ class PostgresJobStore:
                     f"UPDATE {JOBS_TABLE} SET note = %s WHERE id = %s AND version = %s",
                     (NOTE_PREFIX + error, row[0], row[1]),
                 )
+
+    def asked(self, job: Job) -> Asked | None:
+        with self._db() as db:
+            row = db.execute(
+                f"""SELECT comment_id, created_at FROM {OUTBOX_TABLE}
+                WHERE job_id = %s AND version = %s AND kind = 'ask' AND sent_at IS NOT NULL""",
+                (job.id, job.version),
+            ).fetchone()
+        return None if row is None else Asked(*row)

@@ -95,8 +95,12 @@ class GitHubIssues(Protocol):
         """The comments on issue ``number`` that were written or changed after ``since``, oldest first."""
         ...
 
-    def comment(self, repo: str, number: int, body: str) -> None:
-        """Write a comment on issue ``number`` as whoever the token is."""
+    def comment(self, repo: str, number: int, body: str) -> int:
+        """Write a comment on issue ``number`` as whoever the token is. Returns its id: later ones have larger ids."""
+        ...
+
+    def closed_by(self, repo: str, number: int) -> str | None:
+        """The login of whoever closed issue ``number``, or None while it is open. "" when GitHub does not say who."""
         ...
 
 
@@ -219,10 +223,17 @@ class HttpGitHubClient:
                 break
         return found
 
-    def comment(self, repo: str, number: int, body: str) -> None:
-        self._open(
+    def comment(self, repo: str, number: int, body: str) -> int:
+        made, _ = self._open(
             f"/repos/{repo}/issues/{number}/comments", "application/vnd.github+json", repo, send={"body": body}
         )
+        return int(json.loads(made or b"{}")["id"])
+
+    def closed_by(self, repo: str, number: int) -> str | None:
+        found: Any = self._json(f"/repos/{repo}/issues/{number}", repo)
+        if found.get("state") == "open":
+            return None
+        return str((found.get("closed_by") or {}).get("login") or "")
 
     def _json(self, path: str, repo: str) -> Any:
         return json.loads(self._get(path, "application/vnd.github+json", repo))
@@ -265,7 +276,11 @@ class HttpGitHubClient:
         except urllib.error.HTTPError as e:
             if e.code == 304 and etag:
                 return None, {}
-            raise GitHubError(_explain(repo, e.code, e.headers, token, writing=send is not None), e.code) from None
+            # HTTPError.headers is email.message.Message, not a Mapping. Same shape as the 2xx path.
+            response_headers: dict[str, str] = {key.lower(): value for key, value in e.headers.items()}
+            raise GitHubError(
+                _explain(repo, e.code, response_headers, token, writing=send is not None), e.code
+            ) from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             reason: object = getattr(e, "reason", e)
             raise GitHubError(f"{repo}: could not reach {self._api}: {reason}") from None

@@ -240,6 +240,13 @@ function whoText(who: JobDetail["who"]): string {
   return Array.isArray(who) ? who.join(", ") : who ?? "";
 }
 
+/** Who moved a job, as the history shows it. `github:ana` is what the scheduler records for a reply or a close on the issue. */
+function byText(entry: HistoryEntry): string {
+  const login = entry.by?.startsWith("github:") ? entry.by.slice("github:".length) : null;
+  if (login === null) return entry.by ?? "";
+  return entry.outcome === "ANSWER" ? `answered on GitHub by @${login}` : `@${login} on GitHub`;
+}
+
 function replyPanel(job: JobDetail): HTMLElement | null {
   if (!job.outcomes.length) return null;
   const reply = data.drafts.reply;
@@ -252,10 +259,14 @@ function replyPanel(job: JobDetail): HTMLElement | null {
   };
   return el("div", { class: "panel job-reply" },
     el("h3", { text: person ? `Waiting for ${whoText(job.who) || "a person"}` : `Report how ${job.step} ended` }),
-    person
-      ? el("p", { class: "sub", text: job.ask ? sentence(job.ask) : `Answer the ${job.step} step.` })
-      : el("p", { class: "sub" }, "A worker runs this step when an agent named ", el("code", { text: job.step_type === "review" ? "reviewer" : job.step }),
-        " is deployed. To do the step another way, report the outcome here: it moves the job on."),
+    person ? el("p", { class: "sub", text: job.ask ? sentence(job.ask) : `Answer the ${job.step} step.` }) : null,
+    person && job.issue && whoText(job.who).split(", ").includes("author")
+      ? el("p", { class: "sub" },
+        `Replies come from the issue: the first reply by @${job.issue.author} after the question answers this step`,
+        job.outcomes.includes("REJECT") ? ", and closing the issue rejects the job" : "", ". You can still answer here.")
+      : null,
+    person ? null : el("p", { class: "sub" }, "A worker runs this step when an agent named ", el("code", { text: job.step_type === "review" ? "reviewer" : job.step }),
+      " is deployed. To do the step another way, report the outcome here: it moves the job on."),
     failure(key, "Not sent"),
     el("div", { class: "conn-grid" },
       field("Your name", el("input", {
@@ -318,7 +329,7 @@ function historyPanel(job: JobDetail): HTMLElement {
           el("td", { class: "mono", text: h.step }),
           el("td", { class: "mono", text: h.outcome ?? "escalated" }),
           el("td", { class: "mono", text: h.to }),
-          el("td", { text: h.by ?? "" }),
+          el("td", { text: byText(h) }),
           el("td", { class: "wrap", text: h.skipped ? "switched off" : h.reason }))))))
       : el("p", { class: "dim job-empty", text: "The job has not left its first step." }));
 }

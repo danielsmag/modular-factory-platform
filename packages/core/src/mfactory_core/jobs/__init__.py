@@ -3,6 +3,7 @@
 from mfactory_core.jobs.engine import MERGED_BY_HAND, escalate, move, outcomes, start
 from mfactory_core.jobs.inputs import input_text, latest_files
 from mfactory_core.jobs.model import (
+    Asked,
     HistoryEntry,
     IssueRef,
     Job,
@@ -19,6 +20,7 @@ from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, Pos
 
 __all__ = [
     "MERGED_BY_HAND",
+    "Asked",
     "HistoryEntry",
     "IssueRef",
     "Job",
