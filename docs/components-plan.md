@@ -85,7 +85,7 @@ State: **exists**, **partial**, **planned** (in the Hub plan), **new** (proposed
 | 17 | Team policies | Pinned, approved profiles | **planned** (P3) | C3 | G1 trigger |
 | 18 | Claims, leases, quotas | Atomic coordination with server-clock leases | **planned** (P4) | C4 | G1 trigger |
 | 19 | Remote MCP + office roles | Non-engineers use the factory from Claude, Slack or Teams | **new** | C5 | G1 trigger, D3 |
-| 20 | Webhooks / GitHub App | Events into the factory, bot identity | **partial**: Actions triggers in the skeleton | C6 | G1 trigger |
+| 20 | Webhooks / GitHub App | Events into the factory, bot identity | **partial**: Actions triggers in the skeleton; the platform can sign in as a GitHub App (`github_app` connection) | C6 | G1 trigger |
 | 21 | Workers, queue, sandbox | Durable headless execution with isolation | **planned** (P5) | C7 | ADR 0006 "not decided", D4 |
 | 22 | Notifications | "Spec waits for you", "job escalated" | **partial**: GitHub comments | C8 | G1 trigger |
 | 23 | Ask panel, confirmed actions | Claude proposes, a person confirms | **new** | C9 | D6 |

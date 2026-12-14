@@ -8,7 +8,7 @@ Problems with the subscription files themselves go in the answer's ``problems``.
 
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any, Final
 
@@ -40,7 +40,7 @@ class HomeDashboardSource:
         refresh_seconds: float,
         loader: ProjectLoader | None = None,
         rows: ProjectRows | None = None,
-        token: Callable[[], Token] | None = None,
+        token: Callable[[str], Token] | None = None,
     ) -> None:
         self._home = home
         self._mirror = mirror
@@ -55,7 +55,7 @@ class HomeDashboardSource:
         with self._lock:
             found = self._loader.load(self._home / FOLDER, self._home)
             rows: list[dict[str, Any]] = [self._row(s) for s in found.subscriptions.values()]
-            notices: list[str] = [NO_TOKEN] if self._token is not None and self._token().value is None else []
+            notices: list[str] = [NO_TOKEN] if self._reads_anonymously(found.subscriptions.values()) else []
             return Projects(projects=rows, problems=[*notices, *found.problems])
 
     def queue(self) -> Queue:
@@ -92,6 +92,15 @@ class HomeDashboardSource:
             # A followed project's settings come from its files only, never from the server's environment.
             return self._rows.pipeline(mirrored.root, {}, name)
 
+    def _reads_anonymously(self, subscriptions: Iterable[Subscription]) -> bool:
+        """True when the repositories would be read without a token. A refused App is not that: its row says why."""
+        if self._token is None:
+            return False
+        try:
+            return all(self._token(s.repo).value is None for s in subscriptions)
+        except GitHubError:
+            return False
+
     def _row(self, subscription: Subscription) -> dict[str, Any]:
         followed: dict[str, Any] = _subscription_fields(subscription)
         try:
@@ -125,21 +134,22 @@ def _subscription_fields(subscription: Subscription) -> dict[str, Any]:
 
 
 def build_home_source(
-    home: Path, env: Mapping[str, str], *, connection: Callable[[], Token | None] | None = None
+    home: Path, env: Mapping[str, str], *, connection: Callable[[str], Token | None] | None = None
 ) -> HomeDashboardSource:
     """The home source as the API runs it: settings from ``platform.toml``, the token, the GitHub client.
 
-    ``connection`` gives the ``github_default`` connection's token, or None when there is none. It is
-    asked before each request to GitHub, so a connection added in the web is used at once. Without
-    one, the token from the environment or ``gh`` (looked up once) is used.
+    ``connection`` gives the ``github_default`` connection's token for a repository, or None when there
+    is none. It is asked before each request to GitHub, so a connection added in the web is used at
+    once, and an App can sign in as the installation that owns the repository. Without one, the token
+    from the environment or ``gh`` (looked up once) is used.
     """
     settings: PlatformSettings = load_platform_settings(home, env)
     url: str = settings.github.api_url
     fallback: Token = find_token(env, url)
 
-    def current() -> Token:
-        return (connection() if connection else None) or fallback
+    def current(repo: str) -> Token:
+        return (connection(repo) if connection else None) or fallback
 
-    client = HttpGitHubClient(url, lambda: current().value)
+    client = HttpGitHubClient(url, current)
     mirror = RepoMirror(client, home / CACHE, clock=time.monotonic)
     return HomeDashboardSource(home, mirror, refresh_seconds=settings.refresh.seconds, token=current)

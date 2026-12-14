@@ -28,15 +28,12 @@ from mfactory_api.routes.dashboard import dashboard_router
 from mfactory_api.routes.jobs import jobs_router
 from mfactory_api.routes.v1 import v1_router
 from mfactory_api.version import package_version
-from mfactory_connections import ConnectionsError, ConnectionsState, GitHubConnection, build_connections
+from mfactory_connections import ConnectionsError, ConnectionsState, GitHubConnectionTokens, build_connections
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
-from mfactory_core.github import Token
 from mfactory_core.home import HomeError, load_platform_settings
 from mfactory_core.home_source import build_home_source
 from mfactory_core.jobs import JobService, JobStoreState, job_store_state
 from mfactory_mcp import build_mcp, http_app
-
-GITHUB_CONNECTION = "github_default"
 
 
 def connections_state(settings: Settings, env: Mapping[str, str]) -> ConnectionsState:
@@ -49,23 +46,10 @@ def connections_state(settings: Settings, env: Mapping[str, str]) -> Connections
         return ConnectionsState(None, str(e))
 
 
-def _github_token(state: ConnectionsState) -> Token | None:
-    """The ``github_default`` connection's token, or None: no service, no such connection, or a store that is down."""
-    if state.service is None:
-        return None
-    try:
-        found = state.service.find(GITHUB_CONNECTION)
-    except ConnectionsError:
-        return None  # fall back to the environment and gh
-    if found is None or not isinstance(found.connection, GitHubConnection):
-        return None
-    return Token(found.connection.token, "connection")
-
-
 def dashboard_source(settings: Settings, env: Mapping[str, str], connections: ConnectionsState) -> DashboardSource:
     """The home repository ``MFACTORY_HOME`` names, else the repository ``MFACTORY_API_REPO`` names, else nothing."""
     if settings.home is not None:
-        return build_home_source(settings.home, env, connection=lambda: _github_token(connections))
+        return build_home_source(settings.home, env, connection=GitHubConnectionTokens(connections))
     if settings.repo is not None:
         return RepoDashboardSource(settings.repo, env)
     return EmptyDashboardSource()

@@ -13,7 +13,8 @@
 # .env (git ignores it) holds the secrets and the choices below. Never put secrets in this file.
 #   MFACTORY_UID           the user that writes files in this folder: yours, so you own them
 #   MFACTORY_FERNET_KEY    encrypts saved connections. Losing it loses them; changing it makes them unreadable
-#   MFACTORY_GITHUB_TOKEN  reads private repositories, and more than GitHub's 60 requests an hour
+#   MFACTORY_GITHUB_TOKEN  reads private repositories, and more than GitHub's 60 requests an hour. An organization
+#                          that allows only GitHub Apps adds a github_app connection in Settings instead
 #   ANTHROPIC_API_KEY      lets the worker run the default agents. Without it a job waits at an agent step,
 #                          with the reason shown on the job
 #   MFACTORY_PORT          the port on this machine (default 4747)
