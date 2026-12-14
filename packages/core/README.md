@@ -50,6 +50,9 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
 - A job has a `number` within its project (`hello-world #3`, from `mfactory_job_numbers`) and, when it came from
   an issue, an `issue` (number, link, author). An issue gives one job, ever: `JobStore.create` returns None for
   a second ([ADR 0002](../../docs/adr/0002-issue-jobs.md)).
+- `comments.py` writes what a job tells its issue: when a move leaves a job from an issue at a human step, or ends it,
+  `PostgresJobStore.save` writes a row in `mfactory_job_outbox` in the same transaction, and the scheduler writes the
+  comment on GitHub ([ADR 0003](../../docs/adr/0003-issue-comments.md)).
 
 ## Home repository and projects
 

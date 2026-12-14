@@ -15,6 +15,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Final, Literal, Protocol
 
 from mfactory_core.errors import FactoryError
@@ -50,6 +51,16 @@ class Issue:
 
 
 @dataclass(frozen=True, slots=True)
+class Comment:
+    """A comment on an issue. Anyone can write one: it is data."""
+
+    id: int
+    author: str
+    body: str
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class TreeEntry:
     path: str
     """Relative to the folder asked for."""
@@ -78,6 +89,14 @@ class GitHubIssues(Protocol):
 
     def issues(self, repo: str, label: str) -> list[Issue]:
         """Every open issue of ``repo`` with ``label``, newest change first. Pull requests are left out."""
+        ...
+
+    def comments(self, repo: str, number: int, since: datetime | None = None) -> list[Comment]:
+        """The comments on issue ``number`` that were written or changed after ``since``, oldest first."""
+        ...
+
+    def comment(self, repo: str, number: int, body: str) -> None:
+        """Write a comment on issue ``number`` as whoever the token is."""
         ...
 
 
@@ -179,6 +198,32 @@ class HttpGitHubClient:
             self._issues[key] = (headers["etag"], found)
         return found
 
+    def comments(self, repo: str, number: int, since: datetime | None = None) -> list[Comment]:
+        query: dict[str, Any] = {"per_page": ISSUES_PER_PAGE}
+        if since is not None:
+            query["since"] = since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        found: list[Comment] = []
+        for page in range(1, ISSUES_MAX_PAGES + 1):
+            path: str = f"/repos/{repo}/issues/{number}/comments?{urllib.parse.urlencode(query | {'page': page})}"
+            batch: list[Any] = self._json(path, repo)
+            found += [
+                Comment(
+                    id=int(item["id"]),
+                    author=str((item.get("user") or {}).get("login") or ""),
+                    body=str(item.get("body") or ""),
+                    created_at=datetime.fromisoformat(item["created_at"]),
+                )
+                for item in batch
+            ]
+            if len(batch) < ISSUES_PER_PAGE:
+                break
+        return found
+
+    def comment(self, repo: str, number: int, body: str) -> None:
+        self._open(
+            f"/repos/{repo}/issues/{number}/comments", "application/vnd.github+json", repo, send={"body": body}
+        )
+
     def _json(self, path: str, repo: str) -> Any:
         return json.loads(self._get(path, "application/vnd.github+json", repo))
 
@@ -188,16 +233,31 @@ class HttpGitHubClient:
         return body
 
     def _open(
-        self, path: str, accept: str, repo: str, etag: str | None = None
+        self,
+        path: str,
+        accept: str,
+        repo: str,
+        etag: str | None = None,
+        *,
+        send: Mapping[str, Any] | None = None,
     ) -> tuple[bytes | None, Mapping[str, str]]:
-        """The body and the headers. The body is None when GitHub answered 304 to ``etag``: the last answer holds."""
+        """The body and the headers. The body is None when GitHub answered 304 to ``etag``: the last answer holds.
+
+        ``send`` makes it a POST of that JSON.
+        """
         headers: dict[str, str] = {"Accept": accept, "X-GitHub-Api-Version": API_VERSION, "User-Agent": USER_AGENT}
         token: Token = self._token(repo)
         if token.value:
             headers["Authorization"] = f"Bearer {token.value}"
         if etag:
             headers["If-None-Match"] = etag
-        request = urllib.request.Request(self._api + path, headers=headers)  # noqa: S310 - the configured API URL
+        data: bytes | None = None
+        if send is not None:
+            data = json.dumps(send).encode()
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(  # noqa: S310 - the configured API URL
+            self._api + path, data=data, headers=headers, method="POST" if send is not None else "GET"
+        )
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:  # noqa: S310
                 body: bytes = response.read()
@@ -205,7 +265,7 @@ class HttpGitHubClient:
         except urllib.error.HTTPError as e:
             if e.code == 304 and etag:
                 return None, {}
-            raise GitHubError(_explain(repo, e.code, e.headers, token), e.code) from None
+            raise GitHubError(_explain(repo, e.code, e.headers, token, writing=send is not None), e.code) from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             reason: object = getattr(e, "reason", e)
             raise GitHubError(f"{repo}: could not reach {self._api}: {reason}") from None
@@ -226,7 +286,7 @@ def _issues(items: Any) -> list[Issue]:
     ]
 
 
-def _explain(repo: str, status: int, headers: Mapping[str, str], token: Token) -> str:
+def _explain(repo: str, status: int, headers: Mapping[str, str], token: Token, *, writing: bool = False) -> str:
     login: str = (
         "update the github_default connection in Settings, set MFACTORY_GITHUB_TOKEN, or log in with `gh auth login`"
     )
@@ -237,6 +297,13 @@ def _explain(repo: str, status: int, headers: Mapping[str, str], token: Token) -
     if status in (403, 429) and headers.get("x-ratelimit-remaining") == "0":
         extra: str = "" if token.value else f". Without a token GitHub allows 60 requests an hour: {login}"
         return f"{repo}: GitHub's rate limit is used up until it resets{extra}"
+    if writing and status in (403, 404):
+        needs: str = (
+            "the App needs Issues: read and write, and the installation must accept it"
+            if token.source == "app"
+            else "the token must write to issues: Issues: read and write (fine-grained), or `repo` (classic)"
+        )
+        return f"{repo}: GitHub would not let the platform comment ({status}): {needs}"
     if status in (403, 404):
         if token.source == "app":
             return (
@@ -246,7 +313,7 @@ def _explain(repo: str, status: int, headers: Mapping[str, str], token: Token) -
         hint: str = "the token cannot see it" if token.value else f"it may be private: {login}"
         return f"{repo}: not found on GitHub ({status}). Check the name in projects/, or {hint}"
     if status == 410:
-        return f"{repo}: its issues are turned off on GitHub (410)"
+        return f"{repo}: its issues are turned off on GitHub, or the issue was deleted (410)"
     if status == 422:
         return f"{repo}: GitHub has no such branch or commit (422). Check `branch` in projects/"
     return f"{repo}: GitHub answered {status}"

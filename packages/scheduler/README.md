@@ -1,7 +1,8 @@
 # scheduler
 
-`mfactory-scheduler`, the compose file's scheduler service. It turns open GitHub issues into jobs; the API, the
-worker and the engine in `mfactory_core.jobs` do everything else ([ADR 0002](../../docs/adr/0002-issue-jobs.md)).
+`mfactory-scheduler`, the compose file's scheduler service. It turns open GitHub issues into jobs, and comments on
+the issue when its job needs a person or ends; the API, the worker and the engine in `mfactory_core.jobs` do everything
+else ([ADR 0002](../../docs/adr/0002-issue-jobs.md), [ADR 0003](../../docs/adr/0003-issue-comments.md)).
 
 Every `[refresh] seconds` (60 by default) it:
 
@@ -12,14 +13,21 @@ Every `[refresh] seconds` (60 by default) it:
    project's own `issues: {label: ...}` says otherwise. A project with `issues: false` is not asked. Pull requests are
    left out. The list is asked with its ETag, so a list that has not changed costs no rate limit;
 4. **makes the jobs that are missing**, on the project's default pipe: `JobService.create_from_issue`, which numbers
-   the job within its project (`hello-world #3`) and keeps the issue's number, link and author.
+   the job within its project (`hello-world #3`) and keeps the issue's number, link and author;
+5. **writes the comments that are due**, oldest first. When a job from an issue reaches a human step, or ends, the store
+   writes a row in the outbox (`mfactory_job_outbox`) in the same transaction as the move. The comment says what the
+   step asks (`ask`), quotes the file the step `shows` (for `ask-author`, intake's questions), and links to the job's page
+   when `[issues] public_url` is set. Each ends with a hidden marker that the scheduler looks for on the issue before
+   writing, so a crash between writing and marking it sent writes nothing twice.
 
 An issue gives one job, ever, so a second poll, a second copy, or a label taken off and put on again makes nothing.
 The job's title and text are copied from the issue when it is made, and an agent is given them inside a fence marked
 as the request from GitHub: anyone who can open an issue wrote them, so they are data, never instructions.
 
 A project that cannot be read (not found on GitHub, a rate limit, a broken pipe) is logged once and skipped; the
-other projects go on.
+other projects go on. A comment that cannot be written (no Issues: write, a rate limit) stays in the outbox with the
+reason on the job's `note`, the project's later comments wait for it, and it is tried again on the next tick. A comment
+on a deleted issue (410) is given up.
 
 It reads GitHub with the `github_default` connection, a token or a GitHub App's installation token, as the API does
 ([packages/connections](../connections/README.md)). A GitHub App needs **Contents: read, Issues: read and write,
@@ -28,6 +36,6 @@ the image). It has no health check and no port.
 
 | File | What |
 | --- | --- |
-| `scheduler.py` | `Scheduler`: one `tick` (the jobs that are missing), and the loop that ticks while the lock is held |
+| `scheduler.py` | `Scheduler`: one `tick` (the jobs that are missing, then the comments that are due), and the loop that ticks while the lock is held |
 | `lock.py` | `AdvisoryLock`: the session-level lock, taken again if the connection is lost |
 | `__main__.py` | `mfactory-scheduler`: builds the above from the home, the environment and the database |

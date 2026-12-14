@@ -26,7 +26,8 @@ export type Job = {
   status: Status;
   step: string;
   step_type: string;
-  /** Why the job is not moving: no agent for the step, no model key, a failed run being retried. */
+  /** Why a running job is not moving (no agent for the step, no model key, a failed run being retried), or why the
+   * job's comment on its GitHub issue could not be written. */
   note: string;
   attempts: number;
   created_at: string;

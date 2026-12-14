@@ -4,7 +4,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-from mfactory_core.jobs import Job, JobConflictError, JobFile
+from mfactory_core.jobs import Job, JobConflictError, JobFile, Outgoing
+from mfactory_core.jobs.comments import NOTE_PREFIX, due
 
 
 class MemoryJobStore:
@@ -15,6 +16,8 @@ class MemoryJobStore:
         self.written: dict[int, list[JobFile]] = {}
         self.due: dict[int, datetime] = {}
         self.claims: dict[int, tuple[str, datetime]] = {}
+        self.comments: list[Outgoing] = []
+        self.written_comments: set[int] = set()
         self._clock = clock
 
     def create(self, job: Job) -> Job | None:
@@ -26,6 +29,7 @@ class MemoryJobStore:
         job = replace(job, id=len(self.rows) + 1, number=number, version=1)
         self.rows[job.id] = job
         self.due[job.id] = self._clock()
+        self._enqueue(job)
         return job
 
     def get(self, job_id: int) -> Job | None:
@@ -41,7 +45,35 @@ class MemoryJobStore:
         self.written.setdefault(job.id, []).extend(files)
         self.due[job.id] = self._clock()
         self.claims.pop(job.id, None)
+        self._enqueue(self.rows[job.id])
         return self.rows[job.id]
+
+    def _enqueue(self, job: Job) -> None:
+        """As PostgreSQL's: a move of a job from an issue to a human step, or to its end, owes its issue a comment."""
+        owed = due(job, self.written.get(job.id, []))
+        if owed is not None and job.issue is not None:
+            number: int = len(self.comments) + 1
+            self.comments.append(
+                Outgoing(number, job.id, job.version, owed[0], owed[1], f"token{number}", job.project, job.number,
+                         job.issue.number, self._clock())
+            )
+
+    def outbox(self, limit: int = 50) -> list[Outgoing]:
+        return [c for c in self.comments if c.id not in self.written_comments][:limit]
+
+    def sent(self, outgoing_id: int) -> None:
+        self.written_comments.add(outgoing_id)
+        entry: Outgoing = self.comments[outgoing_id - 1]
+        job: Job = self.rows[entry.job_id]
+        if job.version == entry.version and job.note.startswith(NOTE_PREFIX):
+            self.rows[job.id] = replace(job, note="")
+
+    def failed(self, outgoing_id: int, error: str, *, final: bool = False) -> None:
+        entry: Outgoing = self.comments[outgoing_id - 1]
+        if final:
+            self.written_comments.add(outgoing_id)
+        elif self.rows[entry.job_id].version == entry.version:
+            self.rows[entry.job_id] = replace(self.rows[entry.job_id], note=NOTE_PREFIX + error)
 
     def files(self, job_id: int) -> list[JobFile]:
         return list(self.written.get(job_id, []))

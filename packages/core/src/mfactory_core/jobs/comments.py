@@ -1,0 +1,100 @@
+"""The comments the platform writes on a job's GitHub issue: when the job waits for a person, and when it ends.
+
+``due`` decides, from the job a save stores and the job's files, whether a comment is owed and what it says. The
+store keeps it in the outbox in the same transaction as the move, so a move is never saved without its comment and
+a comment never describes a move that was not saved. The scheduler writes it (``render`` adds the link and the
+marker, which the text built here leaves out) and marks it sent.
+
+The text is built from a pipe's ``ask`` and a step's file, which an agent wrote after reading an issue, so it is
+quoted and its ``@`` mentions are made inert: a comment cannot be made to notify someone.
+"""
+
+import re
+from collections.abc import Iterable
+from typing import Final
+
+from mfactory_core.jobs.inputs import latest_files
+from mfactory_core.jobs.model import HistoryEntry, Job, JobFile, Outgoing
+from mfactory_core.pipes.model import Pipeline
+from mfactory_core.pipes.resolve import pipeline_from_declaration
+
+NOTE_PREFIX: Final = "could not comment on GitHub: "
+"""Starts the job's ``note`` while its comment cannot be written, so the page says why."""
+MAX_QUOTE: Final = 4000
+"""GitHub allows 65,536 characters in a comment; a step's file is cut well short of that."""
+_MENTION: Final = re.compile(r"@(?=[A-Za-z0-9])")
+_ENDED: Final[dict[str, str]] = {"done": "is done", "rejected": "was rejected", "failed": "failed"}
+
+
+def name_of(project: str, number: int) -> str:
+    """A job as people name it: ``hello-world #3``."""
+    return f"{project} #{number}"
+
+
+def due(job: Job, files: Iterable[JobFile]) -> tuple[str, str] | None:
+    """The ``(kind, text)`` of the comment this job owes its issue now, or None.
+
+    A job made from an issue owes one when it is at a human step (``ask``) and when it has ended. ``files`` are every
+    file of the job, the ones written by this move included.
+    """
+    if job.issue is None:
+        return None
+    if job.status == "waiting":
+        return "ask", _waiting(job, list(files))
+    if not job.open:
+        return job.status, _ended(job, list(files))
+    return None
+
+
+def _waiting(job: Job, files: list[JobFile]) -> str:
+    pipeline: Pipeline = pipeline_from_declaration(job.pipe, job.pipe_declaration, f"job {job.id}")
+    options = pipeline.steps[job.step].options if job.step in pipeline.steps else {}
+    parts: list[str] = [f"**{name_of(job.project, job.number)}: {options.get('ask') or 'needs a person'}**"]
+    last: HistoryEntry | None = job.history[-1] if job.history else None
+    if last is not None and last.reason:
+        parts.append(f"Why: {_inert(last.reason)}")
+    shown: JobFile | None = next((f for f in latest_files(files) if f.name == options.get("shows")), None)
+    if shown is not None and shown.body.strip():
+        parts.append(_quote(shown.body))
+    parts.append("Answer on the job's page.")
+    return "\n\n".join(parts)
+
+
+def _ended(job: Job, files: list[JobFile]) -> str:
+    parts: list[str] = [f"**{name_of(job.project, job.number)} {_ENDED[job.status]}.**"]
+    last: HistoryEntry | None = next((h for h in reversed(job.history) if not h.skipped), None)
+    if last is not None:
+        if last.reason:
+            parts.append(f"Why: {_inert(last.reason)}")
+        written: JobFile | None = next((f for f in latest_files(files) if f.name == f"{last.step}.md"), None)
+        if written is not None and written.body.strip():
+            parts.append(_quote(written.body))
+    return "\n\n".join(parts)
+
+
+def _inert(text: str) -> str:
+    """``text`` with a zero-width space after each ``@`` that would mention someone."""
+    return _MENTION.sub("@​", text)
+
+
+def _quote(text: str) -> str:
+    """``text`` as a quotation, cut if it is long."""
+    body: str = text.strip()
+    cut: bool = len(body) > MAX_QUOTE
+    lines: list[str] = _inert(body[:MAX_QUOTE].rstrip()).splitlines()
+    quoted: str = "\n".join(f"> {line}" if line else ">" for line in lines)
+    return quoted + ("\n>\n> … (cut: the whole text is on the job's page)" if cut else "")
+
+
+def marker(entry: Outgoing) -> str:
+    """The hidden line that says this comment was written, so a crash between writing and marking it sent does not
+    write it twice. Its token is known only to the platform: nobody else can write a comment that passes for it."""
+    return f"<!-- mfactory job {entry.job_id} v{entry.version} {entry.token} -->"
+
+
+def render(entry: Outgoing, public_url: str) -> str:
+    """The text to write: the body, a link to the job's page when ``public_url`` says where it is, and the marker."""
+    link: str = ""
+    if public_url.startswith(("http://", "https://")):
+        link = f"\n\n[Open {name_of(entry.project, entry.number)}]({public_url.rstrip('/')}/#/jobs/{entry.job_id})"
+    return f"{entry.body}{link}\n\n{marker(entry)}"

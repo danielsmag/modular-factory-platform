@@ -11,7 +11,7 @@ from here. The image it runs is built from the repository's root `Dockerfile` an
 | `mfactory-init` | Writes the home's missing starter files and migrates the database, then exits. |
 | `mfactory-api` | The API and the web page on one port, `127.0.0.1:${MFACTORY_PORT:-4747}`. Starts after `mfactory-init` succeeds. |
 | `mfactory-worker` | Runs the deployed agent of each job step ([packages/worker](../packages/worker/README.md)). Needs `ANTHROPIC_API_KEY` in `.env` for the default agents; without it a job waits at its agent step, with the reason on the job. `--scale mfactory-worker=2` runs two. |
-| `mfactory-scheduler` | Turns open issues labelled `factory` into jobs, every `[refresh] seconds` ([packages/scheduler](../packages/scheduler/README.md)). One copy does the work; a second waits for it. Reads GitHub with the `github_default` connection, which needs read access to issues. |
+| `mfactory-scheduler` | Turns open issues labelled `factory` into jobs, and comments on the issue when its job needs a person or ends, every `[refresh] seconds` ([packages/scheduler](../packages/scheduler/README.md)). One copy does the work; a second waits for it. Uses the `github_default` connection, which needs Issues: read and write. |
 
 Try a checkout's image in a scratch home:
 

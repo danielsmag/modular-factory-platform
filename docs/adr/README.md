@@ -7,6 +7,8 @@ it costs.
   a worker service runs deployed agents (D9, D7, D4)
 - [0002-issue-jobs.md](0002-issue-jobs.md): a scheduler service turns labelled GitHub issues into jobs,
   numbered within their project
+- [0003-issue-comments.md](0003-issue-comments.md): the platform comments on a job's issue through an
+  outbox when the job needs a person and when it ends
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

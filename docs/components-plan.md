@@ -87,7 +87,7 @@ State: **exists**, **partial**, **planned** (in the Hub plan), **new** (proposed
 | 19 | Remote MCP + office roles | Non-engineers use the factory from Claude, Slack or Teams | **new** | C5 | G1 trigger, D3 |
 | 20 | Webhooks / GitHub App | Events into the factory, bot identity | **partial**: Actions triggers in the skeleton; the platform can sign in as a GitHub App (`github_app` connection); a polling scheduler turns labelled issues into jobs | C6 | G1 trigger |
 | 21 | Workers, queue, sandbox | Durable headless execution with isolation | **planned** (P5) | C7 | ADR 0006 "not decided", D4 |
-| 22 | Notifications | "Spec waits for you", "job escalated" | **partial**: GitHub comments | C8 | G1 trigger |
+| 22 | Notifications | "Spec waits for you", "job escalated" | **partial**: a job from an issue comments on it when it needs a person and when it ends | C8 | G1 trigger |
 | 23 | Ask panel, confirmed actions | Claude proposes, a person confirms | **new** | C9 | D6 |
 | 24 | VS Code extension | Board and buttons in the editor | **new** | D | demand |
 | 25 | LangGraph | Runs one agent: a tool-calling loop | **decided** (2026-12-10): inside an agent run only | agents plan PR 1 | D1 (decided) |
@@ -419,8 +419,9 @@ and the problems banner (#7, #11, #15); home and projects; connections; A4's MCP
 ([jobs-plan.md](jobs-plan.md)): the engine, store and API (#67), the worker (#70), and the Jobs page and
 MCP job tools. D9 is decided ([ADR 0001](adr/0001-jobs-engine.md)). GitHub issues as a job source, in part: the
 platform can sign in as a GitHub App (#78), and open issues with a label become jobs, numbered within their
-project, through the `mfactory-scheduler` service ([ADR 0002](adr/0002-issue-jobs.md)). Comments on the issue, and
-the author's reply as an answer, are still to do.
+project, through the `mfactory-scheduler` service ([ADR 0002](adr/0002-issue-jobs.md)), which also comments on the issue
+when the job needs a person or ends ([ADR 0003](adr/0003-issue-comments.md)). The author's reply as an answer is still to
+do.
 
 The worker has run against a real model (2026-12-13, v0.27.1, `anthropic:claude-sonnet-5-5`): on a job on
 the built-in pipe, `intake` answered `ACCEPT` and `reviewer` answered `CHANGES` with specific findings, one
