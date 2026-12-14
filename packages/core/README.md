@@ -52,7 +52,9 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
   a second ([ADR 0002](../../docs/adr/0002-issue-jobs.md)).
 - `comments.py` writes what a job tells its issue: when a move leaves a job from an issue at a human step, or ends it,
   `PostgresJobStore.save` writes a row in `mfactory_job_outbox` in the same transaction, and the scheduler writes the
-  comment on GitHub ([ADR 0003](../../docs/adr/0003-issue-comments.md)).
+  comment on GitHub ([ADR 0003](../../docs/adr/0003-issue-comments.md)). The scheduler also reads the author's reply on
+  the issue as the answer to a step with `who: author`; `input_text` puts an answer written on GitHub inside a fence, as
+  data ([ADR 0004](../../docs/adr/0004-issue-answers.md)).
 
 ## Home repository and projects
 

@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-from mfactory_core.jobs import Job, JobConflictError, JobFile, Outgoing
+from mfactory_core.jobs import Asked, Job, JobConflictError, JobFile, Outgoing
 from mfactory_core.jobs.comments import NOTE_PREFIX, due
 
 
@@ -17,7 +17,7 @@ class MemoryJobStore:
         self.due: dict[int, datetime] = {}
         self.claims: dict[int, tuple[str, datetime]] = {}
         self.comments: list[Outgoing] = []
-        self.written_comments: set[int] = set()
+        self.written_comments: dict[int, int | None] = {}  # outbox id -> the comment's id on GitHub
         self._clock = clock
 
     def create(self, job: Job) -> Job | None:
@@ -61,8 +61,8 @@ class MemoryJobStore:
     def outbox(self, limit: int = 50) -> list[Outgoing]:
         return [c for c in self.comments if c.id not in self.written_comments][:limit]
 
-    def sent(self, outgoing_id: int) -> None:
-        self.written_comments.add(outgoing_id)
+    def sent(self, outgoing_id: int, comment_id: int | None = None) -> None:
+        self.written_comments[outgoing_id] = comment_id
         entry: Outgoing = self.comments[outgoing_id - 1]
         job: Job = self.rows[entry.job_id]
         if job.version == entry.version and job.note.startswith(NOTE_PREFIX):
@@ -71,7 +71,7 @@ class MemoryJobStore:
     def failed(self, outgoing_id: int, error: str, *, final: bool = False) -> None:
         entry: Outgoing = self.comments[outgoing_id - 1]
         if final:
-            self.written_comments.add(outgoing_id)
+            self.written_comments[outgoing_id] = None
         elif self.rows[entry.job_id].version == entry.version:
             self.rows[entry.job_id] = replace(self.rows[entry.job_id], note=NOTE_PREFIX + error)
 
@@ -107,3 +107,10 @@ class MemoryJobStore:
         self.rows[job_id] = replace(self.rows[job_id], note=note, attempts=attempts)
         self.due[job_id] = run_after
         del self.claims[job_id]
+
+    def asked(self, job: Job) -> Asked | None:
+        for entry in self.comments:
+            here: bool = (entry.job_id, entry.version, entry.kind) == (job.id, job.version, "ask")
+            if here and entry.id in self.written_comments:
+                return Asked(self.written_comments[entry.id], entry.created_at)
+        return None

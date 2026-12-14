@@ -126,3 +126,14 @@ class Outgoing:
     """The job's number in its project."""
     issue_number: int
     created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Asked:
+    """The comment that asked a job's question on its issue, once it is written there."""
+
+    comment_id: int | None
+    """GitHub's id for it: every comment written on the issue after it has a larger id. None when it was written before
+    the ids were kept."""
+    at: datetime
+    """When the comment was made ready. Nothing written on the issue before that can be a reply to it."""

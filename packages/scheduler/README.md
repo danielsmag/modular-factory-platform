@@ -1,8 +1,9 @@
 # scheduler
 
-`mfactory-scheduler`, the compose file's scheduler service. It turns open GitHub issues into jobs, and comments on
-the issue when its job needs a person or ends; the API, the worker and the engine in `mfactory_core.jobs` do everything
-else ([ADR 0002](../../docs/adr/0002-issue-jobs.md), [ADR 0003](../../docs/adr/0003-issue-comments.md)).
+`mfactory-scheduler`, the compose file's scheduler service. It turns open GitHub issues into jobs, comments on the issue
+when its job needs a person or ends, and takes the author's reply as the answer; the API, the worker and the engine in
+`mfactory_core.jobs` do everything else ([ADR 0002](../../docs/adr/0002-issue-jobs.md),
+[ADR 0003](../../docs/adr/0003-issue-comments.md), [ADR 0004](../../docs/adr/0004-issue-answers.md)).
 
 Every `[refresh] seconds` (60 by default) it:
 
@@ -18,7 +19,14 @@ Every `[refresh] seconds` (60 by default) it:
    writes a row in the outbox (`mfactory_job_outbox`) in the same transaction as the move. The comment says what the
    step asks (`ask`), quotes the file the step `shows` (for `ask-author`, intake's questions), and links to the job's page
    when `[issues] public_url` is set. Each ends with a hidden marker that the scheduler looks for on the issue before
-   writing, so a crash between writing and marking it sent writes nothing twice.
+   writing, so a crash between writing and marking it sent writes nothing twice;
+6. **reads the answers.** For each job from an issue that waits at a step for the author (`who: author`), it reads the
+   issue's comments. The first one written after the platform's question (GitHub's comment ids only grow, and the
+   scheduler keeps the id of each comment it writes) by the issue's author, and not one the platform wrote, is the
+   answer: the job takes `ANSWER` with its text, recorded as `by: github:<login>`, and saved as `ask-author.md`, so
+   intake runs again with it. Someone else's comment is not an answer. When the author closes the issue, the job takes
+   `REJECT` if the step takes it, and the comment about the end says so. Steps for anyone else are answered on the page.
+   An answer written on GitHub reaches an agent inside a fence, marked as data.
 
 An issue gives one job, ever, so a second poll, a second copy, or a label taken off and put on again makes nothing.
 The job's title and text are copied from the issue when it is made, and an agent is given them inside a fence marked
@@ -36,6 +44,6 @@ the image). It has no health check and no port.
 
 | File | What |
 | --- | --- |
-| `scheduler.py` | `Scheduler`: one `tick` (the jobs that are missing, then the comments that are due), and the loop that ticks while the lock is held |
+| `scheduler.py` | `Scheduler`: one `tick` (the jobs that are missing, the comments that are due, then the answers), and the loop that ticks while the lock is held |
 | `lock.py` | `AdvisoryLock`: the session-level lock, taken again if the connection is lost |
 | `__main__.py` | `mfactory-scheduler`: builds the above from the home, the environment and the database |

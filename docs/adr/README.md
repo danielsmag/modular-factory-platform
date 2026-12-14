@@ -9,6 +9,8 @@ it costs.
   numbered within their project
 - [0003-issue-comments.md](0003-issue-comments.md): the platform comments on a job's issue through an
   outbox when the job needs a person and when it ends
+- [0004-issue-answers.md](0004-issue-answers.md): the author's reply on the issue answers a job that waits for
+  them; closing the issue rejects it
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

@@ -34,7 +34,8 @@ down), and the platform must not lose a comment, write one twice, or refuse to m
 6. **Quoted, and inert.** The quoted text was written by an agent that read an issue, so it goes in a blockquote with
    a zero-width space after each `@` that would mention someone, and is cut at 4,000 characters.
 7. **Answers stay on the page for now.** Every comment says to answer on the job's page. Taking the author's reply on
-   the issue as the answer comes next, and with it author steps say to reply on the issue.
+   the issue as the answer comes next, and with it author steps say to reply on the issue
+   ([0004](0004-issue-answers.md)).
 
 ## Consequences
 
