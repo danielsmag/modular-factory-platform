@@ -1,0 +1,5 @@
+# Only the sandbox package goes into the sandbox image.
+*
+!packages/sandbox
+**/__pycache__
+**/*.egg-info

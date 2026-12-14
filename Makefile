@@ -13,7 +13,7 @@ endif
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install check lint test image
+.PHONY: help install check lint test image sandbox-image
 
 help: ## list the checks
 	@echo "  make install  uv sync --all-packages (the workspace and the dev tools into .venv)"
@@ -23,6 +23,7 @@ help: ## list the checks
 	@echo "  make test     pytest. ARGS=\"-k name\""
 	@echo "build"
 	@echo "  make image    docker build the platform image as mfactory:dev (see deploy/README.md)"
+	@echo "  make sandbox-image   docker build the sandbox image as mfactory-sandbox:dev"
 
 install: ## uv sync --all-packages
 	uv sync --all-packages
@@ -37,3 +38,6 @@ test: ## pytest. ARGS="-k name"
 
 image: ## docker build the platform image as mfactory:dev
 	docker build -t mfactory:dev .
+
+sandbox-image: ## docker build the sandbox image as mfactory-sandbox:dev
+	docker build -f sandbox/Dockerfile -t mfactory-sandbox:dev .

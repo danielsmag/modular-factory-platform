@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mfactory-sandbox"
+version = "0.0.0"
+description = "The mfactory platform's sandbox: workspaces where a job's build and checks run the repository's code, apart from every secret."
+requires-python = ">=3.15"
+license = "GPL-3.0-only"
+# The standard library only. It has no database, no connections key, no GitHub token and no model key, and it
+# imports none of the platform's packages: it runs in its own image (sandbox/Dockerfile).
+dependencies = []
+
+[project.scripts]
+# The compose file's mfactory-sandbox service.
+mfactory-sandbox = "mfactory_sandbox.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mfactory_sandbox"]

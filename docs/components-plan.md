@@ -77,7 +77,7 @@ State: **exists**, **partial**, **planned** (in the Hub plan), **new** (proposed
 | 9 | Evals from the CLI | `mfactory eval`: datasets from job history, contract and decision scorers | **new** | A6 | none |
 | 10 | MLflow exporter | Optional backend for traces, eval runs and prompt versions | **new** | A6 | D2 |
 | 11 | Ask Claude panel, read-only | Questions about jobs in the dashboard | **new** | A7 | D6 |
-| 12 | Executors | Core or a driver starts agents itself, per step | **new**: approach B in the [S1 inventory](https://github.com/danielsmag/modular-factory/blob/master/docs/hub/s1-adapter-headless-inventory.md) | B1 | D7 |
+| 12 | Executors | Core or a driver starts agents itself, per step | **partial**: the sandbox service and workspaces are in ([ADR 0005](adr/0005-executors.md)); approach B in the [S1 inventory](https://github.com/danielsmag/modular-factory/blob/master/docs/hub/s1-adapter-headless-inventory.md) | B1 | D7 |
 | 13 | Headless runner | Jobs run with no laptop on | **exists**: skeleton S2 on GitHub Actions | B | none |
 | 14 | Hub API | FastAPI, `/api/v1`, OIDC, roles | **planned** (Hub plan P1) | C1 | G1 trigger |
 | 15 | Database | PostgreSQL + SQLAlchemy + Alembic | **planned** (P1) | C1 | G1 trigger |
@@ -151,6 +151,10 @@ spend caps that the host tool cannot give.
 *Superseded for deployed agents (2026-12-12, [ADR 0001](adr/0001-jobs-engine.md)):* the
 `mfactory-worker` service runs a step's deployed agent once, with LangGraph. Steps that need a checkout
 (`build`, `checks`, `merge`, `verify`) have no executor yet; their outcome is reported by hand.
+*Decided for those steps (2026-12-14, [ADR 0005](adr/0005-executors.md)):* `build` is a platform agent run
+with LangGraph on the user's own model and key, and the repository's code runs in a separate `mfactory-sandbox`
+service that holds no secret, never in the worker. The sandbox service and the worker's workspaces are built; the
+executors that use them follow.
 
 **D8: Pipes written in Python.** Airflow finds DAGs written in Python in one folder. Users want the
 same here: YAML or Python, side by side in `factory/pipes/`. A Python pipe file is code, and loading
@@ -338,6 +342,9 @@ This plan adds one item:
       `PreToolUse` hook keeps writes inside the worktree. Pushing, PRs and merging stay in Core.
       Autonomous runs use an API key; Anthropic's terms do not allow products built on Claude Code
       to offer claude.ai login.
+      *Taken a different way (2026-12-14, [ADR 0005](adr/0005-executors.md)):* the LangGraph agent is the one
+      executor for now, and the only executor key is the agent's own `workspace`. A `claude-code` executor is
+      still open.
 
 ### Phase C: Hub (only when a G1 trigger fires)
 
@@ -429,7 +436,7 @@ model call each, in about 4 s. `spec` and `build` parked with "no agent" and wer
 was needed. Not yet seen live: a retry after a model error or an answer with no `OUTCOME` line.
 
 1. GitHub issues as a job source, and per-project job numbers.
-2. Executors for the steps that need a checkout: `build`, `checks`, `merge`, `verify` (B1).
+2. Executors for the steps that need a checkout: `build`, `checks`, `merge`, `verify` (B1, [ADR 0005](adr/0005-executors.md)). The sandbox service and workspaces are built; the build agent, durable runs, checks, merge and verify follow.
 3. A1 contracts and rules, starting with tests of today's behaviour.
 4. A3 shared state and handoff, now over the PostgreSQL job store: `take`, `release`, heartbeats.
 5. A5 plugin, pointing at `/mcp`.

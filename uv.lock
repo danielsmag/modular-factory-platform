@@ -14,6 +14,7 @@ members = [
     "mfactory-connections",
     "mfactory-core",
     "mfactory-mcp",
+    "mfactory-sandbox",
     "mfactory-scheduler",
     "mfactory-sdk",
     "mfactory-worker",
@@ -985,6 +986,11 @@ requires-dist = [
     { name = "mfactory-connections", editable = "packages/connections" },
     { name = "mfactory-core", editable = "packages/core" },
 ]
+
+[[package]]
+name = "mfactory-sandbox"
+version = "0.0.0"
+source = { editable = "packages/sandbox" }
 
 [[package]]
 name = "mfactory-scheduler"
