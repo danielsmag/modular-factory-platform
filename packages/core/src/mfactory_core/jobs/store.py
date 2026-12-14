@@ -21,18 +21,20 @@ from datetime import datetime
 from typing import Any, Final, Protocol
 
 import psycopg
+from psycopg.errors import UniqueViolation
 from psycopg.types.json import Json, Jsonb
 
 from mfactory_core.db import DatabaseSchema
 from mfactory_core.errors import DatabaseError
 from mfactory_core.init import DATABASE_ENV
-from mfactory_core.jobs.model import HistoryEntry, Job, JobConflictError, JobError, JobFile
+from mfactory_core.jobs.model import HistoryEntry, IssueRef, Job, JobConflictError, JobError, JobFile
 
 JOBS_TABLE: Final = "mfactory_jobs"
 FILES_TABLE: Final = "mfactory_job_files"
+NUMBERS_TABLE: Final = "mfactory_job_numbers"
 _COLUMNS: Final = (
     "id, project, pipe, pipe_digest, pipe_declaration, title, text, status, step, step_type, created_at, "
-    "taken, history, attempts, note, version, finished_at"
+    "taken, history, attempts, note, version, finished_at, number, issue_number, issue_url, issue_author"
 )
 _LIMIT: Final = 500
 
@@ -44,8 +46,12 @@ class JobStoreError(JobError):
 class JobStore(Protocol):
     """Keeps jobs and their files."""
 
-    def create(self, job: Job) -> Job:
-        """Store a new job. Returns it with its ``id``."""
+    def create(self, job: Job) -> Job | None:
+        """Store a new job and give it its ``id`` and the project's next ``number``.
+
+        Returns None, and stores nothing, when the job comes from an issue that already has a job in the project:
+        an issue gives one job, ever, and a number is not used up by the attempt.
+        """
         ...
 
     def get(self, job_id: int) -> Job | None: ...
@@ -132,7 +138,9 @@ def history_from_json(rows: Sequence[Mapping[str, Any]]) -> tuple[HistoryEntry, 
 def _job(row: Sequence[Any]) -> Job:
     values: list[Any] = list(row)
     values[12] = history_from_json(values[12])  # history
-    return Job(*values)
+    number, issue_number, issue_url, issue_author = values[17:]
+    issue: IssueRef | None = None if issue_number is None else IssueRef(issue_number, issue_url, issue_author)
+    return Job(*values[:17], number=number, issue=issue)
 
 
 class PostgresJobStore:
@@ -156,32 +164,54 @@ class PostgresJobStore:
         except DatabaseError as e:
             raise JobStoreError(str(e).splitlines()[0]) from None
 
-    def create(self, job: Job) -> Job:
+    def create(self, job: Job) -> Job | None:
+        issue: IssueRef | None = job.issue
         with self._db() as db:
-            row = db.execute(
-                f"""INSERT INTO {JOBS_TABLE} (project, pipe, pipe_digest, pipe_declaration, title, text, status, step,
-                step_type, created_at, taken, history, attempts, note, version, finished_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s) RETURNING id""",
-                (
-                    job.project,
-                    job.pipe,
-                    job.pipe_digest,
-                    Json(dict(job.pipe_declaration)),  # json keeps the steps' order
-                    job.title,
-                    job.text,
-                    job.status,
-                    job.step,
-                    job.step_type,
-                    job.created_at,
-                    Jsonb(dict(job.taken)),
-                    Jsonb(history_to_json(job.history)),
-                    job.attempts,
-                    job.note,
-                    job.finished_at,
-                ),
+            if issue is not None and db.execute(
+                f"SELECT 1 FROM {JOBS_TABLE} WHERE project = %s AND issue_number = %s", (job.project, issue.number)
+            ).fetchone():
+                return None
+            # The number and the job are one transaction, so a job that is not stored does not use up a number.
+            numbered = db.execute(
+                f"""INSERT INTO {NUMBERS_TABLE} (project, last) VALUES (%s, 1)
+                ON CONFLICT (project) DO UPDATE SET last = {NUMBERS_TABLE}.last + 1 RETURNING last""",
+                (job.project,),
             ).fetchone()
+            assert numbered is not None  # INSERT ... RETURNING gives a row
+            try:
+                row = db.execute(
+                    f"""INSERT INTO {JOBS_TABLE} (project, pipe, pipe_digest, pipe_declaration, title, text, status,
+                    step, step_type, created_at, taken, history, attempts, note, version, finished_at, number,
+                    issue_number, issue_url, issue_author)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s, %s, %s)
+                    RETURNING id""",
+                    (
+                        job.project,
+                        job.pipe,
+                        job.pipe_digest,
+                        Json(dict(job.pipe_declaration)),  # json keeps the steps' order
+                        job.title,
+                        job.text,
+                        job.status,
+                        job.step,
+                        job.step_type,
+                        job.created_at,
+                        Jsonb(dict(job.taken)),
+                        Jsonb(history_to_json(job.history)),
+                        job.attempts,
+                        job.note,
+                        job.finished_at,
+                        numbered[0],
+                        issue.number if issue else None,
+                        issue.url if issue else None,
+                        issue.author if issue else None,
+                    ),
+                ).fetchone()
+            except UniqueViolation:
+                db.rollback()  # another writer stored this issue's job between the check and the insert
+                return None
         assert row is not None  # INSERT ... RETURNING gives a row
-        return replace(job, id=row[0], version=1)
+        return replace(job, id=row[0], number=numbered[0], version=1)
 
     def get(self, job_id: int) -> Job | None:
         with self._db() as db:

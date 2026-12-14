@@ -5,6 +5,8 @@ it costs.
 
 - [0001-jobs-engine.md](0001-jobs-engine.md): jobs run on a small engine in core, kept in PostgreSQL;
   a worker service runs deployed agents (D9, D7, D4)
+- [0002-issue-jobs.md](0002-issue-jobs.md): a scheduler service turns labelled GitHub issues into jobs,
+  numbered within their project
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

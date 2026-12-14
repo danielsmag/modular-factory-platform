@@ -54,6 +54,7 @@ class PythonProjectReader:
 
 
 def _subscription(name: str, fields: Mapping[str, Any], file: str) -> Subscription:
+    issues: Any = fields.get("issues", {})  # False, or {"label": ...}, checked by the schema
     return Subscription(
         name=name,
         repo=fields["repo"],
@@ -63,6 +64,8 @@ def _subscription(name: str, fields: Mapping[str, Any], file: str) -> Subscripti
         tags=tuple(fields.get("tags", ())),
         teams=tuple(fields.get("teams", ())),
         owners=tuple(fields.get("owners", ())),
+        issues=issues is not False,
+        issue_label=issues.get("label") if isinstance(issues, Mapping) else None,
     )
 
 

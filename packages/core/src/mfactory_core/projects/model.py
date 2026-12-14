@@ -37,6 +37,10 @@ class Subscription:
     """GitHub teams, as ``org/team-slug``."""
     owners: tuple[str, ...] = ()
     """GitHub usernames."""
+    issues: bool = True
+    """False: no issue of this repository becomes a job."""
+    issue_label: str | None = None
+    """The label an issue needs to become a job. None: the platform's ``[issues] label``."""
 
     @property
     def org(self) -> str:

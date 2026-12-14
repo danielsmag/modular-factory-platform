@@ -24,6 +24,16 @@ export function jobsRoute(hash: string): JobsRoute {
 
 export const jobHref = (id: number): string => `#/jobs/${id}`;
 
+/** A job as people name it: its project and its number there, as `hello-world #3`. */
+const jobLabel = (job: Job): string => `${job.project} #${job.number}`;
+
+/** A link to the job's issue. The address comes from GitHub, but only a web address is made a link. */
+function issueLink(job: Job): HTMLElement | null {
+  const issue = job.issue;
+  if (!issue || !/^https?:\/\//i.test(issue.url)) return null;
+  return el("a", { class: "issue-link", href: issue.url, target: "_blank", rel: "noopener noreferrer", title: `Opened by @${issue.author}`, text: `issue #${issue.number}` });
+}
+
 // ---- small pieces ----
 type Look = { cls: string; text: string; hint: string };
 const STATUS: Record<Status, Look> = {
@@ -66,7 +76,7 @@ function failure(key: string, title: string): HTMLElement | null {
 function rowMatches(job: Job, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return [`#${job.id}`, job.title, job.project, job.pipe, job.step, job.note, look(job).text].some((t) => t.toLowerCase().includes(q));
+  return [jobLabel(job), job.issue ? `issue #${job.issue.number}` : "", job.title, job.project, job.pipe, job.step, job.note, look(job).text].some((t) => t.toLowerCase().includes(q));
 }
 
 function field(label: string, control: HTMLElement, help = ""): HTMLElement {
@@ -159,7 +169,8 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
     },
   },
     el("td", { class: "wrap" },
-      el("a", { class: "pname", href: jobHref(job.id) }, el("span", { class: "mono dim", text: `#${job.id} ` }), job.title),
+      el("a", { class: "pname", href: jobHref(job.id) }, el("span", { class: "mono dim", text: `${jobLabel(job)} ` }), job.title),
+      " ", issueLink(job),
       job.note ? el("div", { class: "dim job-note", text: job.note }) : null),
     el("td", { class: "mono", text: job.project }),
     el("td", { class: "mono", text: job.pipe }),
@@ -314,19 +325,22 @@ function historyPanel(job: JobDetail): HTMLElement {
 
 function jobView(slot: Slot<JobDetail>, id: number): HTMLElement[] {
   const crumbs = el("nav", { class: "crumbs", "aria-label": "Breadcrumb" },
-    el("a", { href: "#/jobs", text: "Jobs" }), el("span", { class: "dim", text: " / " }), el("span", { class: "mono", text: `#${id}` }));
+    el("a", { href: "#/jobs", text: "Jobs" }), el("span", { class: "dim", text: " / " }),
+    el("span", { class: "mono", text: slot.state === "ready" ? jobLabel(slot.data) : `#${id}` }));
   if (slot.state === "loading") return [crumbs, el("p", { class: "dim", text: "Loading…" })];
   if (slot.state === "failed") {
     return [crumbs, slot.status === 404 ? notice(`There is no job ${id}.`) : el("p", { class: "error", text: `Could not load job ${id}: ${slot.message}` })];
   }
   const job = slot.data;
+  const issue = issueLink(job);
   return [
     crumbs,
     el("div", { class: "head agent-head" },
       el("div", {}, el("div", { class: "pipe-title" }, el("h1", { text: job.title }), statusPill(job)),
         el("p", { class: "sub" },
-          el("span", { class: "mono", text: job.project }), " · pipe ", el("span", { class: "mono", text: job.pipe }),
-          " · at ", el("span", { class: "mono", text: job.step }), ` · made ${ago(job.created_at)}`))),
+          el("span", { class: "mono", text: jobLabel(job) }), " · pipe ", el("span", { class: "mono", text: job.pipe }),
+          " · at ", el("span", { class: "mono", text: job.step }), ` · made ${ago(job.created_at)}`,
+          issue ? [" · from ", issue] : null))),
     job.note ? el("div", { class: "notice", role: "status" }, el("strong", { text: "Not moving: " }), job.note) : null,
     el("div", { class: "agent-body" }, pipePanel(job), replyPanel(job), filesPanel(job), requestPanel(job), historyPanel(job)),
   ].filter((node) => node !== null);

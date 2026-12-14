@@ -45,19 +45,24 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
   A save names the version it read, so two writers never both move a job.
 - A job keeps the pipe declaration it started with; `pipes.resolve.pipeline_from_declaration` builds it
   again.
-- `inputs.input_text` is what an agent at a step is given: the job's text and the earlier steps' files.
+- `inputs.input_text` is what an agent at a step is given: the job's text and the earlier steps' files. A job
+  from a GitHub issue has its title and text inside a fence, marked as the request from GitHub: it is data.
+- A job has a `number` within its project (`hello-world #3`, from `mfactory_job_numbers`) and, when it came from
+  an issue, an `issue` (number, link, author). An issue gives one job, ever: `JobStore.create` returns None for
+  a second ([ADR 0002](../../docs/adr/0002-issue-jobs.md)).
 
 ## Home repository and projects
 
 The home repository is where a user manages the platform, as `AIRFLOW_HOME` is for Airflow. It holds
-`platform.toml` (`mfactory_core.home`: `[server]`, `[github]`, `[refresh]`) and `projects/`, the GitHub
+`platform.toml` (`mfactory_core.home`: `[server]`, `[github]`, `[refresh]`, `[issues]`, `[connections]`) and `projects/`, the GitHub
 repositories the platform follows. Commands find it by `MFACTORY_HOME`, else the nearest folder upward
 with `platform.toml`. No secret goes in it: it is meant for git.
 
 `mfactory_core.projects` reads `projects/` as pipes are read: every `*.yaml`, `*.yml` and `*.py`, a
 name starting with `_` skipped, a broken file reported while the others load. A subscription has a
 `repo` (`owner/name`; the owner is its org), and optional `description`, `branch`, `tags`, `teams`
-(`org/team-slug`) and `owners` (GitHub usernames). In Python:
+(`org/team-slug`) and `owners` (GitHub usernames), and `issues`: `false` to take no issues from the repository,
+or `{label: name}` for another label than `[issues] label`. In Python:
 
 ```python
 from mfactory.sdk import Project

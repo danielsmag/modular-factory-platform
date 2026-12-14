@@ -21,6 +21,7 @@ members = [
     "packages/agents",
     "packages/cli",
     "packages/worker",
+    "packages/scheduler",
 ]
 
 [dependency-groups]
@@ -47,6 +48,7 @@ src = [
     "packages/agents/src",
     "packages/cli/src",
     "packages/worker/src",
+    "packages/scheduler/src",
 ]
 target-version = "py315"
 
@@ -72,4 +74,5 @@ extraPaths = [
     "packages/agents/src",
     "packages/cli/src",
     "packages/worker/src",
+    "packages/scheduler/src",
 ]

@@ -75,6 +75,25 @@
             "$ref": "#/$defs/handle"
           },
           "description": "GitHub usernames of the people who own the project."
+        },
+        "issues": {
+          "description": "Open issues with a label become jobs. `false` takes no issues from this repository; `{label: name}` uses another label than the platform's [issues] label.",
+          "oneOf": [
+            {
+              "const": false
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The label an issue needs. Default: [issues] label in platform.toml."
+                }
+              }
+            }
+          ]
         }
       }
     }

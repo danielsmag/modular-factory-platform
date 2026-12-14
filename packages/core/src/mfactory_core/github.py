@@ -23,6 +23,8 @@ TOKEN_ENV: Final[tuple[str, ...]] = ("MFACTORY_GITHUB_TOKEN", "GITHUB_TOKEN")
 API_VERSION: Final = "2022-11-28"
 USER_AGENT: Final = "mfactory-platform"
 TIMEOUT_SECONDS: Final = 15.0
+ISSUES_PER_PAGE: Final = 100
+ISSUES_MAX_PAGES: Final = 5
 
 type TokenSource = Literal["connection", "app", "MFACTORY_GITHUB_TOKEN", "GITHUB_TOKEN", "gh", "none"]
 
@@ -33,6 +35,18 @@ class GitHubError(FactoryError):
     def __init__(self, message: str, status: int | None = None) -> None:
         super().__init__(message)
         self.status = status
+
+
+@dataclass(frozen=True, slots=True)
+class Issue:
+    """An open issue, as the platform reads it. Its text is written by anyone who can open one: it is data."""
+
+    number: int
+    title: str
+    body: str
+    author: str
+    """The login of the person (or bot) who opened it."""
+    url: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +71,14 @@ class GitHubClient(Protocol):
         ...
 
     def blob(self, repo: str, sha: str) -> bytes: ...
+
+
+class GitHubIssues(Protocol):
+    """What the scheduler reads of a repository's issues. Apart from ``GitHubClient``: the mirror never needs it."""
+
+    def issues(self, repo: str, label: str) -> list[Issue]:
+        """Every open issue of ``repo`` with ``label``, newest change first. Pull requests are left out."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +127,7 @@ class HttpGitHubClient:
         self._api = api_url.rstrip("/")
         self._token: Callable[[str], Token] = token if callable(token) else (lambda _repo: token)
         self._timeout = timeout
+        self._issues: dict[tuple[str, str], tuple[str, list[Issue]]] = {}  # (repo, label) -> ETag, issues
 
     def head(self, repo: str, branch: str | None) -> str:
         ref: str = urllib.parse.quote(branch, safe="") if branch else "HEAD"
@@ -128,24 +151,79 @@ class HttpGitHubClient:
     def blob(self, repo: str, sha: str) -> bytes:
         return self._get(f"/repos/{repo}/git/blobs/{sha}", "application/vnd.github.raw", repo)
 
+    def issues(self, repo: str, label: str) -> list[Issue]:
+        """The first page is asked with the ETag of the last answer: GitHub does not count a 304 against the rate limit.
+
+        Newest change first, so an issue that was just labelled, or answered, is on the first page and changes
+        its ETag.
+        """
+        key: tuple[str, str] = (repo, label)
+        query: str = urllib.parse.urlencode(
+            {"state": "open", "labels": label, "sort": "updated", "direction": "desc", "per_page": ISSUES_PER_PAGE}
+        )
+        known: tuple[str, list[Issue]] | None = self._issues.get(key)
+        etag: str | None = known[0] if known else None
+        body, headers = self._open(f"/repos/{repo}/issues?{query}", "application/vnd.github+json", repo, etag)
+        if body is None and known is not None:
+            return known[1]  # 304: nothing changed
+        first: list[Any] = json.loads(body or b"[]")
+        found: list[Issue] = _issues(first)
+        batch: int = len(first)
+        for page in range(2, ISSUES_MAX_PAGES + 1):
+            if batch < ISSUES_PER_PAGE:
+                break
+            more: list[Any] = self._json(f"/repos/{repo}/issues?{query}&page={page}", repo)
+            found += _issues(more)
+            batch = len(more)
+        if "etag" in headers:
+            self._issues[key] = (headers["etag"], found)
+        return found
+
     def _json(self, path: str, repo: str) -> Any:
         return json.loads(self._get(path, "application/vnd.github+json", repo))
 
     def _get(self, path: str, accept: str, repo: str) -> bytes:
+        body, _ = self._open(path, accept, repo)
+        assert body is not None  # only a request with an ETag can be answered 304
+        return body
+
+    def _open(
+        self, path: str, accept: str, repo: str, etag: str | None = None
+    ) -> tuple[bytes | None, Mapping[str, str]]:
+        """The body and the headers. The body is None when GitHub answered 304 to ``etag``: the last answer holds."""
         headers: dict[str, str] = {"Accept": accept, "X-GitHub-Api-Version": API_VERSION, "User-Agent": USER_AGENT}
         token: Token = self._token(repo)
         if token.value:
             headers["Authorization"] = f"Bearer {token.value}"
+        if etag:
+            headers["If-None-Match"] = etag
         request = urllib.request.Request(self._api + path, headers=headers)  # noqa: S310 - the configured API URL
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:  # noqa: S310
                 body: bytes = response.read()
-                return body
+                return body, {k.lower(): v for k, v in response.headers.items()}
         except urllib.error.HTTPError as e:
+            if e.code == 304 and etag:
+                return None, {}
             raise GitHubError(_explain(repo, e.code, e.headers, token), e.code) from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             reason: object = getattr(e, "reason", e)
             raise GitHubError(f"{repo}: could not reach {self._api}: {reason}") from None
+
+
+def _issues(items: Any) -> list[Issue]:
+    """The issues in a page of GitHub's answer. The issues route also lists pull requests; they are left out."""
+    return [
+        Issue(
+            number=int(item["number"]),
+            title=str(item.get("title") or ""),
+            body=str(item.get("body") or ""),
+            author=str((item.get("user") or {}).get("login") or ""),
+            url=str(item["html_url"]),
+        )
+        for item in items
+        if "pull_request" not in item
+    ]
 
 
 def _explain(repo: str, status: int, headers: Mapping[str, str], token: Token) -> str:
@@ -163,10 +241,12 @@ def _explain(repo: str, status: int, headers: Mapping[str, str], token: Token) -
         if token.source == "app":
             return (
                 f"{repo}: not found on GitHub ({status}). Check the name in projects/, and that the GitHub App is "
-                "installed on this repository with Contents: read"
+                "installed on this repository with Contents: read, and Issues: read to follow its issues"
             )
         hint: str = "the token cannot see it" if token.value else f"it may be private: {login}"
         return f"{repo}: not found on GitHub ({status}). Check the name in projects/, or {hint}"
+    if status == 410:
+        return f"{repo}: its issues are turned off on GitHub (410)"
     if status == 422:
         return f"{repo}: GitHub has no such branch or commit (422). Check `branch` in projects/"
     return f"{repo}: GitHub answered {status}"

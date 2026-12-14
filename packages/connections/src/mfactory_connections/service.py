@@ -7,6 +7,7 @@ platform asks this service for a connection and never a store directly.
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 from mfactory_connections.base import (
     Connection,
@@ -17,7 +18,7 @@ from mfactory_connections.base import (
     urllib_http,
 )
 from mfactory_connections.stores import STORE_KINDS, ConnectionStore, ReadOnlyStoreError, StoreContext
-from mfactory_core.home import ConnectionsSettings
+from mfactory_core.home import ConnectionsSettings, HomeError, load_platform_settings
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +100,16 @@ class Connections:
         if not store.writable:
             raise ReadOnlyStoreError(f"{store.label} is read-only: set the variable instead")
         return store
+
+
+def connections_state(home: Path | None, env: Mapping[str, str]) -> ConnectionsState:
+    """The home's connections, or why there are none. A store that cannot start never stops the API or the scheduler."""
+    if home is None:
+        return ConnectionsState(None, "Connections live in a home repository: set MFACTORY_HOME")
+    try:
+        return ConnectionsState(build_connections(load_platform_settings(home, env).connections, env))
+    except (ConnectionsError, HomeError) as e:
+        return ConnectionsState(None, str(e))
 
 
 def build_connections(settings: ConnectionsSettings, env: Mapping[str, str]) -> Connections:

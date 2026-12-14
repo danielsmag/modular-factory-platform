@@ -7,6 +7,7 @@
     "packages/executors/src",
     "packages/store/src",
     "packages/worker/src",
+    "packages/scheduler/src",
     "packages/evals/src",
     "packages/connections/src"
   ],
@@ -17,6 +18,7 @@
     "packages/executors/src",
     "packages/store/src",
     "packages/worker/src",
+    "packages/scheduler/src",
     "packages/evals/src",
     "packages/connections/src"
   ]

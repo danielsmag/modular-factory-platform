@@ -52,6 +52,16 @@ class HistoryEntry:
 
 
 @dataclass(frozen=True, slots=True)
+class IssueRef:
+    """The GitHub issue a job came from. The job keeps a copy of its text; this is the link back."""
+
+    number: int
+    url: str
+    author: str
+    """The login of the person who opened the issue."""
+
+
+@dataclass(frozen=True, slots=True)
 class Job:
     id: int
     """0 until the store saves the job for the first time."""
@@ -77,6 +87,10 @@ class Job:
     version: int = 0
     """Goes up with every move. A save names the version it read and fails if another save came first."""
     finished_at: datetime | None = None
+    number: int = 0
+    """The job's place in its project, as ``hello-world #3``. 0 until the store saves the job for the first time."""
+    issue: IssueRef | None = None
+    """The GitHub issue the job was made from. None for a job made by hand."""
 
     @property
     def open(self) -> bool:

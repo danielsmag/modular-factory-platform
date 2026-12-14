@@ -7,7 +7,8 @@ as Airflow does.
 > **Status: skeleton.** The frontend, a first core library, a first API and read-only MCP tools are
 > here. Jobs can be created and moved through the API, and a worker runs the deployed agents of their
 > steps ([docs/jobs-plan.md](docs/jobs-plan.md)). The Jobs page makes a job and answers a person's step, and
-> the MCP tools list jobs and report an outcome.
+> the MCP tools list jobs and report an outcome. The scheduler turns open GitHub issues with a label (`factory`)
+> into jobs, numbered within their project ([ADR 0002](docs/adr/0002-issue-jobs.md)).
 
 ## Install
 
@@ -75,6 +76,7 @@ job; the image and the GitHub release are not affected, and a rerun uploads it l
 | `packages/mcp` | The factory as MCP tools, served by the API at `/mcp`: projects, pipes, files and jobs now (`report_outcome` is its one write tool) |
 | `packages/agents` | Agents: the defaults the app ships, the ones a home adds or extends, and their evals |
 | `packages/worker` | `mfactory-worker`: runs the deployed agent of each job step with LangGraph. A compose service, in the image |
+| `packages/scheduler` | `mfactory-scheduler`: turns open GitHub issues with a label into jobs. A compose service, in the image |
 | `packages/cli` | `mfactory-cli`: list agents, run their evals and deploy them. Installed with pip, not in the image |
 | `web` | The frontend (see below) |
 | `plugin` | The Claude Code plugin |

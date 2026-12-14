@@ -12,8 +12,14 @@ const enc = encodeURIComponent;
 export { ApiError };
 export type { Slot };
 export type Status = "running" | "waiting" | "done" | "rejected" | "failed";
+/** The GitHub issue a job was made from. */
+export type IssueRef = { number: number; url: string; author: string };
 export type Job = {
   id: number;
+  /** The job's place in its project: shown as `hello-world #3`. The id is only what addresses and API routes use. */
+  number: number;
+  /** Null for a job made by hand. */
+  issue: IssueRef | null;
   project: string;
   pipe: string;
   title: string;
