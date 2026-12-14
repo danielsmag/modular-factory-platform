@@ -11,16 +11,20 @@ from here. The image it runs is built from the repository's root `Dockerfile` an
 | `mfactory-init` | Writes the home's missing starter files and migrates the database, then exits. |
 | `mfactory-api` | The API and the web page on one port, `127.0.0.1:${MFACTORY_PORT:-4747}`. Starts after `mfactory-init` succeeds. |
 | `mfactory-worker` | Runs the deployed agent of each job step ([packages/worker](../packages/worker/README.md)). Needs `ANTHROPIC_API_KEY` in `.env` for the default agents; without it a job waits at its agent step, with the reason on the job. `--scale mfactory-worker=2` runs two. |
+| `mfactory-sandbox` | Where a build or a check runs a repository's code ([packages/sandbox](../packages/sandbox/README.md)). It holds no secret but its own token (`MFACTORY_SANDBOX_TOKEN` in `.env`), is on a network the database is not on, and gets its own image, `ghcr.io/danielsmag/mfactory-sandbox:<version>` (`sandbox/Dockerfile`). `MFACTORY_SANDBOX_IMAGE` picks another, such as one built `FROM` it with more tools. The worker is the one service on both networks. |
 | `mfactory-scheduler` | Turns open issues labelled `factory` into jobs, comments on the issue when its job needs a person or ends, and takes the author's reply as the answer, every `[refresh] seconds` ([packages/scheduler](../packages/scheduler/README.md)). One copy does the work; a second waits for it. Uses the `github_default` connection, which needs Issues: read and write. |
 
 Try a checkout's image in a scratch home:
 
 ```bash
 make image                     # docker build -t mfactory:dev .
+make sandbox-image             # docker build -f sandbox/Dockerfile -t mfactory-sandbox:dev .
 mkdir -p /tmp/home && cd /tmp/home
 echo "MFACTORY_UID=$(id -u)" > .env
 echo "MFACTORY_FERNET_KEY=$(openssl rand -base64 32 | tr '+/' '-_')" >> .env
+echo "MFACTORY_SANDBOX_TOKEN=$(openssl rand -hex 32)" >> .env
 echo "MFACTORY_IMAGE=mfactory:dev" >> .env
+echo "MFACTORY_SANDBOX_IMAGE=mfactory-sandbox:dev" >> .env
 docker compose -f <repo>/deploy/docker-compose.yaml --project-directory . up -d
 ```
 

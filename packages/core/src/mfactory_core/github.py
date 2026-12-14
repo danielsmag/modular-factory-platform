@@ -1,4 +1,4 @@
-"""Reading GitHub repositories through the REST API, with the standard library only.
+"""Reading and writing GitHub repositories through the REST API, with the standard library only.
 
 The API takes the token from the ``github_default`` connection when there is one: a token, or a GitHub
 App's installation token, which is one per repository owner. Otherwise it comes from
@@ -7,16 +7,17 @@ installed and logged in. Without one, GitHub allows 60 requests an hour, and onl
 repositories can be read.
 """
 
+import base64
 import json
 import shutil
 import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Final, Literal, Protocol
+from typing import Any, BinaryIO, Final, Literal, Protocol
 
 from mfactory_core.errors import FactoryError
 
@@ -26,6 +27,8 @@ USER_AGENT: Final = "mfactory-platform"
 TIMEOUT_SECONDS: Final = 15.0
 ISSUES_PER_PAGE: Final = 100
 ISSUES_MAX_PAGES: Final = 5
+TARBALL_TIMEOUT_SECONDS: Final = 300.0
+TARBALL_MAX_BYTES: Final = 1024**3
 
 type TokenSource = Literal["connection", "app", "MFACTORY_GITHUB_TOKEN", "GITHUB_TOKEN", "gh", "none"]
 
@@ -82,6 +85,57 @@ class GitHubClient(Protocol):
         ...
 
     def blob(self, repo: str, sha: str) -> bytes: ...
+
+
+@dataclass(frozen=True, slots=True)
+class NewTreeEntry:
+    """A file of a tree to make, on top of a base tree."""
+
+    path: str
+    mode: str
+    """``100644``, ``100755`` or ``120000`` (a symlink)."""
+    sha: str | None
+    """The blob's id, or None to delete the file."""
+
+
+class GitHubContents(Protocol):
+    """What the worker does to a repository's files: take a snapshot, and commit a change through the Git Data API.
+
+    There is no git and no checkout: nothing in the repository, its hooks or its ``.git/config`` ever runs. Commits
+    made through the API with a GitHub App's token are signed by GitHub.
+    """
+
+    def head(self, repo: str, branch: str | None) -> str:
+        """The commit at the tip of ``branch`` (or a commit's own id), or of the default branch when None."""
+        ...
+
+    def tarball(self, repo: str, commit: str, out: BinaryIO) -> None:
+        """Write ``commit``'s files to ``out`` as a ``.tar.gz`` under one top folder. Submodules and LFS files are
+        left out.
+        """
+        ...
+
+    def commit_tree(self, repo: str, commit: str) -> str:
+        """The id of ``commit``'s root tree."""
+        ...
+
+    def create_blob(self, repo: str, content: bytes) -> str: ...
+
+    def create_tree(self, repo: str, base_tree: str, entries: Sequence[NewTreeEntry]) -> str:
+        """A tree that is ``base_tree`` with ``entries`` put over it: added, replaced, or deleted (``sha=None``)."""
+        ...
+
+    def create_commit(self, repo: str, message: str, tree: str, parents: Sequence[str]) -> str: ...
+
+    def ref(self, repo: str, branch: str) -> str | None:
+        """The commit ``branch`` points at, or None when there is no such branch."""
+        ...
+
+    def create_ref(self, repo: str, branch: str, commit: str) -> None: ...
+
+    def update_ref(self, repo: str, branch: str, commit: str) -> None:
+        """Move ``branch`` to ``commit``, which must be a fast-forward. Raises GitHubError (422) when it is not."""
+        ...
 
 
 class GitHubIssues(Protocol):
@@ -235,8 +289,85 @@ class HttpGitHubClient:
             return None
         return str((found.get("closed_by") or {}).get("login") or "")
 
+    def tarball(self, repo: str, commit: str, out: BinaryIO) -> None:
+        """GitHub redirects to a short-lived address on another host, which carries its own credentials: the token
+        goes to GitHub's API only, and the address is fetched without it.
+        """
+        token: Token = self._token(repo)
+        asked = urllib.request.Request(  # noqa: S310 - the configured API URL
+            f"{self._api}/repos/{repo}/tarball/{commit}", headers=self._headers("application/vnd.github+json", token)
+        )
+        try:
+            try:
+                with _NO_REDIRECT.open(asked, timeout=self._timeout) as response:
+                    return _copy(response, out, f"{repo}: the tarball of {commit}")
+            except urllib.error.HTTPError as e:
+                location: str | None = e.headers.get("Location")
+                if e.code not in (301, 302, 307, 308) or not location:
+                    raise
+            fetched = urllib.request.Request(  # noqa: S310
+                urllib.parse.urljoin(asked.full_url, location), headers={"User-Agent": USER_AGENT}
+            )
+            with urllib.request.urlopen(fetched, timeout=TARBALL_TIMEOUT_SECONDS) as response:  # noqa: S310
+                _copy(response, out, f"{repo}: the tarball of {commit}")
+        except urllib.error.HTTPError as e:
+            headers: dict[str, str] = {key.lower(): value for key, value in e.headers.items()}
+            raise GitHubError(_explain(repo, e.code, headers, token), e.code) from None
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise GitHubError(f"{repo}: could not download the tarball: {getattr(e, 'reason', e)}") from None
+
+    def commit_tree(self, repo: str, commit: str) -> str:
+        found: Any = self._json(f"/repos/{repo}/git/commits/{commit}", repo)
+        return str(found["tree"]["sha"])
+
+    def create_blob(self, repo: str, content: bytes) -> str:
+        return self._create(repo, "blobs", {"content": base64.b64encode(content).decode(), "encoding": "base64"})
+
+    def create_tree(self, repo: str, base_tree: str, entries: Sequence[NewTreeEntry]) -> str:
+        tree: list[dict[str, Any]] = [{"path": e.path, "mode": e.mode, "type": "blob", "sha": e.sha} for e in entries]
+        return self._create(repo, "trees", {"base_tree": base_tree, "tree": tree})
+
+    def create_commit(self, repo: str, message: str, tree: str, parents: Sequence[str]) -> str:
+        return self._create(repo, "commits", {"message": message, "tree": tree, "parents": list(parents)})
+
+    def ref(self, repo: str, branch: str) -> str | None:
+        try:
+            found: Any = self._json(f"/repos/{repo}/git/ref/heads/{urllib.parse.quote(branch, safe='/')}", repo)
+        except GitHubError as e:
+            if e.status == 404:
+                return None
+            raise
+        return str(found["object"]["sha"])
+
+    def create_ref(self, repo: str, branch: str, commit: str) -> None:
+        self._create(repo, "refs", {"ref": f"refs/heads/{branch}", "sha": commit})
+
+    def update_ref(self, repo: str, branch: str, commit: str) -> None:
+        self._open(
+            f"/repos/{repo}/git/refs/heads/{urllib.parse.quote(branch, safe='/')}",
+            "application/vnd.github+json",
+            repo,
+            send={"sha": commit, "force": False},
+            method="PATCH",
+            area="contents",
+        )
+
+    def _create(self, repo: str, kind: str, send: Mapping[str, Any]) -> str:
+        """POST to ``git/<kind>``. The new object's id; a ref has none, and gives ""."""
+        made, _ = self._open(
+            f"/repos/{repo}/git/{kind}", "application/vnd.github+json", repo, send=send, area="contents"
+        )
+        return str(json.loads(made or b"{}").get("sha", ""))
+
     def _json(self, path: str, repo: str) -> Any:
         return json.loads(self._get(path, "application/vnd.github+json", repo))
+
+    @staticmethod
+    def _headers(accept: str, token: Token) -> dict[str, str]:
+        headers: dict[str, str] = {"Accept": accept, "X-GitHub-Api-Version": API_VERSION, "User-Agent": USER_AGENT}
+        if token.value:
+            headers["Authorization"] = f"Bearer {token.value}"
+        return headers
 
     def _get(self, path: str, accept: str, repo: str) -> bytes:
         body, _ = self._open(path, accept, repo)
@@ -251,15 +382,15 @@ class HttpGitHubClient:
         etag: str | None = None,
         *,
         send: Mapping[str, Any] | None = None,
+        method: str | None = None,
+        area: Literal["issues", "contents"] = "issues",
     ) -> tuple[bytes | None, Mapping[str, str]]:
         """The body and the headers. The body is None when GitHub answered 304 to ``etag``: the last answer holds.
 
-        ``send`` makes it a POST of that JSON.
+        ``send`` makes it a POST of that JSON, or ``method`` (PATCH). ``area`` is what a refused write needed.
         """
-        headers: dict[str, str] = {"Accept": accept, "X-GitHub-Api-Version": API_VERSION, "User-Agent": USER_AGENT}
         token: Token = self._token(repo)
-        if token.value:
-            headers["Authorization"] = f"Bearer {token.value}"
+        headers: dict[str, str] = self._headers(accept, token)
         if etag:
             headers["If-None-Match"] = etag
         data: bytes | None = None
@@ -267,7 +398,7 @@ class HttpGitHubClient:
             data = json.dumps(send).encode()
             headers["Content-Type"] = "application/json"
         request = urllib.request.Request(  # noqa: S310 - the configured API URL
-            self._api + path, data=data, headers=headers, method="POST" if send is not None else "GET"
+            self._api + path, data=data, headers=headers, method=method or ("POST" if send is not None else "GET")
         )
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:  # noqa: S310
@@ -279,11 +410,42 @@ class HttpGitHubClient:
             # HTTPError.headers is email.message.Message, not a Mapping. Same shape as the 2xx path.
             response_headers: dict[str, str] = {key.lower(): value for key, value in e.headers.items()}
             raise GitHubError(
-                _explain(repo, e.code, response_headers, token, writing=send is not None), e.code
+                _explain(
+                    repo, e.code, response_headers, token, writing=area if send is not None else None, said=_said(e)
+                ),
+                e.code,
             ) from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             reason: object = getattr(e, "reason", e)
             raise GitHubError(f"{repo}: could not reach {self._api}: {reason}") from None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Answers a redirect with its own HTTPError, so the caller sees where it points."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+_NO_REDIRECT: Final = urllib.request.build_opener(_NoRedirect)
+
+
+def _copy(response: Any, out: BinaryIO, what: str) -> None:
+    """Write a download to ``out``, up to ``TARBALL_MAX_BYTES``."""
+    size: int = 0
+    while chunk := response.read(1024 * 1024):
+        size += len(chunk)
+        if size > TARBALL_MAX_BYTES:
+            raise GitHubError(f"{what} is over {TARBALL_MAX_BYTES >> 20} MiB")
+        out.write(chunk)
+
+
+def _said(error: urllib.error.HTTPError) -> str:
+    """The ``message`` GitHub gave with an error, or ""."""
+    try:
+        return str(json.loads(error.read()).get("message") or "")
+    except (ValueError, AttributeError, OSError):
+        return ""
 
 
 def _issues(items: Any) -> list[Issue]:
@@ -301,7 +463,15 @@ def _issues(items: Any) -> list[Issue]:
     ]
 
 
-def _explain(repo: str, status: int, headers: Mapping[str, str], token: Token, *, writing: bool = False) -> str:
+def _explain(
+    repo: str,
+    status: int,
+    headers: Mapping[str, str],
+    token: Token,
+    *,
+    writing: Literal["issues", "contents"] | None = None,
+    said: str = "",
+) -> str:
     login: str = (
         "update the github_default connection in Settings, set MFACTORY_GITHUB_TOKEN, or log in with `gh auth login`"
     )
@@ -312,7 +482,17 @@ def _explain(repo: str, status: int, headers: Mapping[str, str], token: Token, *
     if status in (403, 429) and headers.get("x-ratelimit-remaining") == "0":
         extra: str = "" if token.value else f". Without a token GitHub allows 60 requests an hour: {login}"
         return f"{repo}: GitHub's rate limit is used up until it resets{extra}"
-    if writing and status in (403, 404):
+    if writing == "contents" and status in (403, 404):
+        wanted: str = (
+            "the App needs Contents: read and write (and Workflows: write to change .github/workflows/), "
+            "and the installation must accept it"
+            if token.source == "app"
+            else "the token must write to contents: Contents: read and write (fine-grained), or `repo` (classic)"
+        )
+        return f"{repo}: GitHub would not let the platform commit ({status}): {wanted}"
+    if writing == "contents" and status in (409, 422):
+        return f"{repo}: GitHub refused the change ({status}): {said or 'it was not accepted'}"
+    if writing == "issues" and status in (403, 404):
         needs: str = (
             "the App needs Issues: read and write, and the installation must accept it"
             if token.source == "app"

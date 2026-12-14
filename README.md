@@ -23,6 +23,7 @@ mkdir my-home && cd my-home
 curl -LfO https://github.com/danielsmag/modular-factory-platform/releases/latest/download/docker-compose.yaml
 echo "MFACTORY_UID=$(id -u)" > .env
 echo "MFACTORY_FERNET_KEY=$(openssl rand -base64 32 | tr '+/' '-_')" >> .env
+echo "MFACTORY_SANDBOX_TOKEN=$(openssl rand -hex 32)" >> .env
 docker compose up -d        # http://127.0.0.1:4747
 ```
 
@@ -79,14 +80,15 @@ job; the image and the GitHub release are not affected, and a rerun uploads it l
 | `packages/agents` | Agents: the defaults the app ships, the ones a home adds or extends, and their evals |
 | `packages/worker` | `mfactory-worker`: runs the deployed agent of each job step with LangGraph. A compose service, in the image |
 | `packages/scheduler` | `mfactory-scheduler`: turns open GitHub issues with a label into jobs. A compose service, in the image |
+| `packages/sandbox` | `mfactory-sandbox`: workspaces where a job's build and checks run the repository's code, with no secret of the platform's ([ADR 0005](docs/adr/0005-executors.md)). A compose service, in its own image (`sandbox/Dockerfile`) |
 | `packages/cli` | `mfactory-cli`: list agents, run their evals and deploy them. Installed with pip, not in the image |
 | `web` | The frontend (see below) |
 | `plugin` | The Claude Code plugin |
-| `deploy` | The home's `docker-compose.yaml` (the image is the root `Dockerfile`) |
+| `deploy` | The home's `docker-compose.yaml` (the image is the root `Dockerfile`; the sandbox's is `sandbox/Dockerfile`) |
 | `docs` | Architecture notes |
 | `tests` | Tests for every package |
 
-Planned packages, added when they get code (see [docs/components-plan.md](docs/components-plan.md)): `executors` (steps that need a checkout: build, checks, merge).
+The steps that need a checkout (build, checks, merge, verify) are being given executors in the worker, which runs their code in the sandbox ([ADR 0005](docs/adr/0005-executors.md)); see [docs/components-plan.md](docs/components-plan.md).
 
 ## The frontend
 

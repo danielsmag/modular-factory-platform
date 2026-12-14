@@ -28,6 +28,14 @@ schema = 1
 #                     # A project in projects/ may set issues: {label: "other"}, or issues: false
 # public_url = ""     # the page's address, as http://127.0.0.1:4747: the platform's comments on an issue link to it
 
+[sandbox]
+# Where a build or a check runs the repository's code: the mfactory-sandbox service, which holds no secret.
+# Its token, MFACTORY_SANDBOX_TOKEN, is in .env (mfactory-init adds one when it is missing).
+# url = "http://mfactory-sandbox:8790"
+# command_timeout_seconds = 600   # one command is killed after this long
+# output_kb = 64                  # how much of a command's output is kept, from its end
+# workspace_hours = 24            # a workspace nobody has used for this long is removed
+
 [connections]
 # stores = ["env", "postgres"]     # lookup order: the first store with the id wins. Also: "aws"
 # default = "postgres"             # where a new connection is saved

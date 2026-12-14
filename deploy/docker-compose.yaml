@@ -4,35 +4,42 @@
 #   curl -LfO https://github.com/danielsmag/modular-factory-platform/releases/latest/download/docker-compose.yaml
 #   echo "MFACTORY_UID=$(id -u)" > .env
 #   echo "MFACTORY_FERNET_KEY=$(openssl rand -base64 32 | tr '+/' '-_')" >> .env
+#   echo "MFACTORY_SANDBOX_TOKEN=$(openssl rand -hex 32)" >> .env
 #   docker compose up -d          then open http://127.0.0.1:4747
 #
 # `mfactory-init` writes the home's starter files that are missing (platform.toml, projects/,
-# .gitignore) and brings the database to the latest schema; the API starts after it succeeds.
+# .gitignore), adds MFACTORY_SANDBOX_TOKEN to .env when it is missing (run `docker compose up -d` again to use it),
+# and brings the database to the latest schema; the API starts after it succeeds.
 # `docker compose down` stops everything; the database stays in its volume.
 #
 # .env (git ignores it) holds the secrets and the choices below. Never put secrets in this file.
 #   MFACTORY_UID           the user that writes files in this folder: yours, so you own them
 #   MFACTORY_FERNET_KEY    encrypts saved connections. Losing it loses them; changing it makes them unreadable
+#   MFACTORY_SANDBOX_TOKEN the password between the worker and the sandbox (the only secret the sandbox has)
 #   MFACTORY_GITHUB_TOKEN  reads private repositories, and more than GitHub's 60 requests an hour. An organization
 #                          that allows only GitHub Apps adds a github_app connection in Settings instead
 #   ANTHROPIC_API_KEY      lets the worker run the default agents. Without it a job waits at an agent step,
 #                          with the reason shown on the job
 #   MFACTORY_PORT          the port on this machine (default 4747)
 #   MFACTORY_IMAGE         another image, such as one built from a checkout: docker build -t mfactory:dev .
+#   MFACTORY_SANDBOX_IMAGE another sandbox image: make sandbox-image, or one built FROM the release's with more tools
 #   POSTGRES_PASSWORD      the database password (default mfactory; only these containers reach it)
 name: mfactory
+
+x-mfactory-env: &mfactory-env
+  MFACTORY_DATABASE_URL: postgresql://mfactory:${POSTGRES_PASSWORD:-mfactory}@postgres:5432/mfactory
+  MFACTORY_FERNET_KEY: ${MFACTORY_FERNET_KEY:?add MFACTORY_FERNET_KEY to .env, see the top of docker-compose.yaml}
+  MFACTORY_GITHUB_TOKEN: ${MFACTORY_GITHUB_TOKEN:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  MFACTORY_API_ALLOWED_HOSTS: 127.0.0.1,localhost
 
 x-mfactory-common: &mfactory-common
   image: ${MFACTORY_IMAGE:-ghcr.io/danielsmag/mfactory:@VERSION@}
   user: "${MFACTORY_UID:-50000}:0"
-  environment:
-    MFACTORY_DATABASE_URL: postgresql://mfactory:${POSTGRES_PASSWORD:-mfactory}@postgres:5432/mfactory
-    MFACTORY_FERNET_KEY: ${MFACTORY_FERNET_KEY:?add MFACTORY_FERNET_KEY to .env, see the top of docker-compose.yaml}
-    MFACTORY_GITHUB_TOKEN: ${MFACTORY_GITHUB_TOKEN:-}
-    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-    MFACTORY_API_ALLOWED_HOSTS: 127.0.0.1,localhost
+  environment: *mfactory-env
   volumes:
     - .:/opt/mfactory/home            # this home: platform.toml and projects/
+  networks: [platform]
 
 services:
   postgres:
@@ -45,6 +52,7 @@ services:
       POSTGRES_DB: mfactory
     volumes:
       - postgres-data:/var/lib/postgresql
+    networks: [platform]
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "mfactory"]
       interval: 2s
@@ -72,8 +80,13 @@ services:
 
   mfactory-worker:
     # Runs the deployed agent of each job step. More of them: docker compose up -d --scale mfactory-worker=2
+    # It is the one service on both networks: it holds the secrets, and sends the repository's code to the sandbox.
     <<: *mfactory-common
     command: mfactory-worker
+    environment:
+      <<: *mfactory-env
+      MFACTORY_SANDBOX_TOKEN: ${MFACTORY_SANDBOX_TOKEN:-}
+    networks: [platform, sandbox]
     # The image's health check asks the API's port, which a worker does not serve: it would show unhealthy.
     healthcheck:
       disable: true
@@ -98,5 +111,36 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  mfactory-sandbox:
+    # Where a build or a check runs the repository's code: workspaces, each with a Unix user of its own and limits on
+    # time, memory and processes. It has no database, no connections key, no GitHub token and no model key: its
+    # network is not the platform's, and its one secret is the token the worker sends. It runs as root because it
+    # gives each workspace its user, with only the capabilities that needs: switching to the user (SETUID, SETGID),
+    # owning its files (CHOWN, DAC_OVERRIDE) and stopping its processes (KILL).
+    # It reaches the internet, so a build can install packages. More tools: build FROM the image (MFACTORY_SANDBOX_IMAGE).
+    image: ${MFACTORY_SANDBOX_IMAGE:-ghcr.io/danielsmag/mfactory-sandbox:@VERSION@}
+    command: mfactory-sandbox
+    user: "0:0"
+    environment:
+      MFACTORY_SANDBOX_TOKEN: ${MFACTORY_SANDBOX_TOKEN:-}
+    volumes:
+      - workspaces:/workspaces
+    tmpfs:
+      - /tmp:mode=1777
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE, KILL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 6g
+    cpus: 4
+    pids_limit: 8192
+    networks: [sandbox]
+    restart: unless-stopped
+
+networks:
+  platform:
+  sandbox:
+
 volumes:
   postgres-data:
+  workspaces:

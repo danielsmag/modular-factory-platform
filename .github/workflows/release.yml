@@ -89,9 +89,10 @@ jobs:
           if-no-files-found: error
 
   # The image (the root Dockerfile), as apache/airflow is Airflow's: ghcr.io/danielsmag/mfactory:X.Y.Z
-  # and :latest, for amd64 and arm64. Each release also gets docker-compose.yaml with its version
-  # filled in, which is what users download. The first push makes a private package: make it
-  # public once in the package's settings on GitHub.
+  # and :latest, for amd64 and arm64. Next to it, the sandbox's (sandbox/Dockerfile):
+  # ghcr.io/danielsmag/mfactory-sandbox:X.Y.Z and :latest. Each release also gets docker-compose.yaml with
+  # its version filled in, which is what users download. The first push of each makes a private package:
+  # make it public once in the package's settings on GitHub.
   image:
     name: image ${{ inputs.version }}
     needs: release
@@ -101,6 +102,7 @@ jobs:
       packages: write
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/mfactory
+      SANDBOX_IMAGE: ghcr.io/${{ github.repository_owner }}/mfactory-sandbox
     steps:
       - uses: actions/checkout@v4
         with:
@@ -129,6 +131,13 @@ jobs:
             if [ "$tag" = "$last" ]; then latest="--tag $IMAGE:latest"; fi
             docker buildx build --platform linux/amd64,linux/arm64 --push \
               --build-arg "MFACTORY_VERSION=$number" --tag "$IMAGE:$number" $latest .
+            # A release from before the sandbox has no sandbox/Dockerfile, and no sandbox image.
+            if [ -f sandbox/Dockerfile ]; then
+              sandbox_latest=""
+              if [ "$tag" = "$last" ]; then sandbox_latest="--tag $SANDBOX_IMAGE:latest"; fi
+              docker buildx build --platform linux/amd64,linux/arm64 --push --file sandbox/Dockerfile \
+                --build-arg "MFACTORY_VERSION=$number" --tag "$SANDBOX_IMAGE:$number" $sandbox_latest .
+            fi
             mkdir -p "$RUNNER_TEMP/compose/$tag"
             sed "s/@VERSION@/$number/" deploy/docker-compose.yaml > "$RUNNER_TEMP/compose/$tag/docker-compose.yaml"
             gh release upload "$tag" "$RUNNER_TEMP/compose/$tag/docker-compose.yaml" --clobber
