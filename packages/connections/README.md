@@ -9,12 +9,19 @@ Status: started. Managed from the CLI, or in the web under Settings → Connecti
 | Folder | What it holds |
 | --- | --- |
 | `base.py` | `Connection`, the base class: fields, which are secret, masking, `test()`. |
-| `types/` | One subclass per type: `github`, `github_app`, `http`, `jira`, `anthropic`, `slack`. |
+| `types/` | One subclass per type: `github`, `github_app`, `http`, `jira`, `anthropic`, `llm`, `slack`. |
 | `stores/base.py` | `ConnectionStore`, the base class for where connections are kept. |
 | `stores/` | `env` (read-only), `postgres` (encrypted with Fernet), `aws` (Secrets Manager). |
 | `service.py` | `Connections`: lookup across stores in order, save, delete, test. |
 | `github_app.py` | `GitHubAppTokens`: signs in as a GitHub App and keeps an installation token per repository owner. |
 | `github_token.py` | `GitHubConnectionTokens`: the token for a repository from `github_default`, whichever type it is. |
+| `model_keys.py` | `ModelKeys`: the API key for an agent's model: its `key` connection, else `<provider>_default`, else the environment. |
+
+The `llm` type (`provider`, `api_key`, `base_url`) covers OpenAI and any OpenAI-compatible endpoint: a gateway, or a local
+model. An agent's `model` is `provider:model`; the key for it is the connection the agent names with `key: <id>`, else the
+one named `<provider>_default` (`anthropic_default`, `openai_default`: an `llm` connection, or an `anthropic` one for
+Anthropic), else `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. An agent that names a connection that is missing, or is for
+another provider, is refused: it never quietly runs on another key.
 
 A subclass with a `conn_type` (a type) or a `kind` (a store) registers itself when defined, so a new
 type or store is one new module. Import it from `types/__init__.py` or `stores/__init__.py`.

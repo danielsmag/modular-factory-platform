@@ -20,6 +20,7 @@ from mfactory_connections.base import (
 )
 from mfactory_connections.github_app import GitHubAppTokens
 from mfactory_connections.github_token import GITHUB_CONNECTION, GitHubConnectionTokens
+from mfactory_connections.model_keys import KEY_ENV, ModelKey, ModelKeys, advice, needs_key
 from mfactory_connections.service import Connections, ConnectionsState, Listed, build_connections, connections_state
 from mfactory_connections.stores import STORE_KINDS, ConnectionStore, ReadOnlyStoreError, StoreContext
 from mfactory_connections.stores.postgres import generate_key
@@ -29,12 +30,14 @@ from mfactory_connections.types import (
     GitHubConnection,
     HttpConnection,
     JiraConnection,
+    LlmConnection,
     SlackConnection,
 )
 
 __all__ = [
     "CONNECTION_TYPES",
     "GITHUB_CONNECTION",
+    "KEY_ENV",
     "MASK",
     "STORE_KINDS",
     "AnthropicConnection",
@@ -54,12 +57,17 @@ __all__ = [
     "HttpResponse",
     "JiraConnection",
     "Listed",
+    "LlmConnection",
+    "ModelKey",
+    "ModelKeys",
     "ReadOnlyStoreError",
     "SlackConnection",
     "StoreContext",
     "TestResult",
+    "advice",
     "build_connections",
     "connections_state",
     "describe_types",
     "generate_key",
+    "needs_key",
 ]
