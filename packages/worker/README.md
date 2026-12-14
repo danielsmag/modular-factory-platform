@@ -26,3 +26,11 @@ One job at a time per process. For more, `docker compose up -d --scale mfactory-
 
 It needs `MFACTORY_DATABASE_URL`, and `ANTHROPIC_API_KEY` for the default agents. It is in the platform image, where
 LangGraph is installed; nothing else there imports it.
+
+## Workspaces
+
+`mfactory_worker.workspace.Workspace` is a repository at one commit inside the sandbox ([packages/sandbox](../sandbox/README.md)):
+`Workspace.open(...)` downloads the commit's tarball from GitHub and uploads it, the agent's tools read, write and run
+there, and `commit(branch, message)` turns what changed into a commit through GitHub's Git Data API. The worker has no git
+and no checkout, so nothing in a repository ever runs here. The worker's loop does not use workspaces yet: the executors
+that do come in later steps ([ADR 0005](../../docs/adr/0005-executors.md)).
