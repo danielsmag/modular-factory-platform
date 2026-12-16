@@ -76,6 +76,15 @@ class HomeDashboardSource:
                 return None
             return read_factory_file(mirrored.root, path)
 
+    def repo(self, project: str) -> str:
+        with self._lock:
+            found = self._loader.load(self._home / FOLDER, self._home)
+            subscription: Subscription | None = found.subscriptions.get(project)
+            if subscription is None:
+                known: str = ", ".join(found.subscriptions) or "none"
+                raise ProjectNotFoundError(f'no project is named "{project}". Projects: {known}')
+            return subscription.repo
+
     def pipeline(self, project: str, name: str | None = None) -> Pipeline:
         """The pipe from the project's copy of ``factory/``, the same copy its row was read from."""
         with self._lock:

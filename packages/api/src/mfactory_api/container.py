@@ -10,6 +10,7 @@ same source and connections, so a tool and the page agree. Tests keep the graph 
 """
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from dependency_injector import containers, providers
@@ -26,22 +27,40 @@ from mfactory_api.routes.agents import agents_router
 from mfactory_api.routes.connections import connections_router
 from mfactory_api.routes.dashboard import dashboard_router
 from mfactory_api.routes.jobs import jobs_router
+from mfactory_api.routes.trackers import trackers_router
 from mfactory_api.routes.v1 import v1_router
 from mfactory_api.version import package_version
-from mfactory_connections import ConnectionsState, GitHubConnectionTokens, connections_state
+from mfactory_connections import ConnectionsState, GitHubConnectionTokens, JiraConnectionBoards, connections_state
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
-from mfactory_core.home_source import build_home_source
+from mfactory_core.github import GitHubIssueFeed, HttpGitHubClient
+from mfactory_core.home import GitHubSettings, load_platform_settings
+from mfactory_core.home_source import build_home_source, github_tokens
 from mfactory_core.jobs import JobService, JobStoreState, job_store_state
+from mfactory_core.trackers import TrackerFeeds
 from mfactory_mcp import build_mcp, http_app
 
 
-def dashboard_source(settings: Settings, env: Mapping[str, str], connections: ConnectionsState) -> DashboardSource:
+def dashboard_source(settings: Settings, env: Mapping[str, str], github: GitHubConnectionTokens) -> DashboardSource:
     """The home repository ``MFACTORY_HOME`` names, else the repository ``MFACTORY_API_REPO`` names, else nothing."""
     if settings.home is not None:
-        return build_home_source(settings.home, env, connection=GitHubConnectionTokens(connections))
+        return build_home_source(settings.home, env, connection=github)
     if settings.repo is not None:
         return RepoDashboardSource(settings.repo, env)
     return EmptyDashboardSource()
+
+
+def tracker_feeds(
+    settings: Settings,
+    env: Mapping[str, str],
+    source: DashboardSource,
+    github: GitHubConnectionTokens,
+    connections: ConnectionsState,
+) -> TrackerFeeds:
+    """The Board's Jira and GitHub blocks: GitHub with the token the dashboard reads with, Jira from its connection."""
+    home: Path | None = settings.home
+    api_url: str = load_platform_settings(home, env).github.api_url if home else GitHubSettings().api_url
+    client: GitHubIssueFeed = HttpGitHubClient(api_url, github_tokens(env, api_url, github))
+    return TrackerFeeds(lambda project: source.repo(project), client, JiraConnectionBoards(connections))
 
 
 class Container(containers.DeclarativeContainer):
@@ -51,8 +70,12 @@ class Container(containers.DeclarativeContainer):
     connections: Singleton[ConnectionsState] = providers.Singleton(
         connections_state, home=settings.provided.home, env=env
     )
+    github_connection: Singleton[GitHubConnectionTokens] = providers.Singleton(GitHubConnectionTokens, connections)
     source: Singleton[DashboardSource] = providers.Singleton(
-        dashboard_source, settings=settings, env=env, connections=connections
+        dashboard_source, settings=settings, env=env, github=github_connection
+    )
+    trackers: Singleton[TrackerFeeds] = providers.Singleton(
+        tracker_feeds, settings=settings, env=env, source=source, github=github_connection, connections=connections
     )
     version: Callable[str] = providers.Callable(package_version)
     agent_loader: Singleton[AgentLoader] = providers.Singleton(AgentLoader)
@@ -60,6 +83,7 @@ class Container(containers.DeclarativeContainer):
     job_store: Singleton[JobStoreState] = providers.Singleton(job_store_state, env=env)
 
     dashboard: Singleton[APIRouter] = providers.Singleton(dashboard_router, source=source)
+    trackers_routes: Singleton[APIRouter] = providers.Singleton(trackers_router, feeds=trackers)
     v1: Singleton[APIRouter] = providers.Singleton(v1_router, version=version)
     connections_routes: Singleton[APIRouter] = providers.Singleton(connections_router, state=connections)
     agents_routes: Singleton[APIRouter] = providers.Singleton(
@@ -78,7 +102,7 @@ class Container(containers.DeclarativeContainer):
     app: Singleton[FastAPI] = providers.Singleton(
         create_app,
         settings=settings,
-        routers=providers.List(dashboard, v1, connections_routes, agents_routes, jobs_routes),
+        routers=providers.List(dashboard, trackers_routes, v1, connections_routes, agents_routes, jobs_routes),
         mcp=mcp,
     )
 

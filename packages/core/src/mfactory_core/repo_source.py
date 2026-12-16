@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from mfactory_core.config import LoadedSettings, PipesSettings, SettingsError, load_settings, setting_specs
-from mfactory_core.dashboard import Planner, ProjectNotFoundError, Projects, Queue
+from mfactory_core.dashboard import Planner, ProjectError, ProjectNotFoundError, Projects, Queue
 from mfactory_core.factory_files import list_factory_files, read_factory_file
 from mfactory_core.pipes import (
     Pipeline,
@@ -124,6 +124,11 @@ class RepoDashboardSource:
 
     def file(self, project: str, path: str) -> bytes | None:
         return read_factory_file(self._repo, path) if project == self._repo.name else None
+
+    def repo(self, project: str) -> str:
+        if project != self._repo.name:
+            raise ProjectNotFoundError(f'no project is named "{project}". Projects: {self._repo.name}')
+        raise ProjectError(f"{project} is a folder on the server, not a GitHub repository")
 
     def pipeline(self, project: str, name: str | None = None) -> Pipeline:
         if project != self._repo.name:

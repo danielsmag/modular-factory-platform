@@ -61,6 +61,13 @@ class DashboardSource(Protocol):
         """One of the files a project row lists in ``files``, or None when the row lists no such file."""
         ...
 
+    def repo(self, project: str) -> str:
+        """The GitHub repository of ``project``, as ``owner/name``.
+
+        Raises ProjectNotFoundError, or ProjectError when the project is not a GitHub repository.
+        """
+        ...
+
     def pipeline(self, project: str, name: str | None = None) -> Pipeline:
         """The project's pipe ``name``, or its default pipe, read now: what a new job runs.
 
@@ -83,6 +90,9 @@ class EmptyDashboardSource:
 
     def file(self, project: str, path: str) -> bytes | None:
         return None
+
+    def repo(self, project: str) -> str:
+        raise ProjectNotFoundError(f'no project is named "{project}": the workspace has no projects')
 
     def pipeline(self, project: str, name: str | None = None) -> Pipeline:
         raise ProjectNotFoundError(f'no project is named "{project}": the workspace has no projects')
