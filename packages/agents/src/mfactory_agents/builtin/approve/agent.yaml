@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../schema/agent.schema.json
+#
+# A default agent, managed by the app: it changes only with a release and is never copied into the
+# home. To add to it, make agents/approve/ in the home with `extends: approve`.
+
+schema: 1
+description: Weighs a built and reviewed change before a person merges it, and sends it to a maintainer when in doubt.
+model: anthropic:claude-sonnet-5-5
+prompt: prompt.md
+outcomes: [APPROVE, ESCALATE]   # the edges of the default pipe's approve step

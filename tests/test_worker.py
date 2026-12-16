@@ -100,10 +100,10 @@ def test_the_worker_runs_intake_then_waits_at_a_step_with_no_agent(tmp_path: Pat
     assert [(f.name, f.body) for f in jobs.files(1)] == [("intake.md", "Clear enough.\nOUTCOME: ACCEPT")]
     assert runner.asked[0][0] == "intake" and "# Printing fails" in runner.asked[0][1]
 
-    # `spec` has no agent: no snapshot and no default of that name. The job waits, with the reason, and is not due.
+    # `spec` reads the project's files, and this worker has no sandbox. The job waits, with the reason, and is not due.
     assert worker.run_one() is True
     assert (jobs.rows[1].step, jobs.rows[1].attempts) == ("spec", 0)
-    assert jobs.rows[1].note.startswith('no agent "spec"')
+    assert jobs.rows[1].note.startswith("spec works on the project's files")
     assert worker.run_one() is False
     clock.now += timedelta(minutes=6)  # it is looked at again, and waits again
     assert worker.run_one() is True and worker.run_one() is False
@@ -111,7 +111,7 @@ def test_the_worker_runs_intake_then_waits_at_a_step_with_no_agent(tmp_path: Pat
     # A step whose agent never ends with an OUTCOME is tried three times, then the job escalates with the error.
     other: Job = jobs.create(start(pipe, project="shop", title="Slow checkout", text=""))
     runner.answers = [AgentResult("I think so.", None)] * 3
-    for _ in range(5):  # job 1 is looked at again in between: it still has no agent
+    for _ in range(5):  # job 1 is looked at again in between: it still has no sandbox
         worker.run_one()
         clock.now += timedelta(minutes=5)
     escalated: Job = jobs.rows[other.id]

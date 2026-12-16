@@ -86,7 +86,7 @@ pipes:
         type: human
         who: maintainer
         ask: "approved: merge it yourself"
-        shows: decision.md
+        shows: approve.md
         pr_ready: true
         on:
           FEEDBACK: { to: build, max: 3 }
