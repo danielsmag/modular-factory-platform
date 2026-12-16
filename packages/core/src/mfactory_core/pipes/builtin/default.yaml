@@ -36,8 +36,7 @@ pipes:
 
       spec-approval:
         type: human
-        enabled: false
-        skip: APPROVE
+        skip: APPROVE         # what the job continues with if a pipe switches this step off (enabled: false)
         who: maintainer
         ask: approve the spec
         shows: spec.md
