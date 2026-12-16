@@ -10,7 +10,7 @@ import { agentRoute, agentsView } from "../views/agents";
 import { connectionsView, isEditingConnection } from "../views/connections";
 import { evalRoute, evalsView } from "../views/evals";
 import { refresh as refreshJobData } from "../views/job-data";
-import { isEditingJob, jobsRoute, jobsView as jobListView, overviewJobs } from "../views/jobs";
+import { displayStatus, isEditingJob, jobsRoute, jobsView as jobListView, overviewJobs } from "../views/jobs";
 import { filesSidebar, pipelineRoute, pipelinesView } from "../views/pipelines";
 import { homeBanner, projectsView } from "../views/projects";
 // Everything shown here may come from a GitHub issue, so no markup is ever built
@@ -255,7 +255,7 @@ function platformJobs() {
     .filter((job) => !state.workspace || state.selected === "all" || shown.has(job.project))
     .map((job) => ({
       id: job.project + " #" + job.number, href: "#/jobs/" + job.id, project: job.project, projectName: job.project,
-      title: job.title, step: job.step, status: job.status, pipeline: job.pipe, reason: job.note,
+      title: job.title, step: job.step, status: displayStatus(job), pipeline: job.pipe, reason: job.note,
       issue: job.issue ? String(job.issue.number) : "", author: job.issue ? job.issue.author : "", tracker: job.issue ? "github" : "manual",
       pr: job.pr ? job.pr.number : null, pr_url: job.pr ? job.pr.url : null,
       created_at: job.created_at, finished_at: job.finished_at,
@@ -2289,6 +2289,7 @@ function plannerAlerts() {
 function overview() {
   const all = platformJobs();
   const running = all.filter((job) => statusOf(job) === "running");
+  const blocked = all.filter((job) => statusOf(job) === "blocked");
   const waiting = all.filter((job) => statusOf(job) === "waiting");
   const failed = all.filter((job) => statusOf(job) === "failed");
   const waitingBits = [];
@@ -2307,7 +2308,7 @@ function overview() {
     return (job.tracker || trackerOfKey(job.issue)) === state.hubTracker;
   });
   shown.sort((a, b) => {
-    const rank = { running: 0, waiting: 1, queued: 2, failed: 3, rejected: 4, done: 5 };
+    const rank = { running: 0, blocked: 1, waiting: 2, queued: 3, failed: 4, rejected: 5, done: 6 };
     const diff = (rank[statusOf(a)] ?? 3) - (rank[statusOf(b)] ?? 3);
     if (diff) return diff;
     return (time(touchedAt(b)) || 0) - (time(touchedAt(a)) || 0);
@@ -2416,6 +2417,7 @@ function overview() {
     el("div", { class: "hub-kpis" },
       kpiStat("Running", String(running.length), slotNote(), running.length ? "live" : "", () => showJobs("running")),
       kpiStat("Waiting", String(waiting.length), waiting.length ? waitingNote : "none", waiting.length ? "hot" : "", () => showJobs("waiting")),
+      kpiStat("Blocked", String(blocked.length), blocked.length ? "needs a person" : "none", blocked.length ? "hot" : "", () => showJobs("blocked")),
       kpiStat("Failed", String(failed.length), failed.length ? "failed step" : "none", failed.length ? "bad" : "", () => showJobs("failed")),
       kpiStat("Open PRs", String(openPrs.length), openPrs.length ? "unmerged" : "none", "", () => showJobs("prs"))),
     el("div", { class: "hub-mid" },
@@ -2696,8 +2698,8 @@ function enqueueNodes() {
   return String(hint).split("`").map((part, index) => (index % 2 ? el("code", { text: part }) : part));
 }
 // ---- jobs: a table of every job, and a page per job with its pipeline drawn ----
-const STATUS_ORDER = ["running", "waiting", "queued", "done", "failed", "rejected"];
-const STATUS_LABEL = { running: "Running", waiting: "Waiting", queued: "Queued", done: "Done", failed: "Failed", rejected: "Rejected" };
+const STATUS_ORDER = ["running", "blocked", "waiting", "queued", "done", "failed", "rejected"];
+const STATUS_LABEL = { running: "Running", blocked: "Blocked", waiting: "Waiting", queued: "Queued", done: "Done", failed: "Failed", rejected: "Rejected" };
 const JOB_TABS = [["graph", "Graph"], ["gantt", "Timeline"], ["details", "Details"], ["files", "Files"], ["logs", "Logs"], ["activity", "Activity"]];
 const BACK = /^(FAIL|FAILED|REJECT|CHANGES|BLOCKED|ESCALATE|UNKNOWN|NEEDS-INFO|FEEDBACK)$/;
 function statusOf(job) {
@@ -3539,7 +3541,8 @@ function evals() {
 }
 // Jobs read /api/v1/jobs themselves too: the jobs of every project, kept by the platform in its database.
 function jobsPage() {
-  return jobListView(jobsRoute(location.hash), { query: state.query, rerender: render });
+  const setFilter = (filter) => { state.jobFilter = filter; prefs.set("mfactory.jobs.filter", filter); render(); };
+  return jobListView(jobsRoute(location.hash), { query: state.query, filter: state.jobFilter || "all", setFilter, rerender: render });
 }
 function pipeProblems() {
   // Each project whose pipes have problems, with its label when the workspace has more than one.

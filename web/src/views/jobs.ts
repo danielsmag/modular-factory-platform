@@ -13,7 +13,7 @@ import * as data from "./job-data";
 import type { Graph, HistoryEntry, Job, JobDetail, Listing, ProjectChoice, Slot, Status } from "./job-data";
 
 export type JobsRoute = { kind: "list" } | { kind: "job"; id: number };
-type Options = { query: string; rerender: () => void };
+type Options = { query: string; filter: string; setFilter: (filter: string) => void; rerender: () => void };
 
 /** Where in the Jobs pages a hash points. */
 export function jobsRoute(hash: string): JobsRoute {
@@ -59,10 +59,24 @@ const STATUS: Record<Status, Look> = {
   failed: { cls: "st-failed", text: "Failed", hint: "The job ended in failed." },
 };
 
-/** What a job looks like in a pill. A running job with a note is stuck, and the note says why. */
+/** The status people see: a running job with a note is not moving, and the note says why, so it is blocked. */
+export type Shown = Status | "blocked";
+export function displayStatus(job: Job): Shown {
+  return job.status === "running" && job.note ? "blocked" : job.status;
+}
+
+const BLOCKED: Look = { cls: "st-retry", text: "Blocked", hint: "Not moving: the note says why." };
+const ORDER: Shown[] = ["running", "blocked", "waiting", "done", "failed", "rejected"];
+
+/** What a job looks like in a pill. */
 function look(job: Job): Look {
-  if (job.status === "running" && job.note) return { cls: "st-retry", text: "Blocked", hint: job.note };
-  return STATUS[job.status];
+  const shown = displayStatus(job);
+  return shown === "blocked" ? { ...BLOCKED, hint: job.note } : STATUS[shown];
+}
+
+/** Whether a job has an open pull request: one the build opened that the job has not finished with. */
+function openPr(job: Job): boolean {
+  return job.pr !== null && !["done", "rejected", "failed"].includes(job.status);
 }
 
 function statusPill(job: Job): HTMLElement {
@@ -168,9 +182,14 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
   if (slot.state === "loading") return [head(""), el("p", { class: "dim", text: "Loading…" })];
   if (slot.state === "failed") return [head(""), el("p", { class: "error", text: `Could not load jobs: ${slot.message}` })];
   const { jobs, error } = slot.data;
-  const running = jobs.filter((j) => j.status === "running").length;
-  const waiting = jobs.filter((j) => j.status === "waiting").length;
-  const shown = jobs.filter((job) => rowMatches(job, options.query));
+  const count = (status: Shown): number => jobs.filter((j) => displayStatus(j) === status).length;
+  const running = count("running");
+  const blocked = count("blocked");
+  const waiting = count("waiting");
+  const pick = options.filter;
+  const shown = jobs
+    .filter((job) => pick === "all" || (pick === "prs" ? openPr(job) : displayStatus(job) === pick))
+    .filter((job) => rowMatches(job, options.query));
   const open = (id: number): void => {
     location.hash = jobHref(id);
   };
@@ -199,13 +218,27 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
     : el("div", { class: "empty", text: jobs.length ? "No job matches." : "No jobs yet. Make one with New job." });
   const form_ = form.open ? projectsForm(options) : null;
   return [
-    head(`${plural(jobs.length, "job")} · ${running} running · ${waiting} waiting for a person`),
+    head(`${plural(jobs.length, "job")} · ${running} running${blocked ? ` · ${blocked} blocked` : ""} · ${waiting} waiting for a person`),
     error ? el("div", { class: "banner bad", "aria-label": "Jobs database" },
       el("div", {}, el("strong", { text: "Jobs are not available" }), el("span", { text: ". They are kept in the platform database." })),
       el("div", { class: "mono wrap dim", text: error })) : null,
     form_,
+    jobs.length ? statusChips(jobs, options) : null,
     el("div", { class: "panel flush" }, table),
   ].filter((node) => node !== null);
+}
+
+/** One chip per status that has jobs, with its count, and Open PRs: the filter the Overview cards open the page with. */
+function statusChips(jobs: Job[], options: Options): HTMLElement {
+  const prs = jobs.filter(openPr).length;
+  const chip = (id: string, label: string, n: number): HTMLElement => el("button", {
+    type: "button", class: `fchip${id !== "all" && id !== "prs" ? ` ${id === "blocked" ? BLOCKED.cls : STATUS[id as Status].cls}` : ""}`, "aria-pressed": String(options.filter === id), "data-focus": `jobfilter:${id}`,
+    onclick: () => options.setFilter(id),
+  }, id !== "all" && id !== "prs" ? el("i", { class: "dot", "aria-hidden": "true" }) : null, label, el("b", { text: String(n) }));
+  return el("div", { class: "fchips jobs-filter", role: "group", "aria-label": "Status" },
+    chip("all", "All", jobs.length),
+    ORDER.map((id) => ({ id, n: jobs.filter((j) => displayStatus(j) === id).length })).filter((c) => c.n || c.id === options.filter).map((c) => chip(c.id, c.id === "blocked" ? BLOCKED.text : STATUS[c.id as Status].text, c.n)),
+    prs || options.filter === "prs" ? chip("prs", "Open PRs", prs) : null);
 }
 
 /** The New job form, once the projects it offers have arrived. */
