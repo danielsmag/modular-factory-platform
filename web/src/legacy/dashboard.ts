@@ -10,7 +10,7 @@ import { agentRoute, agentsView } from "../views/agents";
 import { connectionsView, isEditingConnection } from "../views/connections";
 import { evalRoute, evalsView } from "../views/evals";
 import { refresh as refreshJobData } from "../views/job-data";
-import { isEditingJob, jobsRoute, jobsView as jobListView } from "../views/jobs";
+import { isEditingJob, jobsRoute, jobsView as jobListView, overviewJobs } from "../views/jobs";
 import { filesSidebar, pipelineRoute, pipelinesView } from "../views/pipelines";
 import { homeBanner, projectsView } from "../views/projects";
 // Everything shown here may come from a GitHub issue, so no markup is ever built
@@ -246,6 +246,21 @@ function jobs() {
     return list;
   }
   return state.index ? state.index.jobs.slice().sort((a, b) => (a.id < b.id ? 1 : -1)) : [];
+}
+// The jobs the platform keeps in its database (/api/v1/jobs), in the shape the Overview draws: the same list the
+// Jobs page shows. The older jobs() above are what a project's own files say, and know nothing of them.
+function platformJobs() {
+  const shown = new Set(visibleProjects().map((project) => project.id));
+  return overviewJobs(render)
+    .filter((job) => !state.workspace || state.selected === "all" || shown.has(job.project))
+    .map((job) => ({
+      id: job.project + " #" + job.number, href: "#/jobs/" + job.id, project: job.project, projectName: job.project,
+      title: job.title, step: job.step, status: job.status, pipeline: job.pipe, reason: job.note,
+      issue: job.issue ? String(job.issue.number) : "", author: job.issue ? job.issue.author : "", tracker: job.issue ? "github" : "manual",
+      pr: job.pr ? job.pr.number : null, pr_url: job.pr ? job.pr.url : null,
+      created_at: job.created_at, finished_at: job.finished_at,
+      waiting: job.status === "waiting" ? { who: null } : null,
+    }));
 }
 function queueMatches(row) {
   const q = state.query.trim().toLowerCase();
@@ -2272,18 +2287,12 @@ function plannerAlerts() {
     el("tbody", {}, rows))));
 }
 function overview() {
-  const all = jobs();
-  const running = all.filter((job) => { const step = stepOf(job.step, job); return step && RUNNING.has(step.type) && !job.waiting; });
-  const waiting = all.filter((job) => job.waiting);
+  const all = platformJobs();
+  const running = all.filter((job) => statusOf(job) === "running");
+  const waiting = all.filter((job) => statusOf(job) === "waiting");
   const failed = all.filter((job) => statusOf(job) === "failed");
-  const authors = waiting.filter((job) => job.waiting.who === "author").length;
-  const named = waiting.filter((job) => Array.isArray(job.waiting.who)).length;
-  const rest = waiting.length - authors - named;
   const waitingBits = [];
-  if (authors) waitingBits.push(authors + " author" + (authors === 1 ? "" : "s"));
-  if (rest) waitingBits.push(rest + " maintainer" + (rest === 1 ? "" : "s"));
-  if (named) waitingBits.push(named + (named === 1 ? " named person" : " named people"));
-  const waitingNote = waitingBits.join(" · ");
+  const waitingNote = waitingBits.join(" · ") || "needs a person";
   const openPrs = all.filter((job) => job.pr && !["done", "rejected", "failed"].includes(statusOf(job)));
   const priced = all.some((job) => job.cost_usd !== null && job.cost_usd !== undefined);
   const total = all.reduce((sum, job) => sum + (Number(job.cost_usd) || 0), 0);
@@ -2336,26 +2345,23 @@ function overview() {
     ? el("div", { class: "scroll" }, el("table", { class: "hub-table" },
       el("thead", {}, el("tr", {}, ["Job", "Issue", "Title", "Step", "Status", "PR", "Updated"].map((title, index) => el("th", { scope: "col", class: index >= 5 ? "opt" : null, text: title })))),
       el("tbody", {}, rows)))
-    : el("div", { class: "empty" }, filtered ? "No job matches." : enqueueNodes().concat([" and run ", el("code", { text: "/mfactory run" }), "."]));
+    : el("div", { class: "empty" }, filtered ? "No job matches." : enqueueNodes().concat([" and the scheduler makes the job."]));
   const approvals = waiting.map((job) => {
-    const command = (commands(job) || [])[0] || "";
     return el("tr", {
       class: "link", tabindex: 0,
       onclick: (event) => { if (!event.target.closest("a, button")) openJob(job); },
       onkeydown: (event) => { if (event.key === "Enter" && !event.target.closest("a, button")) openJob(job); },
     },
-      el("td", { class: "mono" }, el("a", { href: jobHref(job), text: issueRef(job.issue) })),
+      el("td", { class: "mono" }, el("a", { href: jobHref(job), text: issueRef(job.issue) || job.id })),
       el("td", { class: "wrap" }, el("div", { text: job.title || job.id }),
-        el("div", { class: "dim", text: waitingAudience(job) + (job.projectName && many ? " · " + job.projectName : "") })),
+        el("div", { class: "dim", text: job.projectName && many ? job.projectName : "" })),
       el("td", { class: "mono", text: job.step || "" }),
-      el("td", { class: "wrap dim" }, job.reason || ""),
-      el("td", {}, command ? el("div", { class: "cmd" }, el("code", { text: command }), copyButton(command, true)) : null));
+      el("td", { class: "wrap dim" }, job.reason || ""));
   });
   const waitingTable = approvals.length
     ? el("div", { class: "scroll" }, el("table", { class: "hub-table wait-table" },
-      el("thead", {}, el("tr", {}, ["Issue", "Job", "Step", "Why", "Reply"].map((title) => el("th", { scope: "col", text: title })))),
-      el("tbody", {}, approvals),
-      el("caption", { class: "sr", text: READ_ONLY })))
+      el("thead", {}, el("tr", {}, ["Issue", "Job", "Step", "Why"].map((title) => el("th", { scope: "col", text: title })))),
+      el("tbody", {}, approvals)))
     : el("p", { class: "dim", text: "No job is waiting on a person." });
   const stepsByName = new Map(((graph && graph.steps) || []).map((step) => [step.name, step]));
   const flow = names.length ? el("div", { class: "flow", role: "list", "aria-label": "Steps on " + pipeName }, names.flatMap((name, index) => {
@@ -2425,7 +2431,7 @@ function overview() {
         el("div", { class: "head" },
           el("h2", { text: "Waiting (" + waiting.length + ")" }),
           waiting.length ? el("a", { class: "ext", href: "#/jobs", onclick: () => { state.jobFilter = "waiting"; prefs.set("mfactory.jobs.filter", "waiting"); }, text: "All" }) : null),
-        el("p", { class: "approval-note", text: READ_ONLY }),
+        el("p", { class: "approval-note", text: "Open the job to answer it." }),
         waitingTable)),
     el("section", { class: "panel", "aria-label": "Pipe" },
       el("div", { class: "head" },
@@ -2628,6 +2634,7 @@ async function showFile(job, path) {
   if (sameFile(job) && state.file.path === path) { state.file.text = text; render(); }
 }
 function jobHref(job) {
+  if (job.href) return job.href;
   if (state.workspace) return "#/jobs/" + encodeURIComponent(job.project) + "/" + encodeURIComponent(job.id);
   return "#/jobs/" + encodeURIComponent(job.id);
 }
@@ -4168,7 +4175,7 @@ export function start() {
   setInterval(() => {
     const view = route().view;
     if (view === "agents" || view === "evals") refreshAgentData();
-    if (view === "jobs") refreshJobData();
+    if (view === "jobs" || view === "overview") refreshJobData();
   }, REFRESH_MS);
   setInterval(paintLive, 1000);
 }
