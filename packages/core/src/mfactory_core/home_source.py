@@ -16,7 +16,6 @@ from mfactory_core.dashboard import Planner, ProjectError, ProjectNotFoundError,
 from mfactory_core.factory_files import read_factory_file
 from mfactory_core.github import GitHubError, HttpGitHubClient, Token, find_token
 from mfactory_core.home import PlatformSettings, load_platform_settings
-from mfactory_core.mirror import FOLDER as MIRRORED_FOLDER
 from mfactory_core.mirror import Mirrored, RepoMirror
 from mfactory_core.pipes import Pipeline
 from mfactory_core.projects import FOLDER, ProjectLoader, Subscription, build_project_loader
@@ -110,12 +109,10 @@ class HomeDashboardSource:
         # A followed project's settings come from its files only, never from the server's environment.
         row: dict[str, Any] = self._rows.row(mirrored.root, {}, project_id=subscription.name, name=subscription.name)
         row |= followed | {"commit": mirrored.commit, "path": ""}
-        notes: list[str] = []
-        if not (mirrored.root / MIRRORED_FOLDER).is_dir():
-            notes.append(f"{subscription.repo} has no {MIRRORED_FOLDER}/ folder: it runs the built-in pipe.")
-        if mirrored.skipped:
-            notes.append(f"Left out (links, submodules or over 1 MB): {', '.join(mirrored.skipped)}")
-        row["notice"] = " ".join(notes) or None
+        # A repository with no factory/ folder is the normal start: it runs the built-in pipe, so nothing to warn about.
+        row["notice"] = (
+            f"Left out (links, submodules or over 1 MB): {', '.join(mirrored.skipped)}" if mirrored.skipped else None
+        )
         return row
 
 
