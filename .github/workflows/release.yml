@@ -90,7 +90,8 @@ jobs:
 
   # The image (the root Dockerfile), as apache/airflow is Airflow's: ghcr.io/danielsmag/mfactory:X.Y.Z
   # and :latest, for amd64 and arm64. Next to it, the sandbox's (sandbox/Dockerfile):
-  # ghcr.io/danielsmag/mfactory-sandbox:X.Y.Z and :latest. Each release also gets docker-compose.yaml with
+  # ghcr.io/danielsmag/mfactory-sandbox:X.Y.Z and :latest, and the web page's (web/Dockerfile):
+  # ghcr.io/danielsmag/mfactory-web:X.Y.Z and :latest. Each release also gets docker-compose.yaml with
   # its version filled in, which is what users download. The first push of each makes a private package:
   # make it public once in the package's settings on GitHub.
   image:
@@ -103,6 +104,7 @@ jobs:
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/mfactory
       SANDBOX_IMAGE: ghcr.io/${{ github.repository_owner }}/mfactory-sandbox
+      WEB_IMAGE: ghcr.io/${{ github.repository_owner }}/mfactory-web
     steps:
       - uses: actions/checkout@v4
         with:
@@ -137,6 +139,13 @@ jobs:
               if [ "$tag" = "$last" ]; then sandbox_latest="--tag $SANDBOX_IMAGE:latest"; fi
               docker buildx build --platform linux/amd64,linux/arm64 --push --file sandbox/Dockerfile \
                 --build-arg "MFACTORY_VERSION=$number" --tag "$SANDBOX_IMAGE:$number" $sandbox_latest .
+            fi
+            # A release from before the split has no web/Dockerfile: its page is in the platform image.
+            if [ -f web/Dockerfile ]; then
+              web_latest=""
+              if [ "$tag" = "$last" ]; then web_latest="--tag $WEB_IMAGE:latest"; fi
+              docker buildx build --platform linux/amd64,linux/arm64 --push --file web/Dockerfile \
+                --build-arg "MFACTORY_VERSION=$number" --tag "$WEB_IMAGE:$number" $web_latest .
             fi
             mkdir -p "$RUNNER_TEMP/compose/$tag"
             sed "s/@VERSION@/$number/" deploy/docker-compose.yaml > "$RUNNER_TEMP/compose/$tag/docker-compose.yaml"

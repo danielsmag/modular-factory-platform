@@ -1,0 +1,5 @@
+# Only the web page goes into the web image.
+*
+!web
+web/node_modules
+web/dist

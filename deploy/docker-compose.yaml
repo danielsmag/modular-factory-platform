@@ -23,6 +23,7 @@
 #                          shown on the job. OPENAI_API_KEY is the same for a model from openai
 #   MFACTORY_PORT          the port on this machine (default 4747)
 #   MFACTORY_IMAGE         another image, such as one built from a checkout: docker build -t mfactory:dev .
+#   MFACTORY_WEB_IMAGE     another web image: make web-image
 #   MFACTORY_SANDBOX_IMAGE another sandbox image: make sandbox-image, or one built FROM the release's with more tools
 #   POSTGRES_PASSWORD      the database password (default mfactory; only these containers reach it)
 name: mfactory
@@ -69,15 +70,26 @@ services:
         condition: service_healthy
 
   mfactory-api:
+    # Not published: mfactory-web is the one way in, and forwards /api and /mcp here.
     <<: *mfactory-common
     command: mfactory-api
-    ports:
-      - "127.0.0.1:${MFACTORY_PORT:-4747}:4747"
     depends_on:
       postgres:
         condition: service_healthy
       mfactory-init:
         condition: service_completed_successfully
+    restart: unless-stopped
+
+  mfactory-web:
+    # The web page, and the one port on this machine: it forwards the API's routes (/api, /mcp, ...) to
+    # mfactory-api, so the browser, `claude mcp add` and mfactory-cli use one address, with no CORS.
+    image: ${MFACTORY_WEB_IMAGE:-ghcr.io/danielsmag/mfactory-web:@VERSION@}
+    ports:
+      - "127.0.0.1:${MFACTORY_PORT:-4747}:8080"
+    networks: [platform]
+    depends_on:
+      mfactory-api:
+        condition: service_healthy
     restart: unless-stopped
 
   mfactory-worker:
