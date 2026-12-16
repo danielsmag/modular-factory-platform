@@ -39,10 +39,13 @@ def test_a_job_walks_the_default_pipe(tmp_path: Path) -> None:
     with pytest.raises(OutcomeError, match="has finished"):
         move(job, pipe, "FEEDBACK")
 
-    # The happy path: switched-off steps are passed by their skip edge, and a hand merge finishes the job.
+    # The happy path: a person approves the spec, switched-off steps are passed by their skip edge, and a hand merge
+    # finishes the job.
     job = move(start(pipe, project="shop", title="Add dark mode", text=""), pipe, "ACCEPT")
     job = move(job, pipe, "DONE")
-    assert job.step == "build" and [(e.step, e.skipped) for e in job.history][-1] == ("spec-approval", True)
+    assert (job.step, job.status) == ("spec-approval", "waiting")  # a person approves the spec before the build
+    job = move(job, pipe, "APPROVE", by="ana")
+    assert job.step == "build"
     job = move(job, pipe, "READY")
     with pytest.raises(OutcomeError, match='step "gate" takes PASS, FAIL, not MAYBE'):
         move(job, pipe, "MAYBE")
