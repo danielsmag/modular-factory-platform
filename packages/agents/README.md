@@ -165,4 +165,4 @@ LangGraph. Running them is the `run` extra, `mfactory-agents[run]`, which `mfact
 | `store.py` | `AgentStore` and `PostgresAgentStore`: deployments and eval runs |
 | `deploy.py` | `Deployer`, `status_of`: a draft becomes the agent's next version |
 | `scorers.py` | the two protocols over `openevals` (the judge) and `agentevals` (tool calls) |
-| `builtin/` | the default agents: `intake`, `reviewer` and `build`, whose outcomes match the default pipe |
+| `builtin/` | the default agents: `intake`, `spec`, `build`, `reviewer` and `approve`, whose outcomes match the default pipe |

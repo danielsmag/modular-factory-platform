@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=../../schema/agent.schema.json
+#
+# A default agent, managed by the app: it changes only with a release and is never copied into the
+# home. To add to it, make agents/spec/ in the home with `extends: spec`.
+
+schema: 1
+description: Turns an accepted request into a short spec the build step can follow.
+model: anthropic:claude-sonnet-5-5
+prompt: prompt.md
+workspace: read             # tools to look at the project's files, so the spec names real files; it changes nothing
+outcomes: [DONE]            # the edge of the default pipe's spec step
+max_steps: 60               # a model call or a tool call each
+timeout_minutes: 15         # one run
