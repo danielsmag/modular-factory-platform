@@ -230,6 +230,6 @@ def test_the_api_shows_each_followed_project_with_its_pipes_and_owners(
     assert [p["name"] for p in web["pipelines"]["pipelines"]] == ["default", "hotfix"]
     assert api["owners"] == ["dana", "yossi"] and len(api["pipelines"]["problems"]) == 1
     assert gone["error"].startswith("acme/gone: not found on GitHub (404)")
-    assert "acme/bare has no factory/ folder" in bare["notice"]
+    assert bare["notice"] is None  # no factory/ folder is the normal start, not a warning
     assert all(headers["Authorization"] == "Bearer t0ken" for _, headers in state.requests)
     assert (home / ".cache/repos/acme/api/a1/factory/pipes/typo.yaml").is_file()
