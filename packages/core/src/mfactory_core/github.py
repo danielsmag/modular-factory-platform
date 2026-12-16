@@ -64,6 +64,20 @@ class Comment:
 
 
 @dataclass(frozen=True, slots=True)
+class OpenIssue:
+    """An open issue as the dashboard lists it. Its text is written by anyone who can open one: it is data."""
+
+    number: int
+    title: str
+    url: str
+    author: str | None
+    assignees: tuple[str, ...]
+    labels: tuple[str, ...]
+    created_at: str | None
+    updated_at: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class TreeEntry:
     path: str
     """Relative to the folder asked for."""
@@ -188,6 +202,18 @@ class GitHubIssues(Protocol):
         ...
 
 
+class GitHubIssueFeed(Protocol):
+    """What the dashboard's GitHub block reads of a repository. Apart from ``GitHubIssues``: it is not a job's."""
+
+    def open_issues(self, repo: str, limit: int) -> list[OpenIssue]:
+        """Up to ``limit`` open issues of ``repo``, most recently updated first. Pull requests are left out."""
+        ...
+
+    def viewer(self, repo: str) -> str | None:
+        """The login the token belongs to, or None when GitHub does not say (an App's token is no user)."""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class Token:
     value: str | None
@@ -285,6 +311,26 @@ class HttpGitHubClient:
         if "etag" in headers:
             self._issues[key] = (headers["etag"], found)
         return found
+
+    def open_issues(self, repo: str, limit: int) -> list[OpenIssue]:
+        query: str = urllib.parse.urlencode(
+            {"state": "open", "sort": "updated", "direction": "desc", "per_page": ISSUES_PER_PAGE}
+        )
+        found: list[OpenIssue] = []
+        for page in range(1, ISSUES_MAX_PAGES + 1):
+            batch: list[Any] = self._json(f"/repos/{repo}/issues?{query}&page={page}", repo)
+            found += _open_issues(batch)
+            if len(batch) < ISSUES_PER_PAGE or len(found) >= limit:
+                break
+        return found[:limit]
+
+    def viewer(self, repo: str) -> str | None:
+        try:
+            found: Any = self._json("/user", repo)
+        except GitHubError:
+            return None
+        login: Any = found.get("login") if isinstance(found, dict) else None
+        return login if isinstance(login, str) and login else None
 
     def comments(self, repo: str, number: int, since: datetime | None = None) -> list[Comment]:
         query: dict[str, Any] = {"per_page": ISSUES_PER_PAGE}
@@ -507,6 +553,33 @@ def _issues(items: Any) -> list[Issue]:
             body=str(item.get("body") or ""),
             author=str((item.get("user") or {}).get("login") or ""),
             url=str(item["html_url"]),
+        )
+        for item in items
+        if "pull_request" not in item
+    ]
+
+
+def _login(value: Any) -> str | None:
+    login: Any = value.get("login") if isinstance(value, dict) else None
+    return login if isinstance(login, str) and login else None
+
+
+def _open_issues(items: Any) -> list[OpenIssue]:
+    """The issues in a page of GitHub's answer, without the pull requests the issues route also lists."""
+    return [
+        OpenIssue(
+            number=int(item["number"]),
+            title=str(item.get("title") or ""),
+            url=str(item["html_url"]),
+            author=_login(item.get("user")),
+            assignees=tuple(login for login in map(_login, item.get("assignees") or []) if login),
+            labels=tuple(
+                str(label["name"])
+                for label in item.get("labels") or []
+                if isinstance(label, dict) and label.get("name")
+            ),
+            created_at=item.get("created_at"),
+            updated_at=item.get("updated_at"),
         )
         for item in items
         if "pull_request" not in item

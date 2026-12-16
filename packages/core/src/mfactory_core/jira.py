@@ -1,0 +1,255 @@
+"""Reading Jira Cloud boards through the REST API, with the standard library only.
+
+The account comes from the ``jira_default`` connection (``JiraAccess``). Its email and token go to the
+configured site only, in the Authorization header, and never into an error message. A redirect is an
+error, not somewhere to send them.
+"""
+
+import base64
+import json
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Final, Protocol
+
+from mfactory_core.errors import FactoryError
+
+PAGE: Final = 100
+TIMEOUT_SECONDS: Final = 30.0
+MAX_WAIT_SECONDS: Final = 20.0
+CARD_FIELDS: Final = "summary,status,assignee,priority,issuetype,labels,updated"
+
+
+class JiraError(FactoryError):
+    """A request to Jira failed. The message says what to check."""
+
+
+@dataclass(frozen=True, slots=True)
+class JiraAccess:
+    site: str
+    email: str
+    token: str = ""
+
+    def __repr__(self) -> str:  # the token must never reach a log
+        return f"JiraAccess(site={self.site!r}, email={self.email!r})"
+
+
+@dataclass(frozen=True, slots=True)
+class BoardInfo:
+    id: int
+    name: str
+    type: str
+    project: str
+
+
+@dataclass(frozen=True, slots=True)
+class Card:
+    key: str
+    title: str
+    url: str
+    status: str | None
+    type: str | None
+    priority: str | None
+    assignee: str | None
+    labels: tuple[str, ...]
+    updated_at: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Column:
+    name: str
+    cards: tuple[Card, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class BoardView:
+    """One board as Jira draws it: its columns left to right, each with its cards."""
+
+    id: int
+    name: str
+    type: str
+    columns: tuple[Column, ...]
+    shown: int
+    total: int
+    hidden: int
+    """Cards whose status is on no column: Jira leaves them off the board too."""
+    truncated: bool
+
+
+class JiraBoards(Protocol):
+    """What the dashboard's Jira block reads. Tests pass a fake."""
+
+    @property
+    def site(self) -> str:
+        """The site's address, for links to its boards."""
+        ...
+
+    def me(self) -> str | None:
+        """The display name of the account, for the people tab."""
+        ...
+
+    def boards(self, limit: int = 500) -> list[BoardInfo]: ...
+
+    def board(self, board_id: int, days: int = 14, limit: int = 300) -> BoardView: ...
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+class HttpJiraBoards:
+    """``JiraBoards`` over ``urllib``."""
+
+    def __init__(
+        self, access: JiraAccess, *, timeout: float = TIMEOUT_SECONDS, sleep: Callable[[float], None] = time.sleep
+    ) -> None:
+        self._site = access.site.rstrip("/")
+        basic: str = base64.b64encode(f"{access.email}:{access.token}".encode()).decode()
+        self._headers = {"Authorization": f"Basic {basic}", "Accept": "application/json"}
+        self._timeout = timeout
+        self._sleep = sleep
+        handlers: list[Any] = [_NoRedirect()]
+        if urllib.parse.urlsplit(self._site).hostname in ("127.0.0.1", "localhost"):
+            handlers.append(urllib.request.ProxyHandler({}))  # a server on this machine is never behind a proxy
+        self._opener = urllib.request.build_opener(*handlers)
+
+    @property
+    def site(self) -> str:
+        return self._site
+
+    def me(self) -> str | None:
+        found: Any = self._get("/rest/api/3/myself")
+        name: Any = found.get("displayName") if isinstance(found, dict) else None
+        return name if isinstance(name, str) and name else None
+
+    def boards(self, limit: int = 500) -> list[BoardInfo]:
+        """Every board the account may see, up to ``limit``."""
+        found: list[BoardInfo] = []
+        for row in self._pages("/rest/agile/1.0/board", "values", limit)[0][:limit]:
+            ident: Any = row.get("id") if isinstance(row, dict) else None
+            if not isinstance(ident, int) or isinstance(ident, bool):
+                continue
+            location: Any = row.get("location")
+            project: Any = location.get("projectKey") if isinstance(location, dict) else ""
+            found.append(
+                BoardInfo(
+                    ident, str(row.get("name") or f"Board {ident}"), str(row.get("type") or ""), str(project or "")
+                )
+            )
+        return found
+
+    def board(self, board_id: int, days: int = 14, limit: int = 300) -> BoardView:
+        """A kanban board leaves out Done cards untouched for ``days``; a scrum board shows its open sprints."""
+        info: Any = self._get(f"/rest/agile/1.0/board/{board_id}")
+        about: dict[str, Any] = info if isinstance(info, dict) else {}
+        kind: str = str(about.get("type") or "kanban")
+        layout: Any = self._get(f"/rest/agile/1.0/board/{board_id}/configuration")
+        raw: Any = ((layout if isinstance(layout, dict) else {}).get("columnConfig") or {}).get("columns")
+        names: list[str] = []
+        column_of: dict[str, int] = {}
+        for index, column in enumerate(raw if isinstance(raw, list) else []):
+            names.append(str(column.get("name") or ""))
+            for status in column.get("statuses") or []:
+                column_of.setdefault(str(status.get("id")), index)
+        # One clause, in parentheses, so it reads the same however Jira joins it to the board's own filter.
+        jql: str = "sprint in openSprints()" if kind == "scrum" else f"(statusCategory != Done OR updated >= -{days}d)"
+        rows, whole = self._pages(
+            f"/rest/agile/1.0/board/{board_id}/issue", "issues", limit, jql=jql, fields=CARD_FIELDS
+        )
+        read: list[Any] = rows[:limit]
+        cards: list[list[Card]] = [[] for _ in names]
+        hidden: int = 0
+        for row in read:
+            fields: dict[str, Any] = row.get("fields") or {}
+            status: Any = fields.get("status")
+            where: int | None = column_of.get(str(status.get("id"))) if isinstance(status, dict) else None
+            if where is None:
+                hidden += 1
+                continue
+            cards[where].append(self._card(row["key"], fields))
+        total: int = whole if whole is not None else len(rows)
+        return BoardView(
+            id=board_id,
+            name=str(about.get("name") or f"Board {board_id}"),
+            type=kind,
+            columns=tuple(Column(name, tuple(found)) for name, found in zip(names, cards, strict=True)),
+            shown=len(read) - hidden,
+            total=total,
+            hidden=hidden,
+            truncated=total > len(read),
+        )
+
+    def _card(self, key: str, fields: dict[str, Any]) -> Card:
+        def name(value: Any, field: str = "name") -> str | None:
+            found: Any = value.get(field) if isinstance(value, dict) else None
+            return str(found) if found else None
+
+        return Card(
+            key=key,
+            title=str(fields.get("summary") or ""),
+            url=f"{self._site}/browse/{key}",
+            status=name(fields.get("status")),
+            type=name(fields.get("issuetype")),
+            priority=name(fields.get("priority")),
+            assignee=name(fields.get("assignee"), "displayName"),
+            labels=tuple(str(label) for label in fields.get("labels") or []),
+            updated_at=fields.get("updated"),
+        )
+
+    def _pages(self, path: str, key: str, limit: int, **params: str) -> tuple[list[Any], int | None]:
+        """Items of a paged list, ``PAGE`` at a time until ``limit`` are in hand, and the ``total`` Jira gave."""
+        out: list[Any] = []
+        whole: int | None = None
+        while len(out) < limit:
+            found: Any = self._get(path, startAt=str(len(out)), maxResults=str(PAGE), **params)
+            page: Any = found.get(key) if isinstance(found, dict) else None
+            total: Any = found.get("total") if isinstance(found, dict) else None
+            if isinstance(total, int) and not isinstance(total, bool):
+                whole = total
+            if not isinstance(page, list) or not page:
+                break
+            out += page
+            if (isinstance(found, dict) and found.get("isLast") is True) or (
+                isinstance(total, int) and len(out) >= total
+            ):
+                break
+        return out, whole
+
+    def _get(self, path: str, **params: str) -> Any:
+        query: str = urllib.parse.urlencode(params)
+        url: str = f"{self._site}{urllib.parse.quote(path)}" + (f"?{query}" if query else "")
+        for attempt in (1, 2):
+            request = urllib.request.Request(url, headers=self._headers)  # noqa: S310 - the configured site
+            try:
+                with self._opener.open(request, timeout=self._timeout) as response:
+                    body: bytes = response.read()
+                    return json.loads(body) if body.strip() else None
+            except urllib.error.HTTPError as e:
+                if e.code == 429 and attempt == 1:
+                    try:
+                        wait: float = float(e.headers.get("Retry-After") or 2)
+                    except ValueError:
+                        wait = 2.0
+                    self._sleep(min(max(wait, 0.0), MAX_WAIT_SECONDS))
+                    continue
+                raise JiraError(self._explain(e.code, path)) from None
+            except (urllib.error.URLError, OSError) as e:
+                raise JiraError(f"could not reach Jira at {self._site}: {getattr(e, 'reason', e)}") from None
+            except ValueError:
+                raise JiraError(
+                    f"Jira did not answer {path} with JSON: check the site URL of the jira_default connection"
+                ) from None
+        raise JiraError(f"Jira is limiting requests ({path}): try again in a moment")
+
+    def _explain(self, status: int, path: str) -> str:
+        if status == 401:
+            return "Jira refused the account: check the email and API token of the jira_default connection"
+        if 300 <= status < 400:
+            return f"Jira redirected {path}: check the site URL of the jira_default connection"
+        if status == 404:
+            return f"Jira has no {path} (404): the board may not exist, or the account may not see it"
+        return f"Jira answered {status} to {path}"
