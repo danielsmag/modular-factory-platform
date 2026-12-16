@@ -405,3 +405,10 @@ export function jobsView(route: JobsRoute, options: Options): HTMLElement[] {
   });
   return route.kind === "job" ? jobView(data.detail(route.id), route.id) : listView(data.listing(), options);
 }
+
+/** The jobs of every project, for the Overview: the same list the Jobs page shows, kept fresh the same way. */
+export function overviewJobs(rerender: () => void): Job[] {
+  data.beginDraw(rerender);
+  const found = data.listing();
+  return found.state === "ready" ? found.data.jobs : [];
+}
