@@ -14,11 +14,13 @@ from here. The image it runs is built from the repository's root `Dockerfile` an
 | `mfactory-sandbox` | Where a build or a check runs a repository's code ([packages/sandbox](../packages/sandbox/README.md)). It holds no secret but its own token (`MFACTORY_SANDBOX_TOKEN` in `.env`), is on a network the database is not on, and gets its own image, `ghcr.io/danielsmag/mfactory-sandbox:<version>` (`sandbox/Dockerfile`). `MFACTORY_SANDBOX_IMAGE` picks another, such as one built `FROM` it with more tools. The worker is the one service on both networks. |
 | `mfactory-scheduler` | Turns open issues labelled `factory` into jobs, comments on the issue when its job needs a person or ends, and takes the author's reply as the answer, every `[refresh] seconds` ([packages/scheduler](../packages/scheduler/README.md)). One copy does the work; a second waits for it. Uses the `github_default` connection, which needs Issues: read and write. |
 
-Try a checkout's image in a scratch home:
+Try a checkout's images in a scratch home. `make images` builds both, so one is not rebuilt
+without the other:
 
 ```bash
-make image                     # docker build -t mfactory:dev .
-make sandbox-image             # docker build -f sandbox/Dockerfile -t mfactory-sandbox:dev .
+make images                    # builds both images: the two lines below
+# make image                   # docker build -t mfactory:dev .
+# make sandbox-image           # docker build -f sandbox/Dockerfile -t mfactory-sandbox:dev .
 mkdir -p /tmp/home && cd /tmp/home
 echo "MFACTORY_UID=$(id -u)" > .env
 echo "MFACTORY_FERNET_KEY=$(openssl rand -base64 32 | tr '+/' '-_')" >> .env
