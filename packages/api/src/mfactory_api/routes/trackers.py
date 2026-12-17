@@ -1,4 +1,4 @@
-"""The Board's Jira and GitHub blocks: ``/projects/<id>/jira/boards[/<board>]`` and ``…/github/issues``."""
+"""The Board's tracker blocks: ``/projects/<id>/jira/boards[/<board>]``, ``…/github/issues``, ``…/issues/<n>``."""
 
 from collections.abc import Callable
 from typing import Any
@@ -29,6 +29,10 @@ def trackers_router(feeds: TrackerFeeds) -> APIRouter:
     @router.get("/projects/{project}/github/issues")
     def github_issues(project: str, fresh: bool = False) -> JSONResponse:
         return answer("Could not load the issues from GitHub", lambda: feeds.github_issues(project, fresh))
+
+    @router.get("/projects/{project}/issues/{number:int}")
+    def github_issue(project: str, number: int, fresh: bool = False) -> JSONResponse:
+        return answer(f"Could not load issue #{number} from GitHub", lambda: feeds.github_issue(project, number, fresh))
 
     @router.get("/projects/{project}/jira/boards")
     def jira_boards(project: str, fresh: bool = False) -> JSONResponse:

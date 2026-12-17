@@ -1,11 +1,13 @@
 """The Board's tracker routes: GitHub issues and Jira boards, answered from fakes through the API."""
 
+from datetime import UTC, datetime
+
 from dependency_injector import providers
 from fastapi.testclient import TestClient
 
 from mfactory_api import Container
 from mfactory_core.dashboard import ProjectNotFoundError
-from mfactory_core.github import GitHubError, OpenIssue
+from mfactory_core.github import Comment, GitHubError, IssueDetail, OpenIssue
 from mfactory_core.jira import BoardInfo, BoardView, Card, Column, JiraBoards
 from mfactory_core.trackers import TrackerFeeds
 
@@ -18,6 +20,14 @@ class FakeGitHub:
         if self.broken:
             raise GitHubError(f"{repo}: GitHub refused the token (401)")
         return [OpenIssue(7, "Fix it", f"https://github.com/{repo}/issues/7", "ana", ("bo",), ("bug",), "t1", "t2")]
+
+    def issue(self, repo: str, number: int) -> IssueDetail:
+        if number != 7:
+            raise GitHubError(f"{repo}: GitHub has no such issue (404)", 404)
+        comment = Comment(1, "bo", "On it", datetime(2026, 12, 16, 9, 0, tzinfo=UTC))
+        return IssueDetail(
+            7, "Fix it", f"https://github.com/{repo}/issues/7", "ana", ("bug",), "t1", "t2", "It breaks", (comment,)
+        )
 
     def viewer(self, repo: str) -> str | None:
         return "bo"
@@ -59,6 +69,13 @@ def test_the_board_reads_issues_and_boards_and_shows_failures_in_its_own_block()
         "number": 7, "title": "Fix it", "url": "https://github.com/acme/shop/issues/7", "author": "ana",
         "assignees": ["bo"], "labels": ["bug"], "created_at": "t1", "updated_at": 0,
     }  # fmt: skip
+
+    issue = client.get("/projects/shop/issues/7").json()
+    assert issue["body"] == "It breaks"
+    assert issue["comment_count"] == 1
+    assert issue["comments"][0] == {"author": "bo", "created_at": "2026-12-16T09:00:00+00:00", "body": "On it"}
+    assert client.get("/projects/shop/issues/8").status_code == 502
+    assert client.get("/projects/nope/issues/7").status_code == 404
 
     boards = client.get("/projects/shop/jira/boards").json()
     assert boards["me"] == "Bo B"

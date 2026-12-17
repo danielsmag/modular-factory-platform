@@ -14,7 +14,7 @@ from collections.abc import Callable, Hashable
 from typing import Any, Final
 
 from mfactory_core.errors import FactoryError
-from mfactory_core.github import GitHubIssueFeed, OpenIssue
+from mfactory_core.github import GitHubIssueFeed, IssueDetail, OpenIssue
 from mfactory_core.jira import BoardInfo, BoardView, Card, JiraBoards
 
 # A link the page may follow: a web address, or a server on this machine such as a local Jira.
@@ -114,6 +114,16 @@ class TrackerFeeds:
         found: dict[str, Any] = self._cache.get(("github", repo), load, fresh)
         return found
 
+    def github_issue(self, project: str, number: int, fresh: bool = False) -> dict[str, Any]:
+        """One issue of the project's repository with its comments, for the drawer a card opens."""
+        repo: str = self._repo_of(project)
+
+        def load() -> dict[str, Any]:
+            return _issue_detail(self._github.issue(repo, number))
+
+        found: dict[str, Any] = self._cache.get(("github", repo, number), load, fresh)
+        return found
+
     def jira_boards(self, project: str, fresh: bool = False) -> dict[str, Any]:
         """The boards the account may see, for the board picker. ``me`` is its display name."""
         self._repo_of(project)  # an unknown project is a 404, whatever Jira says
@@ -166,6 +176,23 @@ def _issue(issue: OpenIssue) -> dict[str, Any]:
         "labels": list(issue.labels),
         "created_at": issue.created_at,
         "updated_at": issue.updated_at,
+    }
+
+
+def _issue_detail(issue: IssueDetail) -> dict[str, Any]:
+    return {
+        "number": issue.number,
+        "title": issue.title,
+        "url": web_url(issue.url),
+        "author": issue.author,
+        "labels": list(issue.labels),
+        "created_at": issue.created_at,
+        "updated_at": issue.updated_at,
+        "body": issue.body,
+        "comment_count": len(issue.comments),
+        "comments": [
+            {"author": c.author, "created_at": c.created_at.isoformat(), "body": c.body} for c in issue.comments
+        ],
     }
 
 

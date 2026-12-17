@@ -78,6 +78,21 @@ class OpenIssue:
 
 
 @dataclass(frozen=True, slots=True)
+class IssueDetail:
+    """One issue with its comments, as the dashboard's drawer shows it. Anyone can write the text: it is data."""
+
+    number: int
+    title: str
+    url: str
+    author: str | None
+    labels: tuple[str, ...]
+    created_at: str | None
+    updated_at: str | None
+    body: str
+    comments: tuple[Comment, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class TreeEntry:
     path: str
     """Relative to the folder asked for."""
@@ -209,6 +224,10 @@ class GitHubIssueFeed(Protocol):
         """Up to ``limit`` open issues of ``repo``, most recently updated first. Pull requests are left out."""
         ...
 
+    def issue(self, repo: str, number: int) -> IssueDetail:
+        """Issue ``number`` of ``repo`` with its comments, oldest first. Raises GitHubError when there is none."""
+        ...
+
     def viewer(self, repo: str) -> str | None:
         """The login the token belongs to, or None when GitHub does not say (an App's token is no user)."""
         ...
@@ -323,6 +342,20 @@ class HttpGitHubClient:
             if len(batch) < ISSUES_PER_PAGE or len(found) >= limit:
                 break
         return found[:limit]
+
+    def issue(self, repo: str, number: int) -> IssueDetail:
+        found: Any = self._json(f"/repos/{repo}/issues/{number}", repo)
+        return IssueDetail(
+            number=int(found["number"]),
+            title=str(found.get("title") or ""),
+            url=str(found["html_url"]),
+            author=_login(found.get("user")),
+            labels=_label_names(found),
+            created_at=found.get("created_at"),
+            updated_at=found.get("updated_at"),
+            body=str(found.get("body") or ""),
+            comments=tuple(self.comments(repo, number)),
+        )
 
     def viewer(self, repo: str) -> str | None:
         try:
@@ -564,6 +597,12 @@ def _login(value: Any) -> str | None:
     return login if isinstance(login, str) and login else None
 
 
+def _label_names(item: Any) -> tuple[str, ...]:
+    return tuple(
+        str(label["name"]) for label in item.get("labels") or [] if isinstance(label, dict) and label.get("name")
+    )
+
+
 def _open_issues(items: Any) -> list[OpenIssue]:
     """The issues in a page of GitHub's answer, without the pull requests the issues route also lists."""
     return [
@@ -573,11 +612,7 @@ def _open_issues(items: Any) -> list[OpenIssue]:
             url=str(item["html_url"]),
             author=_login(item.get("user")),
             assignees=tuple(login for login in map(_login, item.get("assignees") or []) if login),
-            labels=tuple(
-                str(label["name"])
-                for label in item.get("labels") or []
-                if isinstance(label, dict) and label.get("name")
-            ),
+            labels=_label_names(item),
             created_at=item.get("created_at"),
             updated_at=item.get("updated_at"),
         )
