@@ -6,6 +6,7 @@ import { el, svg } from "../lib/dom";
 import { dagLegend, dagView, DAG_STATES } from "../lib/dag";
 import { renderMarkdown, splitHeader } from "../lib/markdown";
 import { refresh as refreshAgentData } from "../views/agent-data";
+import { agentKeysView, refresh as refreshAgentKeys } from "../views/agent-keys";
 import { agentRoute, agentsView } from "../views/agents";
 import { connectionsView, isEditingConnection } from "../views/connections";
 import { evalRoute, evalsView } from "../views/evals";
@@ -3568,18 +3569,20 @@ function pipeBanner(view) {
     el("div", { class: "mono wrap dim", text: (first.who ? first.who + ": " : "") + first.problems[0] }));
 }
 function settingsTab() {
-  return location.hash.replace(/^#\/?/, "").split("/")[1] === "connections" ? "connections" : "general";
+  const tab = location.hash.replace(/^#\/?/, "").split("/")[1];
+  return tab === "connections" || tab === "agents" ? tab : "general";
 }
 function settingsTabs() {
   const tab = settingsTab();
   const button = (id, label) => el("button", {
     type: "button", role: "tab", "aria-selected": String(tab === id), "aria-pressed": tab === id ? "true" : "false", "data-focus": "settab:" + id,
-    onclick: () => { location.hash = id === "connections" ? "#/config/connections" : "#/config"; },
+    onclick: () => { location.hash = id === "general" ? "#/config" : "#/config/" + id; },
   }, label);
-  return el("div", { class: "tabs settings-tabs", role: "tablist", "aria-label": "Settings" }, button("general", "Pipes and settings"), button("connections", "Connections"));
+  return el("div", { class: "tabs settings-tabs", role: "tablist", "aria-label": "Settings" }, button("general", "Pipes and settings"), button("connections", "Connections"), button("agents", "Agents"));
 }
 function configView() {
   if (settingsTab() === "connections") return [el("h1", { text: "Settings" }), settingsTabs(), ...connectionsView(render)];
+  if (settingsTab() === "agents") return [el("h1", { text: "Settings" }), settingsTabs(), ...agentKeysView(render)];
   const [title, ...rest] = generalSettings();
   return [title, settingsTabs(), ...rest];
 }
@@ -3869,8 +3872,10 @@ function render() {
   if (!(view === "jobs" && id)) state.jobNode = null;
   document.querySelectorAll("[data-view]").forEach((a) => {
     // A link can stand for more than one view: the Agents entry is current on the Evals page too.
+    // A Settings flyout link (data-tab) is current only on its own tab.
     const views = (a.dataset.views || a.dataset.view).split(" ");
-    if (views.includes(view)) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    const current = views.includes(view) && (!a.dataset.tab || a.dataset.tab === settingsTab());
+    if (current) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
   paintLive();
   paintSearch();
@@ -4164,6 +4169,7 @@ export function start() {
   });
   window.addEventListener("hashchange", () => {
     if (route().view === "config") refresh();
+    if (route().view === "config" && settingsTab() === "agents") refreshAgentKeys(); // a connection just made shows at once
     if (state.jiraPicker && route().view !== "board") { state.jiraPicker = null; renderPicker(); }
     render();
     refreshFeeds(false);
@@ -4178,6 +4184,7 @@ export function start() {
   setInterval(() => {
     const view = route().view;
     if (view === "agents" || view === "evals") refreshAgentData();
+    if (view === "config" && settingsTab() === "agents") refreshAgentKeys();
     if (view === "jobs" || view === "overview") refreshJobData();
   }, REFRESH_MS);
   setInterval(paintLive, 1000);

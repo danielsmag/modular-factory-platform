@@ -30,6 +30,11 @@ class ModelKey:
     """Where it came from, for a message: ``connection anthropic_default``, or ``ANTHROPIC_API_KEY``."""
 
 
+def default_key_id(provider: str) -> str:
+    """The connection a model of ``provider`` takes its key from when the agent names none: ``anthropic_default``."""
+    return f"{provider}_default"
+
+
 def needs_key(provider: str) -> bool:
     """True when a model of this provider cannot run without a key. A local model, say, can."""
     return provider in KEY_ENV
@@ -37,7 +42,7 @@ def needs_key(provider: str) -> bool:
 
 def advice(provider: str) -> str:
     """What to do when there is no key for ``provider``."""
-    name: str = f"{provider}_default"
+    name: str = default_key_id(provider)
     variable: str = KEY_ENV.get(provider, f"{provider.upper()}_API_KEY")
     return f"add a connection named {name} in Settings (an llm connection, or an anthropic one), or set {variable}"
 
@@ -60,7 +65,7 @@ class ModelKeys:
             if found is None:
                 raise ConnectionNotFoundError(f'the agent names the connection "{key}", which does not exist')
             return self._key(found.connection, provider)
-        found = self._lookup(f"{provider}_default", wanted=False)
+        found = self._lookup(default_key_id(provider), wanted=False)
         if found is not None:
             return self._key(found.connection, provider)
         variable: str | None = KEY_ENV.get(provider)
