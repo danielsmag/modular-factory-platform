@@ -10,7 +10,7 @@ from typing import Any
 
 from mfactory_core.dashboard import DashboardSource
 from mfactory_core.github import Issue
-from mfactory_core.jobs.engine import move, outcomes, start
+from mfactory_core.jobs.engine import by_a_person, move, outcomes, pr_closed, start
 from mfactory_core.jobs.inputs import input_text, latest_files
 from mfactory_core.jobs.model import IssueRef, Job, JobConflictError, JobFile, JobNotFoundError
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, history_to_json
@@ -89,6 +89,15 @@ class JobService:
         written: list[JobFile] = [JobFile(f"{step}.md", step, body, datetime.now(UTC))] if body else []
         return self.store.save(moved, written)
 
+    def pr_closed(self, job_id: int, step: str, reason: str, by: str | None = None) -> Job:
+        """The job's pull request was closed without merging: the job takes ``REJECT`` where its step has it, else it
+        is rejected. Raises JobNotFoundError, JobConflictError (the job has moved on from ``step``) and OutcomeError.
+        """
+        job: Job = self.get(job_id)
+        if step != job.step:
+            raise JobConflictError(f"job {job_id} has moved on: it is at {job.step} now")
+        return self.store.save(pr_closed(job, self.pipeline(job), reason=reason, by=by))
+
     def input_for(self, job: Job) -> str:
         """What an agent at the job's step is given: the request, then what the earlier steps wrote."""
         return input_text(job, self.files(job.id))
@@ -121,7 +130,8 @@ class JobService:
     def detail(self, job: Job, files: list[JobFile]) -> dict[str, Any]:
         """One job in full: its history, its files, what its step takes now, and its pipe's graph."""
         pipeline: Pipeline = self.pipeline(job)
-        options: dict[str, Any] = dict(pipeline.steps[job.step].options) if job.step in pipeline.steps else {}
+        step = pipeline.steps.get(job.step)
+        options: dict[str, Any] = dict(step.options) if step is not None else {}
         return self.summary(job) | {
             "text": job.text,
             "pipe_digest": job.pipe_digest,
@@ -130,7 +140,7 @@ class JobService:
             "history": history_to_json(job.history),
             "outcomes": outcomes(job, pipeline),
             "head_sha": job.head_sha,
-            "manual": options.get("manual") is True,
+            "manual": step is not None and job.open and by_a_person(step) and step.type != "human",
             "who": options.get("who"),
             "ask": options.get("ask"),
             "shows": options.get("shows"),

@@ -124,6 +124,14 @@ class PullRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class PullState:
+    """Whether a pull request is still open, and if not, whether it was merged."""
+
+    open: bool
+    merged: bool
+
+
+@dataclass(frozen=True, slots=True)
 class NewTreeEntry:
     """A file of a tree to make, on top of a base tree."""
 
@@ -194,6 +202,14 @@ class GitHubPulls(Protocol):
 
     def create_pull(self, repo: str, *, head: str, base: str, title: str, body: str, draft: bool) -> PullRequest:
         """Open a pull request from branch ``head`` into branch ``base``."""
+        ...
+
+
+class GitHubPullState(Protocol):
+    """What the scheduler reads of a job's pull request."""
+
+    def pull_state(self, repo: str, number: int) -> PullState:
+        """Whether pull request ``number`` is open, merged, or closed without merging."""
         ...
 
 
@@ -437,6 +453,10 @@ class HttpGitHubClient:
         both: str = f"{urllib.parse.quote(base, safe='')}...{urllib.parse.quote(head, safe='')}"
         diff: bytes = self._get(f"/repos/{repo}/compare/{both}", "application/vnd.github.diff", repo)
         return diff.decode("utf-8", "replace")
+
+    def pull_state(self, repo: str, number: int) -> PullState:
+        found: Any = self._json(f"/repos/{repo}/pulls/{number}", repo)
+        return PullState(open=found.get("state") == "open", merged=bool(found.get("merged")))
 
     def create_pull(self, repo: str, *, head: str, base: str, title: str, body: str, draft: bool) -> PullRequest:
         made, _ = self._open(

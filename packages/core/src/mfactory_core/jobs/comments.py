@@ -56,8 +56,9 @@ def due(job: Job, files: Iterable[JobFile]) -> tuple[str, str] | None:
 
 def _waiting(job: Job, files: list[JobFile]) -> str:
     pipeline: Pipeline = pipeline_from_declaration(job.pipe, job.pipe_declaration, f"job {job.id}")
-    options = pipeline.steps[job.step].options if job.step in pipeline.steps else {}
-    fallback: str = f"does {job.step} by hand" if options.get("manual") is True else "needs a person"
+    step: Step | None = pipeline.steps.get(job.step)
+    options = step.options if step is not None else {}
+    fallback: str = f"does {job.step} by hand" if step is not None and step.type != "human" else "needs a person"
     parts: list[str] = [f"**{name_of(job.project, job.number)}: {options.get('ask') or fallback}**"]
     last: HistoryEntry | None = job.history[-1] if job.history else None
     if last is not None and last.reason:
