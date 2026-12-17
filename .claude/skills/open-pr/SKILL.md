@@ -3,8 +3,8 @@ name: open-pr
 description: >-
   Open a new branch and a pull request into master for modular-factory-platform.
   Use when the user asks to start a branch, open a PR, or ship a change
-  to master. Pull request titles use a conventional prefix so a merge
-  can publish a release.
+  to master. Pull request titles use a conventional prefix. A merge does
+  not publish a release: raising VERSION does.
 ---
 
 # Open a pull request
@@ -73,14 +73,10 @@ If `gh` is unavailable or unauthenticated, say so and stop; do not work around i
 
 ## Pull request title
 
-The title is what gets released. After the pull request merges to `master` and CI passes, GitHub opens `release-vX.Y.Z`, squash-merges it, tags `vX.Y.Z`, and publishes the GitHub release. The release title is that tag. The Actions run that publishes it is named with that tag. That release commit updates `VERSION`. Do not edit `VERSION`. The release notes are the pull request title, so write it for users.
+The title names the change: a conventional prefix, then an imperative sentence for users. It is what GitHub lists in the release notes. A merge to `master` releases nothing by itself.
 
-| Title | Bump |
-| --- | --- |
-| `feat` | minor (`0.2.1` becomes `0.3.0`) |
-| `fix`, `hotfix`, `perf`, `revert`, `docs`, `chore`, `ci`, `test`, `style`, `refactor`, `build` | patch (`0.2.1` becomes `0.2.2`) |
-| `type!:` or a `BREAKING CHANGE:` footer | minor while the version is `0.x`; major from `1.0.0` |
+`<type>` is one of `feat`, `fix`, `hotfix`, `perf`, `revert`, `docs`, `chore`, `ci`, `test`, `style`, `refactor`, `build`. A scope is allowed: `feat(dashboard): add an overview.`.
 
-A scope is allowed: `feat(dashboard): add an overview.`. A title with no prefix merges and publishes nothing. `Release vX.Y.Z.` is reserved for the release job.
+## Release
 
-Commits stay imperative sentences. Only the pull request title uses the prefix. With a merge commit, GitHub still reads the pull request title, not the commits on the branch.
+Only a person promotes a version. Do not edit `VERSION` in an ordinary change. To release, open a pull request that raises `VERSION` and nothing else, titled `chore: release 0.37.0.`. After it merges and CI passes on `master`, CI sees a `VERSION` with no tag, and the release workflow tags `vX.Y.Z` at that commit and publishes the GitHub release (notes are the pull requests merged since the last tag), the images, the compose file and the wheels. The Actions run is named with that tag. A merge that leaves `VERSION` alone finds its tag and releases nothing.

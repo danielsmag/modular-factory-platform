@@ -13,35 +13,35 @@ on:
         required: true
         type: string
 
-# CI on master dispatches this with the version, so the run is named vX.Y.Z.
-# Master requires a pull request, so the job squash-merges release-vX.Y.Z
-# instead of pushing the version commit to master itself.
+# CI on master dispatches this with the version, so the run is named vX.Y.Z. It does so only when VERSION
+# names a version that has no tag yet: raise VERSION in a pull request to release.
 permissions:
   contents: write
-  pull-requests: write
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
+  # The tag and the GitHub release, at the commit CI verified. The notes are the pull requests merged since
+  # the last release. A rerun finds the release and leaves it.
   release:
     name: ${{ inputs.version }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: master
-          fetch-depth: 0
-          persist-credentials: true
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Cut release
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ inputs.sha }}
-        run: python scripts/cut_release.py
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          set -eu
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "$VERSION already published"
+            exit 0
+          fi
+          gh release create "$VERSION" --target "$SHA" --title "$VERSION" --generate-notes
 
   # The wheels of the projects published to PyPI (the `pypi` job below), attached to the GitHub release.
   # `mfactory-sdk` is what pipe and project files import, so authors install it where their editor and

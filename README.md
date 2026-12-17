@@ -132,8 +132,10 @@ How to work here:
   request into `master`. CI rejects other branch names.
 - `make install` (`uv sync --all-packages`) sets up `.venv` for every package and the dev tools; `make check` runs what CI runs: ruff and pytest.
 - The Python packages form a uv workspace (root `pyproject.toml`, one `uv.lock`). A package joins by getting a `pyproject.toml` and a line in `[tool.uv.workspace] members`; depend on a sibling with `[tool.uv.sources] name = { workspace = true }`.
-- The pull request title carries a conventional prefix (`feat:`, `fix:`, `chore:` …). After it merges
-  and CI passes, the release workflow bumps `VERSION`, tags `vX.Y.Z` and publishes a GitHub release.
+- The pull request title carries a conventional prefix (`feat:`, `fix:`, `chore:` …); it names the change and
+  releases nothing. A merge releases only when it raises `VERSION`: once CI passes on `master` and `VERSION`
+  names a version with no tag, the release workflow tags `vX.Y.Z` and publishes the release, the images and the
+  wheels. To release, open a pull request that changes `VERSION` alone (`chore: release 0.37.0.`).
   `.claude/skills/open-pr/SKILL.md` has the details.
 
 ## Licence

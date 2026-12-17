@@ -70,7 +70,10 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -c "import mfactory_agents.langgraph_runner, mfactory_agents.scorers"
           "$RUNNER_TEMP/venv/bin/python" -m pytest -o addopts="" tests/test_agents.py tests/test_core.py tests/test_pipes.py tests/test_sdk.py tests/test_settings.py
 
-  # The release workflow's run title is fixed when it starts, so pass the version in.
+  # A release happens only when VERSION names a version that has no tag yet: raise VERSION in a pull request
+  # to promote one. Keyed on the missing tag, not on VERSION changing in this push, so a run that was
+  # cancelled by a newer push is made up for by the next green run. The release workflow's run title is
+  # fixed when it starts, so pass the version in.
   dispatch:
     needs: [lint, test, cli-wheel]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
@@ -78,24 +81,29 @@ jobs:
     permissions:
       actions: write
       contents: read
-      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Plan release
-        id: plan
+      - name: Release the version in VERSION, if it has no tag
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ github.sha }}
-        run: python scripts/cut_release.py --plan
-      - name: Start release
-        if: steps.plan.outputs.version != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.plan.outputs.version }}
           SHA: ${{ github.sha }}
-        run: gh workflow run release.yml --ref master -f version="$VERSION" -f sha="$SHA"
+        run: |
+          set -eu
+          version="$(tr -d '[:space:]' < VERSION)"
+          case "$version" in
+            [0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::VERSION is '$version', not X.Y.Z"; exit 1 ;;
+          esac
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version is already released; raise VERSION to release."
+            exit 0
+          fi
+          newest="$(git tag --list 'v[0-9]*' | sort -V | tail -n 1)"
+          if [ -n "$newest" ] && [ "$(printf '%s\n%s\n' "${newest#v}" "$version" | sort -V | tail -n 1)" != "$version" ]; then
+            echo "::error::VERSION $version is lower than the newest release $newest"
+            exit 1
+          fi
+          echo "Releasing v$version at $SHA (after $newest)"
+          gh workflow run release.yml --ref master -f version="v$version" -f sha="$SHA"
