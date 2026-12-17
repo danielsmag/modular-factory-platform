@@ -934,6 +934,7 @@ source = { editable = "packages/connections" }
 dependencies = [
     { name = "cryptography" },
     { name = "mfactory-core" },
+    { name = "mfactory-sdk" },
     { name = "psycopg", extra = ["binary"] },
 ]
 
@@ -947,6 +948,7 @@ requires-dist = [
     { name = "boto3", marker = "extra == 'aws'", specifier = ">=1.35" },
     { name = "cryptography", specifier = ">=44" },
     { name = "mfactory-core", editable = "packages/core" },
+    { name = "mfactory-sdk", editable = "packages/sdk" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
 ]
 provides-extras = ["aws"]

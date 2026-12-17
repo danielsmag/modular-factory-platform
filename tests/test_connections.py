@@ -12,16 +12,21 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
+from mfactory.sdk import Connection as UserConnection
+from mfactory.sdk import ConnectionNotFoundError as UserNotFound
+from mfactory.sdk.connections import use_resolver
 from mfactory_connections import (
     MASK,
     Connection,
     Connections,
     ConnectionsError,
+    ConnectionsState,
     ConnectionStore,
     GitHubAppTokens,
     GitHubConnection,
     HttpResponse,
     ReadOnlyStoreError,
+    SdkConnections,
     StoreContext,
     generate_key,
 )
@@ -200,3 +205,19 @@ def test_the_postgres_store_encrypts_each_connection() -> None:
             other.get("test_conn")
     finally:
         assert store.delete("test_conn")
+
+
+def test_user_code_reads_a_connection_from_the_environment_or_the_platform(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MFACTORY_CONN_TICKETS", json.dumps({"conn_type": "http", "host": "https://laptop"}))
+    assert UserConnection.get("tickets").value("host") == "https://laptop"  # mfactory-cli eval, a user's own test
+
+    web: str = json.dumps({"conn_type": "http", "host": "https://web", "password": "s"})
+    platform = EnvStore({"MFACTORY_CONN_TICKETS": web})
+    use_resolver(SdkConnections(ConnectionsState(Connections({"env": platform}, "env"))))
+    try:
+        found = UserConnection.get("tickets")  # the worker: what Settings → Connections holds wins
+        assert (found.conn_type, found.value("host"), found.value("password")) == ("http", "https://web", "s")
+        with pytest.raises(UserNotFound, match="no connection"):
+            UserConnection.get("missing")
+    finally:
+        use_resolver(None)
