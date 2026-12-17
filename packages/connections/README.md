@@ -65,6 +65,23 @@ through `/api/v1/connections`. Secret values never reach the page: answers mask 
 edit that leaves a secret empty sends `***`, which keeps the stored value. Writes need the header
 `X-Requested-By: mfactory`, so another site cannot make a browser write here.
 
+Settings → Agents (`#/config/agents`) shows the connection each agent's model key comes from (`key:` in its
+`agent.yaml`, else `<provider>_default`) and whether it exists, with a button that opens the add form filled in.
+
+## In your code
+
+An agent's `tools.py` reads any connection by id, as `airflow.sdk.Connection.get` does:
+
+```python
+from mfactory.sdk import Connection
+
+jira = Connection.get("jira_default")
+token = jira.value("token")
+```
+
+In the worker, `SdkConnections` looks it up in the configured stores at each call. Elsewhere (`mfactory-cli eval`,
+your own tests) the SDK reads `MFACTORY_CONN_<ID>`, the same JSON as the `env` store.
+
 The platform reads followed GitHub repositories with the `github_default` connection when there is
 one, looked up before each request, so a change in the web applies at once. Without it, the token
 comes from `MFACTORY_GITHUB_TOKEN`, `GITHUB_TOKEN` or `gh auth token`.

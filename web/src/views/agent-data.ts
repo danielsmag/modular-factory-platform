@@ -31,6 +31,12 @@ export type Agent = {
   description: string;
   extends: string | null;
   model: string;
+  /** The connection agent.yaml names with `key:`, or null. */
+  key: string | null;
+  /** The connection the model's key comes from: `key`, else `<provider>_default`. */
+  key_connection: string;
+  /** The variable the worker falls back to when that connection is missing; null when the provider needs no key. */
+  key_env: string | null;
   base_prompt: string;
   extra_prompt: string;
   tools: string[];
