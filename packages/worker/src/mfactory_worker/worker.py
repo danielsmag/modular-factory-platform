@@ -28,6 +28,7 @@ from mfactory_agents.snapshot import agent_from_deployment
 from mfactory_agents.store import AgentStore, Deployment
 from mfactory_connections import ConnectionsError, ConnectionsState, ModelKeys, advice, needs_key
 from mfactory_core.jobs import (
+    WORKER_STEP_TYPES,
     Job,
     JobConflictError,
     JobError,
@@ -46,7 +47,7 @@ log = logging.getLogger("mfactory.worker")
 
 REVIEWER: Final = "reviewer"
 """The agent a ``review`` step runs. An ``agent`` step runs the agent named after the step."""
-STEP_TYPES: Final[tuple[str, ...]] = ("agent", "review")
+STEP_TYPES: Final[tuple[str, ...]] = tuple(sorted(WORKER_STEP_TYPES))
 
 
 def agent_name_for(step_name: str, step_type: str) -> str:

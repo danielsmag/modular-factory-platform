@@ -301,14 +301,14 @@ function replyPanel(job: JobDetail): HTMLElement | null {
   if (reply.jobId !== job.id) Object.assign(reply, { jobId: job.id, text: "" });
   const key = `report:${job.id}`;
   const sending = data.pendingOf(key)?.state === "sending";
-  const person = job.step_type === "human" || job.manual; // a manual step is a person's too, as the pipe says
+  const person = job.step_type === "human" || job.manual; // so is a step no worker runs: the pipe says manual, or its executor is not built
   const send = async (outcome: string): Promise<void> => {
     if (await data.report(job, outcome, reply.text, data.drafts.by.trim())) reply.text = "";
   };
   return el("div", { class: "panel job-reply" },
     el("h3", { text: person ? `Waiting for ${whoText(job.who) || "a person"}` : `Report how ${job.step} ended` }),
     person ? el("p", { class: "sub", text: job.ask ? sentence(job.ask)
-      : job.manual ? `The pipe says a person does the ${job.step} step (manual: true). Do it, then answer here.`
+      : job.manual ? `No worker runs the ${job.step} step, so a person does it. Do it, then answer here.`
         : `Answer the ${job.step} step.` }) : null,
     person && job.issue && whoText(job.who).split(", ").includes("author")
       ? el("p", { class: "sub" },

@@ -22,9 +22,10 @@ issue, the job takes ``REJECT`` if the step takes it.
 import logging
 import threading
 from collections.abc import Callable, Mapping
+from typing import Protocol
 
 from mfactory_core.errors import FactoryError
-from mfactory_core.github import Comment, GitHubError, GitHubIssues, Issue
+from mfactory_core.github import Comment, GitHubError, GitHubIssues, GitHubPullState, Issue
 from mfactory_core.jobs import Asked, Job, JobConflictError, JobService, Outgoing, outcomes
 from mfactory_core.jobs.comments import is_ours, marker, name_of, render, waits_for_author
 from mfactory_core.projects import ProjectSet, Subscription
@@ -33,11 +34,15 @@ from mfactory_scheduler.lock import AdvisoryLock
 log = logging.getLogger("mfactory.scheduler")
 
 
+class SchedulerGitHub(GitHubIssues, GitHubPullState, Protocol):
+    """Everything the scheduler reads and writes on GitHub: issues and their comments, and a job's pull request."""
+
+
 class Scheduler:
     def __init__(
         self,
         projects: Callable[[], ProjectSet],
-        github: GitHubIssues,
+        github: SchedulerGitHub,
         jobs: JobService,
         label: str,
         public_url: str = "",
@@ -76,6 +81,7 @@ class Scheduler:
                 self._failing[subscription.name] = str(e)
         self._write_comments(subscriptions)
         self._read_answers(subscriptions, still_open)
+        self._read_pulls(subscriptions)
         return created
 
     def run_forever(self, stop: threading.Event, interval: float, lock: AdvisoryLock) -> None:
@@ -155,6 +161,42 @@ class Scheduler:
                     if self._failing.get(key) != str(e):
                         log.warning("%s: %s", name_of(job.project, job.number), e)
                     self._failing[key] = str(e)
+
+    def _read_pulls(self, subscriptions: Mapping[str, Subscription]) -> None:
+        for subscription in subscriptions.values():
+            try:
+                open_jobs: list[Job] = [
+                    job
+                    for status in ("running", "waiting")
+                    for job in self._jobs.jobs(subscription.name, status, 500)
+                    if job.pr_number is not None
+                ]
+            except FactoryError as e:  # the database is down: the next tick tries again
+                log.warning("%s: %s", subscription.name, e)
+                continue
+            for job in open_jobs:
+                key: str = f"{name_of(job.project, job.number)} pull request"
+                try:
+                    self._close_if_dropped(subscription, job)
+                    self._failing.pop(key, None)
+                except JobConflictError:
+                    pass  # the job moved meanwhile, or ended: the next tick reads it again
+                except FactoryError as e:
+                    if self._failing.get(key) != str(e):
+                        log.warning("%s: %s", name_of(job.project, job.number), e)
+                    self._failing[key] = str(e)
+
+    def _close_if_dropped(self, subscription: Subscription, job: Job) -> None:
+        """End the job when its pull request was closed without merging."""
+        assert job.pr_number is not None
+        state = self._github.pull_state(subscription.repo, job.pr_number)
+        if state.open or state.merged:
+            return
+        closer: str | None = self._github.closed_by(subscription.repo, job.pr_number)
+        by: str | None = f"github:{closer}" if closer else None
+        who: str = f" by @{closer}" if closer else ""
+        self._jobs.pr_closed(job.id, job.step, f"Pull request #{job.pr_number} was closed{who} without merging.", by)
+        log.info("%s: pull request #%d closed: rejected", name_of(job.project, job.number), job.pr_number)
 
     def _answer(self, subscription: Subscription, job: Job, still_open: set[int] | None) -> None:
         """Move a job that waits for the author if the author has answered, or closed the issue.

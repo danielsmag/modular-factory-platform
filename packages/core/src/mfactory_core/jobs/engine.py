@@ -9,8 +9,11 @@ The API and the worker both call these functions and save what they return, so b
 - ``done``, ``rejected`` and ``failed`` finish the job.
 - A person who merged by hand reports ``MERGED`` at a human step. The job continues from the merge step's
   ``MERGED`` edge, as if that step had run, or finishes as ``done`` when the pipe has no merge step.
-- A step with ``manual: true`` is done by a person: the job waits there, as at a human step, so no worker claims
-  it, and the person ends it with one of the step's own outcomes.
+- A step done by a person (``by_a_person``) is one no worker runs: a human step, a step with ``manual: true``, or
+  a ``checks``, ``merge`` or ``verify`` step, which no worker runs yet. The job waits there, as at a human step, so
+  no worker claims it, and the person ends it with one of the step's own outcomes.
+- A pull request closed without merging ends the job (``pr_closed``): by the step's ``REJECT`` edge when it has
+  one, else as ``rejected``.
 """
 
 from dataclasses import replace
@@ -23,6 +26,17 @@ from mfactory_core.pipes.model import Edge, Pipeline, Step
 from mfactory_core.usage import TokenUsage
 
 MERGED_BY_HAND: Final = "MERGED"
+WORKER_STEP_TYPES: Final[frozenset[str]] = frozenset({"agent", "review"})
+"""The step types a worker runs. A step of any other type waits for a person until its executor lands."""
+
+
+def by_a_person(step: Step) -> bool:
+    """True when no worker runs the step, so the job waits in it for a person to report how it ended.
+
+    That is a human step, a step with ``manual: true``, and a step whose type no worker runs yet. As each executor
+    lands (checks, merge, verify), its type joins ``WORKER_STEP_TYPES``.
+    """
+    return step.type == "human" or step.options.get("manual") is True or step.type not in WORKER_STEP_TYPES
 
 
 def start(
@@ -113,6 +127,21 @@ def escalate(job: Job, pipeline: Pipeline, reason: str, *, at: datetime | None =
     return _enter(replace(job, history=(*job.history, entry)), pipeline, pipeline.escalate_to, when)
 
 
+def pr_closed(job: Job, pipeline: Pipeline, *, reason: str, by: str | None = None, at: datetime | None = None) -> Job:
+    """The job after its pull request was closed without merging, at whatever step it is in.
+
+    The job takes ``REJECT`` when its step has that edge, so the pipe decides where it goes. Without one it is
+    ``rejected``: a person dropped the work. Raises OutcomeError when the job has finished.
+    """
+    when: datetime = at or datetime.now(UTC)
+    if not job.open:
+        raise OutcomeError(f"job {job.id} has finished ({job.status})")
+    if "REJECT" in pipeline.steps[job.step].on:
+        return move(job, pipeline, "REJECT", reason=reason, by=by, at=when)
+    entry = HistoryEntry(step=job.step, outcome="REJECT", to="rejected", at=when, reason=reason, by=by)
+    return _enter(replace(job, history=(*job.history, entry)), pipeline, "rejected", when)
+
+
 def _merged_by_hand(job: Job, pipeline: Pipeline, *, reason: str, by: str | None, at: datetime) -> Job:
     merge: Step | None = next((s for s in pipeline.steps.values() if s.type == "merge" and "MERGED" in s.on), None)
     target: str = merge.on["MERGED"].to if merge is not None else "done"
@@ -138,6 +167,5 @@ def _enter(job: Job, pipeline: Pipeline, name: str, at: datetime) -> Job:
     if name in END_STATES:
         status: JobStatus = name  # type: ignore[assignment]  # END_STATES are the end statuses
         return replace(moved, step=name, step_type=END_STEP_TYPE, status=status, finished_at=at)
-    step_type: str = pipeline.steps[name].type
-    by_a_person: bool = step_type == "human" or pipeline.steps[name].options.get("manual") is True
-    return replace(moved, step=name, step_type=step_type, status="waiting" if by_a_person else "running")
+    entered: Step = pipeline.steps[name]
+    return replace(moved, step=name, step_type=entered.type, status="waiting" if by_a_person(entered) else "running")

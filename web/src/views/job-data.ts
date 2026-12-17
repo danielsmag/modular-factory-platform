@@ -55,7 +55,7 @@ export type JobDetail = Job & {
   who: string | string[] | null;
   ask: string | null;
   shows: string | null;
-  /** The step is done by a person (`manual: true` in the pipe), though it is not a human step. */
+  /** A person does the step, though it is not a human step: `manual: true` in the pipe, or no worker runs its type yet. */
   manual: boolean;
   /** The commit at the tip of the branch, as the platform last left it. */
   head_sha: string | null;

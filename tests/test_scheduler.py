@@ -1,11 +1,12 @@
 """The scheduler: labelled issues become jobs, numbered within their project, once."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 from fakes import MemoryJobStore
 
-from mfactory_core.github import Comment, GitHubError, Issue
+from mfactory_core.github import Comment, GitHubError, Issue, PullState
 from mfactory_core.jobs import JobService, JobStoreState, input_text
 from mfactory_core.pipes import Pipeline, load_pipes
 from mfactory_core.projects import FOLDER, build_project_loader
@@ -36,6 +37,8 @@ class FakeGitHub:
         self.thread: dict[tuple[str, int], list[Comment]] = {}
         """Every comment of each issue, the platform's and other people's, with ids that only grow."""
         self.closed: dict[tuple[str, int], str] = {}
+        self.pulls: dict[tuple[str, int], PullState] = {}
+        """Each pull request's state; one that is not here is open."""
         self._ids = 0
 
     def issues(self, repo: str, label: str) -> list[Issue]:
@@ -59,6 +62,9 @@ class FakeGitHub:
 
     def closed_by(self, repo: str, number: int) -> str | None:
         return self.closed.get((repo, number))
+
+    def pull_state(self, repo: str, number: int) -> PullState:
+        return self.pulls.get((repo, number), PullState(open=True, merged=False))
 
 
 class PipeSource:
@@ -197,3 +203,34 @@ def test_the_authors_reply_answers_the_job_and_nobody_elses_does(tmp_path: Path)
     assert (rejected.status, rejected.history[-1].by) == ("rejected", "github:ana")
     scheduler.tick()  # the comment about the end says why
     assert "closed it on GitHub" in github.posted[-1][2] and github.posted[-1][1] == 9
+
+
+def test_a_job_whose_pr_was_closed_is_rejected_and_a_step_no_worker_runs_waits_for_a_person(tmp_path: Path) -> None:
+    home: Path = tmp_path / "home"
+    (home / FOLDER).mkdir(parents=True)
+    (home / FOLDER / "followed.yaml").write_text("projects:\n  shop:\n    repo: acme/shop\n")
+    github = FakeGitHub({"acme/shop": [(issue("acme/shop", 7, "Printing fails"), {"factory"})]})
+    store = MemoryJobStore()
+    jobs = JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(store))
+    loader = build_project_loader(home)
+    scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), github, jobs, "factory")
+
+    [made] = scheduler.tick()
+    for step, outcome in (("intake", "ACCEPT"), ("spec", "DONE"), ("spec-approval", "APPROVE"), ("build", "READY")):
+        jobs.report(made.id, step, outcome)
+    store.rows[made.id] = replace(store.rows[made.id], pr_number=12)
+    at_gate = jobs.get(made.id)
+    assert (at_gate.step, at_gate.status) == ("gate", "waiting")  # no worker runs a checks step: a person does
+    assert jobs.detail(at_gate, [])["manual"] is True
+
+    scheduler.tick()  # the pull request is open: nothing moves
+    assert jobs.get(made.id).step == "gate"
+
+    github.pulls[("acme/shop", 12)] = PullState(open=False, merged=False)
+    github.closed[("acme/shop", 12)] = "noa"
+    scheduler.tick()
+    rejected = jobs.get(made.id)
+    assert (rejected.status, rejected.history[-1].step, rejected.history[-1].by) == ("rejected", "gate", "github:noa")
+    assert "Pull request #12 was closed by @noa without merging" in rejected.history[-1].reason
+    scheduler.tick()  # the comment about the end says why
+    assert "closed by @\u200bnoa without merging" in github.posted[-1][2]
