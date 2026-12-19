@@ -26,8 +26,29 @@ from mfactory_core.jobs.model import (
 )
 from mfactory_core.jobs.service import JobService
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, PostgresJobStore, job_store_state
+from mfactory_core.jobs.trace import (
+    ABANDONED,
+    CHANNEL,
+    MAX_EVENTS,
+    MAX_TEXT_CHARS,
+    MAX_TOOL_OUTPUT_CHARS,
+    EventKind,
+    PostgresTraceStore,
+    Run,
+    RunStatus,
+    TraceError,
+    TraceEvent,
+    TraceStore,
+    clip,
+)
 
 __all__ = [
+    "ABANDONED",
+    "CHANNEL",
+    "EventKind",
+    "MAX_EVENTS",
+    "MAX_TEXT_CHARS",
+    "MAX_TOOL_OUTPUT_CHARS",
     "MERGED_BY_HAND",
     "WORKER_STEP_TYPES",
     "Asked",
@@ -46,7 +67,14 @@ __all__ = [
     "OutcomeError",
     "Outgoing",
     "PostgresJobStore",
+    "PostgresTraceStore",
+    "Run",
+    "RunStatus",
+    "TraceError",
+    "TraceEvent",
+    "TraceStore",
     "by_a_person",
+    "clip",
     "escalate",
     "input_text",
     "job_store_state",

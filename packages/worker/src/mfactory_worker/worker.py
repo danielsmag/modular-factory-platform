@@ -34,6 +34,9 @@ from mfactory_core.jobs import (
     JobError,
     JobFile,
     JobStore,
+    Run,
+    RunStatus,
+    TraceStore,
     escalate,
     input_text,
     move,
@@ -41,6 +44,7 @@ from mfactory_core.jobs import (
 )
 from mfactory_core.pipes.model import PipeError, Pipeline
 from mfactory_core.pipes.resolve import pipeline_from_declaration
+from mfactory_worker.trace_writer import TraceWriter
 from mfactory_worker.workspace_runs import Executed, WorkspaceRuns
 
 log = logging.getLogger("mfactory.worker")
@@ -95,7 +99,8 @@ class Worker:
     """Takes its collaborators, so a test passes fakes: the stores, the loader of default agents, a runner.
 
     ``keys`` finds each model's API key (connections, then ``env``); without it only ``env`` is read. ``workspaces``
-    runs the agents that work on the job's repository; without it a step with such an agent waits.
+    runs the agents that work on the job's repository; without it a step with such an agent waits. ``traces`` keeps
+    what each agent does (see ``trace_writer.py``); without it nothing is kept.
     """
 
     def __init__(
@@ -111,6 +116,7 @@ class Worker:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         keys: ModelKeys | None = None,
         workspaces: WorkspaceRuns | None = None,
+        traces: TraceStore | None = None,
     ) -> None:
         self._name = name
         self._jobs = jobs
@@ -119,6 +125,7 @@ class Worker:
         self._runner = runner
         self._keys: ModelKeys = keys or ModelKeys(ConnectionsState(None), env)
         self._workspaces = workspaces
+        self._traces = traces
         self._snapshots = snapshots
         self._settings: WorkerSettings = settings or WorkerSettings()
         self._clock = clock
@@ -164,15 +171,16 @@ class Worker:
 
         text: str = input_text(job, self._jobs.files(job.id))
         allowed: list[str] = outcomes(job, pipeline)
+        trace: TraceWriter | None = self._open_trace(job, agent)
         try:
             with _Lease(self._jobs, job.id, self._name, self._settings):
-                executed: Executed = self._execute(job, agent, pipeline, text, allowed)
+                executed: Executed = self._execute(job, agent, pipeline, text, allowed, trace)
         except Exception as e:  # a model, a tool or the network can raise anything: this step failed, not the worker
-            return self._fail(job, f"{agent_name} failed: {type(e).__name__}: {e}")
+            return self._fail(job, f"{agent_name} failed: {type(e).__name__}: {e}", trace)
         if executed.outcome is None:
-            return self._fail(job, f"{agent_name} did not end with OUTCOME: <{' | '.join(agent.outcomes)}>")
+            return self._fail(job, f"{agent_name} did not end with OUTCOME: <{' | '.join(agent.outcomes)}>", trace)
         if executed.outcome not in allowed:
-            return self._fail(job, f'step "{job.step}" takes {", ".join(allowed)}, not {executed.outcome}')
+            return self._fail(job, f'step "{job.step}" takes {", ".join(allowed)}, not {executed.outcome}', trace)
         moved: Job = move(
             executed.job,
             pipeline,
@@ -185,17 +193,53 @@ class Worker:
         written: list[JobFile] = [JobFile(f"{job.step}.md", job.step, executed.result.text, now)]
         if executed.diff is not None:
             written.append(JobFile("diff.md", job.step, executed.diff, now))
-        self._jobs.save(moved, written)
+        try:
+            self._jobs.save(moved, written)
+        except JobConflictError:
+            self._end_trace(trace, "dropped", outcome=executed.outcome)
+            raise
+        except Exception as e:
+            self._end_trace(trace, "failed", error=f"the result could not be saved: {e}")
+            raise
+        self._end_trace(trace, "succeeded", outcome=executed.outcome)
         log.info("job %s: %s -> %s (%s)", job.id, job.step, moved.step, executed.outcome)
 
-    def _execute(self, job: Job, agent: AgentSpec, pipeline: Pipeline, text: str, allowed: list[str]) -> Executed:
+    def _execute(
+        self, job: Job, agent: AgentSpec, pipeline: Pipeline, text: str, allowed: list[str], trace: TraceWriter | None
+    ) -> Executed:
         """Run the agent: in a workspace of the job's repository when it has one, else on the text alone."""
         if agent.workspace == "none":
-            result = self._runner.run(agent, text)
+            result = self._runner.run(agent, text, listener=trace)
             return Executed(result, job, result.outcome)
         assert self._workspaces is not None  # `_workspace_problem` parked the step otherwise
         options = pipeline.steps[job.step].options
-        return self._workspaces.run(job, agent, options, text, self._runner, allowed, self._name)
+        return self._workspaces.run(job, agent, options, text, self._runner, allowed, self._name, trace)
+
+    def _open_trace(self, job: Job, agent: AgentSpec) -> TraceWriter | None:
+        """Begin the run's trace, or None when none is kept. The job's version tells a second visit from a retry."""
+        if self._traces is None:
+            return None
+        try:
+            run: Run = self._traces.start_run(
+                job.id,
+                step=job.step,
+                visit=job.version,
+                attempt=job.attempts,
+                agent=agent.name,
+                model=agent.model,
+                worker=self._name,
+            )
+        except JobError as e:  # the trace is not the job: run the step without it
+            log.warning("job %s: cannot start a trace: %s", job.id, e)
+            return None
+        return TraceWriter(self._traces, run)
+
+    @staticmethod
+    def _end_trace(
+        trace: TraceWriter | None, status: RunStatus, *, outcome: str | None = None, error: str = ""
+    ) -> None:
+        if trace is not None:
+            trace.finish(status, outcome=outcome, error=error)
 
     def _key_problem(self, agent: AgentSpec) -> str | None:
         """Why the agent's model has no key, with what to do about it, or None."""
@@ -227,8 +271,9 @@ class Worker:
         log.info("job %s: %s", job.id, note)
         self._release(job, note, self._settings.park_seconds, attempts=job.attempts - 1)
 
-    def _fail(self, job: Job, error: str) -> None:
+    def _fail(self, job: Job, error: str, trace: TraceWriter | None = None) -> None:
         log.warning("job %s: %s (attempt %s)", job.id, error, job.attempts)
+        self._end_trace(trace, "failed", error=error)
         if job.attempts >= self._settings.max_attempts:
             pipeline = pipeline_from_declaration(job.pipe, job.pipe_declaration, f"job {job.id}")
             self._jobs.save(escalate(job, pipeline, f"{error}; failed {job.attempts} times"))

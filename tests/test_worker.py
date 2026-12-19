@@ -14,13 +14,29 @@ from pathlib import Path
 from typing import BinaryIO
 
 import pytest
-from fakes import MemoryJobStore
+from dependency_injector import providers
+from fakes import MemoryJobStore, MemoryTraceStore
+from fastapi.testclient import TestClient
 
-from mfactory_agents import AgentLoader, AgentResult, AgentSpec, ToolCall, agent_from_deployment, spec_json
+from mfactory_agents import (
+    AgentLoader,
+    AgentResult,
+    AgentSpec,
+    RunListener,
+    TextDelta,
+    TextDone,
+    TokensUsed,
+    ToolCall,
+    ToolEnded,
+    ToolStarted,
+    agent_from_deployment,
+    spec_json,
+)
 from mfactory_agents.runner import AgentTool
 from mfactory_agents.store import Deployment
+from mfactory_api.container import Container
 from mfactory_core.github import NewTreeEntry, PullRequest
-from mfactory_core.jobs import IssueRef, Job, JobFile, input_text, move, start
+from mfactory_core.jobs import IssueRef, Job, JobFile, JobStoreState, input_text, move, start
 from mfactory_core.pipes import Pipeline, load_pipes
 from mfactory_core.projects import Subscription
 from mfactory_core.usage import TokenUsage
@@ -44,7 +60,7 @@ class FakeRunner:
         self.answers = answers
         self.asked: list[tuple[str, str]] = []
 
-    def run(self, agent: AgentSpec, text: str) -> AgentResult:
+    def run(self, agent: AgentSpec, text: str, listener: RunListener | None = None) -> AgentResult:
         self.asked.append((agent.name, text))
         return self.answers.pop(0)
 
@@ -120,6 +136,62 @@ def test_the_worker_runs_intake_then_waits_at_a_step_with_no_agent(tmp_path: Pat
         "did not end with OUTCOME" in escalated.history[-1].reason and "failed 3 times" in escalated.history[-1].reason
     )
     assert input_text(job, [JobFile("intake.md", "intake", "ok", clock())]).endswith("### intake.md\n\nok\n")
+
+
+class Narrating:
+    """Stands in for a model that writes a few words, reads a file, and answers, telling its listener as it goes."""
+
+    def run(
+        self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = (), listener: RunListener | None = None
+    ) -> AgentResult:
+        assert listener is not None
+        for words in ("Looking ", "at it."):
+            listener(TextDelta(0, words))
+        listener(TextDone(0))
+        listener(ToolStarted("c1", "read_file", {"path": "a.py"}))
+        listener(ToolEnded("c1", "print()"))
+        listener(TextDelta(1, "Fine.\nOUTCOME: ACCEPT"))
+        listener(TextDone(1))
+        listener(TokensUsed(TokenUsage(10, 5)))
+        calls = (ToolCall("read_file", {"path": "a.py"}),)
+        return AgentResult("Fine.\nOUTCOME: ACCEPT", "ACCEPT", calls, TokenUsage(10, 5))
+
+
+def test_a_run_is_kept_as_it_happens_and_the_api_gives_it_back(tmp_path: Path) -> None:
+    jobs, traces = MemoryJobStore(), MemoryTraceStore()
+    pipe: Pipeline = load_pipes(tmp_path).get("default")
+    job: Job | None = jobs.create(start(pipe, project="shop", title="Printing fails", text="Page 2 is blank."))
+    assert job is not None
+    worker = Worker(
+        "w1", jobs, Deployed(), AgentLoader(), Narrating(), {"ANTHROPIC_API_KEY": "k"}, tmp_path / "snapshots",
+        traces=traces,
+    )  # type: ignore[arg-type]  # Deployed is the half of AgentStore the worker uses
+
+    assert worker.run_one() is True
+    (run,) = traces.runs(job.id)
+    assert (run.step, run.agent, run.worker) == ("intake", "intake", "w1")
+    assert (run.status, run.outcome) == ("succeeded", "ACCEPT")
+    assert run.usage == TokenUsage(10, 5) and run.ended_at is not None
+
+    container = Container(env={})
+    container.job_store.override(providers.Object(JobStoreState(jobs, traces=traces)))
+    client = TestClient(container.app(), base_url="http://127.0.0.1")
+    shown = client.get(f"/api/v1/jobs/{job.id}").json()
+    assert [(r["id"], r["step"], r["status"]) for r in shown["runs"]] == [(run.id, "intake", "succeeded")]
+
+    body = client.get(f"/api/v1/jobs/{job.id}/runs/{run.id}/events").json()
+    by_seq = sorted(body["events"], key=lambda e: e["seq"])
+    assert [(e["kind"], e["data"].get("text"), e["data"].get("name")) for e in by_seq] == [
+        ("text", "Looking at it.", None),
+        ("tool", None, "read_file"),
+        ("text", "Fine.\nOUTCOME: ACCEPT", None),
+    ]
+    assert (by_seq[1]["data"]["status"], by_seq[1]["data"]["output"]) == ("ok", "print()")
+    assert all(e["data"]["done"] for e in by_seq if e["kind"] == "text")
+    # A page that has seen the events asks again from the cursor, and is given nothing until something changes.
+    again = client.get(f"/api/v1/jobs/{job.id}/runs/{run.id}/events", params={"after": body["cursor"]}).json()
+    assert again["events"] == [] and again["cursor"] == body["cursor"]
+    assert client.get(f"/api/v1/jobs/{job.id + 1}/runs/{run.id}/events").status_code == 404
 
 
 # ---- an agent that works on the job's repository ----
@@ -202,7 +274,9 @@ class Builder:
         self.writes = writes
         self.asked: list[tuple[str, str, list[str]]] = []
 
-    def run(self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = ()) -> AgentResult:
+    def run(
+        self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = (), listener: RunListener | None = None
+    ) -> AgentResult:
         named = {tool.__name__: tool for tool in tools}
         self.asked.append((agent.name, text, sorted(named)))
         calls: tuple[ToolCall, ...] = ()

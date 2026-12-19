@@ -1,0 +1,186 @@
+"""Writes what an agent does in one run to the trace, as it does it.
+
+``TraceWriter`` is the ``RunListener`` of a run. A model's text arrives a few characters at a time: it is written when
+the turn starts, then at most every ``interval`` seconds, and at the end of the turn, so a turn costs a handful of
+writes and not one per token. A tool call is written when the model asks for it and updated when its answer comes.
+
+A page that cannot be told is not worth stopping the agent for: a trace that cannot be written is logged and the run
+goes on.
+"""
+
+import logging
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any, Final
+
+from mfactory_agents import RunEvent, TextDelta, TextDone, TokensUsed, ToolEnded, ToolStarted
+from mfactory_core.jobs import (
+    MAX_EVENTS,
+    MAX_TEXT_CHARS,
+    MAX_TOOL_OUTPUT_CHARS,
+    EventKind,
+    JobError,
+    Run,
+    RunStatus,
+    TraceStore,
+    clip,
+)
+from mfactory_core.usage import TokenUsage
+
+log = logging.getLogger("mfactory.worker")
+
+FLUSH_SECONDS: Final = 0.25
+"""The most often one stretch of text is written while the model is still writing it."""
+
+
+@dataclass(slots=True)
+class _Text:
+    text: str = ""
+    seq: int | None = None
+    written: str | None = None  # what the stored event holds; None before the first write
+    last: float = 0.0
+    done: bool = False
+
+
+@dataclass(slots=True)
+class _Tool:
+    seq: int
+    name: str
+    args: Mapping[str, Any]
+    started: float
+
+
+class TraceWriter:
+    """One run's listener. Used from the thread that runs the agent, and finished once."""
+
+    def __init__(
+        self,
+        store: TraceStore,
+        run: Run,
+        clock: Callable[[], float] = time.monotonic,
+        interval: float = FLUSH_SECONDS,
+    ) -> None:
+        self._store = store
+        self._run = run
+        self._clock = clock
+        self._interval = interval
+        self._texts: dict[int, _Text] = {}
+        self._tools: dict[str, _Tool] = {}
+        self._events = 0
+        self._cut = False
+        self._usage = TokenUsage()
+        self._finished = False
+
+    @property
+    def run_id(self) -> int:
+        return self._run.id
+
+    # ---- what the agent does ----
+    def __call__(self, event: RunEvent) -> None:
+        if self._finished:
+            return
+        try:
+            self._handle(event)
+        except JobError as e:  # the trace is not the job: carry on
+            log.warning("run %s: cannot write the trace: %s", self._run.id, e)
+
+    def _handle(self, event: RunEvent) -> None:
+        match event:
+            case TextDelta(turn, text):
+                turn_text = self._texts.setdefault(turn, _Text())
+                if len(turn_text.text) < MAX_TEXT_CHARS:
+                    turn_text.text = clip(turn_text.text + text, MAX_TEXT_CHARS)
+                if turn_text.seq is None or self._clock() - turn_text.last >= self._interval:
+                    self._write_text(turn, turn_text)
+            case TextDone(turn):
+                done = self._texts.setdefault(turn, _Text())
+                done.done = True
+                if done.text:
+                    self._write_text(turn, done)
+            case ToolStarted(call_id, name, args):
+                self._flush_texts()
+                seq = self._append("tool", _tool_data(call_id, name, args, "running", "", 0.0))
+                if seq is not None:
+                    self._tools[call_id] = _Tool(seq, name, args, self._clock())
+            case ToolEnded(call_id, output, error):
+                tool = self._tools.pop(call_id, None)
+                if tool is not None:
+                    seconds = self._clock() - tool.started
+                    status = "error" if error else "ok"
+                    data = _tool_data(call_id, tool.name, tool.args, status, output, seconds)
+                    self._store.update(self._run.id, tool.seq, data)
+            case TokensUsed(usage):
+                self._usage = usage
+
+    def _append(self, kind: EventKind, data: Mapping[str, Any]) -> int | None:
+        """Add an event, or None when the run already holds as many as it keeps (it says so, once, in a last note)."""
+        if self._events >= MAX_EVENTS:
+            if not self._cut:
+                self._cut = True
+                text = "The trace is cut here: this run has too many events."
+                self._store.append(self._run.id, "note", {"text": text})
+            return None
+        self._events += 1
+        return self._store.append(self._run.id, kind, data).seq
+
+    def _write_text(self, turn: int, item: _Text) -> None:
+        if item.written == item.text and item.seq is not None and not item.done:
+            return
+        data = {"turn": turn, "text": item.text, "done": item.done}
+        if item.seq is None:
+            item.seq = self._append("text", data)
+        else:
+            self._store.update(self._run.id, item.seq, data)
+        item.written = item.text
+        item.last = self._clock()
+
+    def _flush_texts(self) -> None:
+        for turn, item in self._texts.items():
+            if item.text and item.written != item.text:
+                self._write_text(turn, item)
+
+    def note(self, text: str) -> None:
+        """Something the platform did in this run, such as a commit or a pull request."""
+        if self._finished:
+            return
+        try:
+            self._flush_texts()
+            self._append("note", {"text": text})
+        except JobError as e:
+            log.warning("run %s: cannot write the trace: %s", self._run.id, e)
+
+    # ---- the end ----
+    def finish(self, status: RunStatus, *, outcome: str | None = None, error: str = "") -> None:
+        """End the run. A tool call still waiting for its answer ended with the run, so it is marked as failed."""
+        if self._finished:
+            return
+        try:
+            self._flush_texts()
+            for call_id, tool in list(self._tools.items()):
+                answer = "The run ended before this tool answered."
+                data = _tool_data(call_id, tool.name, tool.args, "error", answer, 0.0)
+                self._store.update(self._run.id, tool.seq, data)
+            if error:
+                self._append("error", {"text": error})
+        except JobError as e:
+            log.warning("run %s: cannot write the trace: %s", self._run.id, e)
+        self._finished = True
+        used: TokenUsage | None = self._usage if self._usage.total else None
+        try:
+            self._store.finish_run(self._run.id, status, outcome=outcome, error=error, usage=used)
+        except JobError as e:
+            log.warning("run %s: cannot end it in the trace: %s", self._run.id, e)
+
+
+def _tool_data(
+    call_id: str, name: str, args: Mapping[str, Any], status: str, output: str, seconds: float
+) -> dict[str, Any]:
+    return {
+        "call_id": call_id,
+        "name": name,
+        "args": {k: clip(v, MAX_TOOL_OUTPUT_CHARS) if isinstance(v, str) else v for k, v in args.items()},
+        "status": status,
+        "output": clip(output, MAX_TOOL_OUTPUT_CHARS),
+        "seconds": round(seconds, 2),
+    }

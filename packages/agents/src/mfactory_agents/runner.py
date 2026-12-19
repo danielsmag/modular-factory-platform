@@ -22,6 +22,50 @@ _OUTCOME_LINE: Final = re.compile(r"^OUTCOME:\s*([A-Z][A-Z0-9-]*)$")
 
 
 @dataclass(frozen=True, slots=True)
+class TextDelta:
+    """The model wrote more of its answer in turn ``turn`` (a turn is one model call, counted from 0)."""
+
+    turn: int
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class TextDone:
+    """The model finished turn ``turn``: nothing more of it will come."""
+
+    turn: int
+
+
+@dataclass(frozen=True, slots=True)
+class ToolStarted:
+    """The model asked for a tool call; ``call_id`` pairs it with its ``ToolEnded``."""
+
+    call_id: str
+    name: str
+    args: Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolEnded:
+    call_id: str
+    output: str
+    error: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class TokensUsed:
+    """The tokens used so far, over every model call."""
+
+    usage: TokenUsage
+
+
+type RunEvent = TextDelta | TextDone | ToolStarted | ToolEnded | TokensUsed
+type RunListener = Callable[[RunEvent], None]
+"""Told what a run does while it does it, so a page can show it live. Called on the thread that runs the agent, so it
+must be quick, and must not raise: a listener that fails does not stop the run."""
+
+
+@dataclass(frozen=True, slots=True)
 class ToolCall:
     name: str
     args: Mapping[str, Any] = field(default_factory=dict)
@@ -58,9 +102,12 @@ type ModelKeys = Callable[[AgentSpec], ModelCredentials | None]
 class AgentRunner(Protocol):
     """Runs one agent on one input."""
 
-    def run(self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = ()) -> AgentResult:
+    def run(
+        self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = (), listener: RunListener | None = None
+    ) -> AgentResult:
         """Run ``agent`` on ``text``. ``tools`` are for this run only, on top of the agent's own: they are what gives
-        a run a workspace to read, change and test. Raises AgentError when the run fails or passes a cap of the agent.
+        a run a workspace to read, change and test. ``listener`` is told what the run does as it goes. Raises
+        AgentError when the run fails or passes a cap of the agent.
         """
         ...
 

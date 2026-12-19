@@ -43,6 +43,7 @@ from mfactory_core.jobs.model import (
     JobFile,
     Outgoing,
 )
+from mfactory_core.jobs.trace import PostgresTraceStore, TraceStore
 from mfactory_core.usage import TokenUsage
 
 JOBS_TABLE: Final = "mfactory_jobs"
@@ -153,13 +154,15 @@ class JobStoreState:
 
     store: JobStore | None
     error: str | None = None
+    traces: TraceStore | None = None
+    """What the agents did in each step. Set with the store: both live in the same database."""
 
 
 def job_store_state(env: Mapping[str, str]) -> JobStoreState:
     url: str | None = env.get(DATABASE_ENV)
     if not url:
         return JobStoreState(None, f"jobs need the platform database: set {DATABASE_ENV}")
-    return JobStoreState(PostgresJobStore(url))
+    return JobStoreState(PostgresJobStore(url), traces=PostgresTraceStore(url))
 
 
 def history_to_json(history: Sequence[HistoryEntry]) -> list[dict[str, Any]]:

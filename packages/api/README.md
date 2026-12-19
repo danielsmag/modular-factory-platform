@@ -21,7 +21,9 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | `GET /api/v1/evals`, `GET /api/v1/evals/{id}` | eval runs (`?agent=`), and one run with its cases |
 | `POST /api/v1/evals` | the CLI posts a finished run. The pass count is worked out again from its cases |
 | `POST /api/v1/jobs` | body `{"project", "pipe"?, "title", "text"}`: a job on the project's pipe (its default when not named), as it is now. 404 for an unknown project or a pipe that cannot run |
-| `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}` | jobs, newest first (`?project=&status=`), and one job: its `history`, its `files`, and what its step takes now (`outcomes`, `who`, `ask`, `shows`) |
+| `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}` | jobs, newest first (`?project=&status=`), and one job: its `history`, its `runs` (each try of a step by a worker: `status`, `started_at`, `ended_at`, `usage`), its `files`, and what its step takes now (`outcomes`, `who`, `ask`, `shows`) |
+| `GET /api/v1/jobs/{id}/runs/{run}/events` | what the agent did in one run: `?after=<rev>` gives only what changed since, and `cursor` is what to ask with next. Each event is a `text` (a turn of the model's answer), a `tool` call with its answer, a `note` or an `error`; one that is still live is updated in place, so it keeps its `seq` and gets a new `rev` |
+| `GET /api/v1/jobs/{id}/runs/{run}/stream` | the same as server-sent events that go on while the run does (`event`, `run`, `end`; the browser's `Last-Event-ID` resumes). 503 when the API cannot listen to the database: ask for the events instead |
 | `GET /api/v1/jobs/{id}/files/{name}` | the newest file of that name, such as `intake.md`, as text |
 | `POST /api/v1/jobs/{id}/outcome` | body `{"step", "outcome", "text"?, "by"?}`: answers a human step, or reports any step's outcome by hand. 409 when the job has moved on from `step`, or the step takes no such outcome. `text` is saved as `<step>.md` |
 | `GET /api/v1/docs` | the interactive OpenAPI page |

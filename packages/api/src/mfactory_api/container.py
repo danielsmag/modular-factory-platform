@@ -29,12 +29,14 @@ from mfactory_api.routes.dashboard import dashboard_router
 from mfactory_api.routes.jobs import jobs_router
 from mfactory_api.routes.trackers import trackers_router
 from mfactory_api.routes.v1 import v1_router
+from mfactory_api.trace_hub import TraceHub
 from mfactory_api.version import package_version
 from mfactory_connections import ConnectionsState, GitHubConnectionTokens, JiraConnectionBoards, connections_state
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
 from mfactory_core.github import GitHubIssueFeed, HttpGitHubClient
 from mfactory_core.home import GitHubSettings, load_platform_settings
 from mfactory_core.home_source import build_home_source, github_tokens
+from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs import JobService, JobStoreState, job_store_state
 from mfactory_core.trackers import TrackerFeeds
 from mfactory_mcp import build_mcp, http_app
@@ -61,6 +63,11 @@ def tracker_feeds(
     api_url: str = load_platform_settings(home, env).github.api_url if home else GitHubSettings().api_url
     client: GitHubIssueFeed = HttpGitHubClient(api_url, github_tokens(env, api_url, github))
     return TrackerFeeds(lambda project: source.repo(project), client, JiraConnectionBoards(connections))
+
+
+def trace_hub_for(env: Mapping[str, str]) -> TraceHub:
+    """The hub that wakes a run's streams: it listens to the platform database, when there is one."""
+    return TraceHub(env.get(DATABASE_ENV) or None)
 
 
 class Container(containers.DeclarativeContainer):
@@ -90,7 +97,8 @@ class Container(containers.DeclarativeContainer):
         agents_router, loader=agent_loader, home=settings.provided.home, state=agent_store, version=version
     )
     jobs: Singleton[JobService] = providers.Singleton(JobService, source=source, state=job_store)
-    jobs_routes: Singleton[APIRouter] = providers.Singleton(jobs_router, jobs=jobs)
+    trace_hub: Singleton[TraceHub] = providers.Singleton(trace_hub_for, env=env)
+    jobs_routes: Singleton[APIRouter] = providers.Singleton(jobs_router, jobs=jobs, hub=trace_hub)
 
     mcp_server: Singleton[MCPServer] = providers.Singleton(
         build_mcp, source=source, connections=connections, jobs=jobs, version=version
@@ -104,6 +112,7 @@ class Container(containers.DeclarativeContainer):
         settings=settings,
         routers=providers.List(dashboard, trackers_routes, v1, connections_routes, agents_routes, jobs_routes),
         mcp=mcp,
+        hub=trace_hub,
     )
 
 

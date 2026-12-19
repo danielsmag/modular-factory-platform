@@ -5,6 +5,7 @@ cannot drift apart. It raises the jobs package's errors and the dashboard's; the
 or a tool error. The ``dict`` shapes are what ``/api/v1/jobs`` answers and what the MCP tools return.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,6 +15,7 @@ from mfactory_core.jobs.engine import by_a_person, move, outcomes, pr_closed, st
 from mfactory_core.jobs.inputs import input_text, latest_files
 from mfactory_core.jobs.model import IssueRef, Job, JobConflictError, JobFile, JobNotFoundError
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, history_to_json
+from mfactory_core.jobs.trace import Run, TraceEvent
 from mfactory_core.pipes.model import Pipeline
 from mfactory_core.pipes.report import graph_view
 from mfactory_core.pipes.resolve import pipeline_from_declaration
@@ -71,6 +73,24 @@ class JobService:
                 return file
         raise JobNotFoundError(f"job {job_id} has no file {name}")
 
+    def runs(self, job_id: int) -> list[Run]:
+        """The tries of the job's steps, oldest first. None when the trace is not kept (no database)."""
+        traces = self._state.traces
+        return [] if traces is None else traces.runs(job_id)
+
+    def run(self, job_id: int, run_id: int) -> Run:
+        """One of the job's runs. Raises JobNotFoundError when the job has no such run."""
+        traces = self._state.traces
+        found: Run | None = None if traces is None else traces.run(run_id)
+        if found is None or found.job_id != job_id:
+            raise JobNotFoundError(f"job {job_id} has no run {run_id}")
+        return found
+
+    def events(self, run_id: int, after_rev: int = 0, limit: int = 1000) -> list[TraceEvent]:
+        """The events of a run (see ``run``) that changed after ``after_rev``."""
+        traces = self._state.traces
+        return [] if traces is None else traces.events(run_id, after_rev, limit)
+
     def pipeline(self, job: Job) -> Pipeline:
         """The pipe the job started with, not the project's pipe as it is now."""
         return pipeline_from_declaration(job.pipe, job.pipe_declaration, f"job {job.id}")
@@ -127,8 +147,38 @@ class JobService:
             "finished_at": job.finished_at.isoformat() if job.finished_at else None,
         }
 
-    def detail(self, job: Job, files: list[JobFile]) -> dict[str, Any]:
-        """One job in full: its history, its files, what its step takes now, and its pipe's graph."""
+    @staticmethod
+    def run_json(run: Run) -> dict[str, Any]:
+        return {
+            "id": run.id,
+            "step": run.step,
+            "visit": run.visit,
+            "attempt": run.attempt,
+            "agent": run.agent,
+            "model": run.model,
+            "worker": run.worker,
+            "status": run.status,
+            "outcome": run.outcome,
+            "error": run.error,
+            "started_at": run.started_at.isoformat(),
+            "ended_at": run.ended_at.isoformat() if run.ended_at else None,
+            "usage": None
+            if run.usage is None
+            else {"input_tokens": run.usage.input_tokens, "output_tokens": run.usage.output_tokens},
+        }
+
+    @staticmethod
+    def event_json(event: TraceEvent) -> dict[str, Any]:
+        return {
+            "seq": event.seq,
+            "rev": event.rev,
+            "at": event.at.isoformat(),
+            "kind": event.kind,
+            "data": dict(event.data),
+        }
+
+    def detail(self, job: Job, files: list[JobFile], runs: Sequence[Run] = ()) -> dict[str, Any]:
+        """One job in full: its history, its runs, its files, what its step takes now, and its pipe's graph."""
         pipeline: Pipeline = self.pipeline(job)
         step = pipeline.steps.get(job.step)
         options: dict[str, Any] = dict(step.options) if step is not None else {}
@@ -138,6 +188,7 @@ class JobService:
             "version": job.version,
             "taken": dict(job.taken),
             "history": history_to_json(job.history),
+            "runs": [self.run_json(run) for run in runs],
             "outcomes": outcomes(job, pipeline),
             "head_sha": job.head_sha,
             "manual": step is not None and job.open and by_a_person(step) and step.type != "human",
