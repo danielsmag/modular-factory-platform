@@ -787,8 +787,8 @@ function fileModeButton(raw, label) {
 function fileView({ path, text, extra = "", focus = null }) {
   const cls = (name) => name + (extra ? " " + extra : "");
   if (!isMarkdown(path)) return el("div", { class: "fileview" }, el("pre", { class: cls("file"), tabindex: 0, "data-focus": focus, text }));
-  const bar = el("div", { class: "fv-bar" },
-    el("div", { class: "tabs", role: "group", "aria-label": "File view" }, fileModeButton(false, "Preview"), fileModeButton(true, "Raw")));
+  const bar = el("div", { class: "fv-bar md-bar" },
+    el("div", { class: "tabs md-modes", role: "group", "aria-label": "Markdown view" }, fileModeButton(false, "Preview"), fileModeButton(true, "Markdown")));
   if (state.raw) return el("div", { class: "fileview" }, bar, el("pre", { class: cls("file"), tabindex: 0, "data-focus": focus, text }));
   const { header, body } = splitHeader(text);
   const strip = header.length

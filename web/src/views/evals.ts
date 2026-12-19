@@ -4,6 +4,7 @@
 // Routes: #/evals, #/evals/<id>.
 import { el } from "../lib/dom";
 import { ago, percent, plural, seconds, shortHash, when } from "../lib/format";
+import { mdMode, mdModeBar, mdPreview } from "../lib/markdown-view";
 import * as data from "./agent-data";
 import type { CaseResult, Listing, RunDetail, RunSummary, Slot } from "./agent-data";
 import { agentHref, modelCell, rateBar } from "./agents";
@@ -92,9 +93,11 @@ function argsText(args: Record<string, unknown>): string {
   return keys.length ? keys.map((k) => `${k}=${JSON.stringify(args[k])}`).join(", ") : "";
 }
 
-function caseCard(run: RunDetail, result: CaseResult): HTMLElement {
+function caseCard(run: RunDetail, result: CaseResult, rerender: () => void): HTMLElement {
   const key = `${run.id}:${result.name}`;
   const failed = result.checks.filter((c) => !c.passed);
+  const modeKey = `eval:${key}`;
+  const answer = result.text.trim();
   const details = el("details", { class: `case ${result.passed ? "pass" : "fail"}`, open: toggled.get(key) ?? !result.passed },
     el("summary", { "data-focus": `case:${key}` },
       el("span", { class: `pill ${result.passed ? "st-success" : "st-failed"}` }, el("i", { class: "dot" }), result.passed ? "Pass" : "Fail"),
@@ -110,8 +113,12 @@ function caseCard(run: RunDetail, result: CaseResult): HTMLElement {
           el("td", { class: "wrap", text: check.detail }))))),
       el("div", { class: "case-cols" },
         el("div", {},
-          el("h4", { text: "Answer" }),
-          result.text ? el("pre", { class: "prompt answer", tabindex: 0, text: result.text.trim() }) : el("p", { class: "dim", text: "No answer: the run failed before the model answered." })),
+          el("div", { class: "head" }, el("h4", { text: "Answer" }), answer ? mdModeBar(modeKey, rerender) : null),
+          answer
+            ? (mdMode(modeKey) === "preview"
+              ? mdPreview(answer, { focus: `eval-answer:${key}`, extra: "answer" })
+              : el("pre", { class: "prompt answer md-source", tabindex: 0, "data-focus": `eval-answer:${key}`, text: answer }))
+            : el("p", { class: "dim", text: "No answer: the run failed before the model answered." })),
         el("div", {},
           el("h4", { text: `Tool calls (${result.tool_calls.length})` }),
           result.tool_calls.length
@@ -123,7 +130,7 @@ function caseCard(run: RunDetail, result: CaseResult): HTMLElement {
   return details;
 }
 
-function runPage(id: number, listing: Slot<Listing>): HTMLElement[] {
+function runPage(id: number, listing: Slot<Listing>, rerender: () => void): HTMLElement[] {
   const crumbs = el("div", { class: "crumbs" }, el("a", { href: "#/evals", text: "Evals" }), " / ", el("span", { class: "mono", text: `#${id}` }));
   const slot = data.run(id);
   if (slot.state === "loading") return [crumbs, el("p", { class: "dim", text: "Loading…" })];
@@ -147,7 +154,7 @@ function runPage(id: number, listing: Slot<Listing>): HTMLElement[] {
     el("div", { class: "block-head runs-cases" },
       el("h2", { text: `Cases (${run.cases.length})` }),
       el("span", { class: failedCases ? "bad-text" : "dim", text: failedCases ? `${failedCases} failed` : "all passed" })),
-    el("div", { class: "cases" }, run.cases.map((result) => caseCard(run, result))),
+    el("div", { class: "cases" }, run.cases.map((result) => caseCard(run, result, rerender))),
   ];
 }
 
@@ -155,5 +162,5 @@ function runPage(id: number, listing: Slot<Listing>): HTMLElement[] {
 export function evalsView(route: EvalRoute, options: Options): HTMLElement[] {
   data.beginDraw(options.rerender);
   const listing = data.listing();
-  return route.kind === "run" ? runPage(route.id, listing) : listView(data.runs(), listing, options);
+  return route.kind === "run" ? runPage(route.id, listing, options.rerender) : listView(data.runs(), listing, options);
 }

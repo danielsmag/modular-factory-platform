@@ -15,8 +15,17 @@ function mdRunLength(s, i) {
   while (s[i + n] === s[i]) n += 1;
   return n;
 }
+function mdHref(url) {
+  const href = String(url || "").trim();
+  if (!href || /[\s<>]/.test(href)) return "";
+  if (MD_SAFE_URL.test(href)) return href;
+  // javascript:, data: and other schemes stay off the page. Relative paths and #anchors are kept.
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) return "";
+  return href;
+}
 function mdLink(href, kids, make) {
-  return make("a", { href, target: "_blank", rel: "noopener noreferrer" }, kids);
+  const external = MD_SAFE_URL.test(href);
+  return make("a", external ? { href, target: "_blank", rel: "noopener noreferrer" } : { href }, kids);
 }
 // The index of the `close` that balances the `open` at s[i], or -1.
 // Link labels and URLs are short, so the search stops after MD_LINK_SPAN
@@ -100,7 +109,8 @@ function mdInline(s, make) {
         const kids = mdInline(s.slice(i + 1, close), make);
         const url = s.slice(close + 2, end).trim();
         flush();
-        if (MD_SAFE_URL.test(url)) out.push(mdLink(url, kids, make));
+        const href = mdHref(url);
+        if (href) out.push(mdLink(href, kids, make));
         else out.push(...kids);
         i = end + 1;
         continue;
@@ -304,6 +314,10 @@ function mdBlocks(lines, make, tight, depth) {
 
 export function renderMarkdown(text, make) {
   return mdBlocks(String(text || "").replace(/\r\n?/g, "\n").split("\n"), make, false, 0);
+}
+
+export function isMarkdownPath(path) {
+  return /\.(md|markdown|mdown)$/i.test(path || "");
 }
 
 // Job files open with verdict lines such as `STATUS: READY` or `RISK: low`.
