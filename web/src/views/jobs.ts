@@ -8,7 +8,7 @@
 import { dagLegend, dagView } from "../lib/dag";
 import { el } from "../lib/dom";
 import { ago, plural, when } from "../lib/format";
-import { renderMarkdown } from "../lib/markdown";
+import { isMarkdown, mdMode, mdModeBar, mdPreview } from "../lib/markdown-view";
 import * as data from "./job-data";
 import type { Graph, HistoryEntry, Job, JobDetail, Listing, ProjectChoice, Slot, Status } from "./job-data";
 
@@ -345,9 +345,20 @@ function filesPanel(job: JobDetail): HTMLElement {
   const current = shown?.jobId === job.id && names.includes(shown.name) ? shown.name
     : job.shows && names.includes(job.shows) ? job.shows : names[names.length - 1];
   const body = data.file(job.id, current);
+  const modeKey = `job:${job.id}:${current}`;
+  const md = isMarkdown(current);
+  const preview = md && mdMode(modeKey) === "preview";
   const content = body.state === "loading" ? el("p", { class: "dim", text: "Loading…" })
     : body.state === "failed" ? el("p", { class: "error", text: `Could not load ${current}: ${body.message}` })
-      : el("div", { class: "file md", tabindex: 0, "data-focus": "job-file" }, renderMarkdown(body.data, el));
+      : preview
+        ? el("div", { class: "fileview md-pane" },
+          el("div", { class: "md-bar" }, mdModeBar(modeKey, redrawNow)),
+          mdPreview(body.data, { focus: "job-file", headerStrip: true }))
+        : md
+          ? el("div", { class: "fileview md-pane" },
+            el("div", { class: "md-bar" }, mdModeBar(modeKey, redrawNow)),
+            el("pre", { class: "file md-source", tabindex: 0, "data-focus": "job-file", text: body.data }))
+          : el("pre", { class: "file", tabindex: 0, "data-focus": "job-file", text: body.data });
   return el("div", { class: "panel" },
     el("h3", { text: "Files" }),
     el("div", { class: "tabs jobtabs", role: "tablist", "aria-label": "Files" }, job.files.map((f) => el("button", {
@@ -363,8 +374,12 @@ function filesPanel(job: JobDetail): HTMLElement {
 }
 
 function requestPanel(job: JobDetail): HTMLElement {
-  return el("div", { class: "panel" }, el("h3", { text: "Request" }),
-    job.text.trim() ? el("pre", { class: "prompt", text: job.text }) : el("p", { class: "dim", text: "No text." }));
+  if (!job.text.trim()) return el("div", { class: "panel" }, el("h3", { text: "Request" }), el("p", { class: "dim", text: "No text." }));
+  const modeKey = `job:${job.id}:request`;
+  const preview = mdMode(modeKey) === "preview";
+  return el("div", { class: "panel prompt-panel" },
+    el("div", { class: "head" }, el("h3", { text: "Request" }), mdModeBar(modeKey, redrawNow)),
+    preview ? mdPreview(job.text, { focus: "job-request" }) : el("pre", { class: "prompt md-source", tabindex: 0, "data-focus": "job-request", text: job.text }));
 }
 
 function historyPanel(job: JobDetail): HTMLElement {

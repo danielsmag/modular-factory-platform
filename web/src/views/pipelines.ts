@@ -5,6 +5,7 @@
 import { codeView, isYaml, yamlView } from "../lib/code";
 import { dagLegend, dagView } from "../lib/dag";
 import { el } from "../lib/dom";
+import { isMarkdown, mdMode, mdModeBar, mdPreview, resolveRelPath } from "../lib/markdown-view";
 
 type Edge = { outcome: string; to: string; max: number | null };
 type Step = { name: string; type: string; enabled?: boolean; skip?: string | null; who?: unknown; edges?: Edge[] };
@@ -264,6 +265,21 @@ function fileView(project: PipelineProject, path: string, options: ViewOptions):
   const text = fileText(project, entry, options.rerender);
   const report = (project.pipelines?.files ?? []).find((f) => f.path === path);
   const lines = text.status === "ok" ? text.text.replace(/\n$/, "").split("\n").length : 0;
+  const md = isMarkdown(path);
+  const modeKey = `pipe:${project.id}:${path}`;
+  const preview = md && mdMode(modeKey) === "preview";
+  const known = new Set((project.files ?? []).map((f) => f.path));
+  const body = text.status !== "ok"
+    ? el("p", { class: text.status === "error" ? "error code-msg" : "dim code-msg", text: text.status === "error" ? text.text : "Loading…" })
+    : preview
+      ? mdPreview(text.text, {
+        focus: "filecode",
+        resolveHref: (href) => {
+          const next = resolveRelPath(path, href);
+          return next && known.has(next) ? fileHref(project.id, next) : null;
+        },
+      })
+      : codeView(text.text, { yaml: isYaml(path), focus: "filecode" });
   return [
     crumbs,
     el("div", { class: "head" },
@@ -271,6 +287,7 @@ function fileView(project: PipelineProject, path: string, options: ViewOptions):
         el("p", { class: "sub mono", text: [path, sizeText(entry.size), lines ? plural(lines, "line") : ""].filter(Boolean).join(" · ") })),
       el("div", { class: "pipe-actions" },
         filesButton(options),
+        md ? mdModeBar(modeKey, options.rerender) : null,
         el("a", { class: "btn", href: rawUrl(project.id, path), target: "_blank", rel: "noopener noreferrer", text: "Raw" }))),
     report && report.names.length ? el("p", { class: "sub" }, "Declares ", report.names.flatMap((n, i) => [
       i ? ", " : "",
@@ -278,9 +295,7 @@ function fileView(project: PipelineProject, path: string, options: ViewOptions):
     ]), ".") : null,
     report && report.errors.length ? el("div", { class: "panel proj-problems" }, el("h3", { text: plural(report.errors.length, "problem") + " in this file" }),
       el("ul", { class: "problems" }, report.errors.map((m) => el("li", { class: "mono wrap", text: m })))) : null,
-    el("div", { class: "panel flush code-panel" },
-      text.status === "ok" ? codeView(text.text, { yaml: isYaml(path), focus: "filecode" })
-        : el("p", { class: text.status === "error" ? "error code-msg" : "dim code-msg", text: text.status === "error" ? text.text : "Loading…" })),
+    el("div", { class: "panel flush code-panel" }, body),
   ].filter((n) => n !== null);
 }
 

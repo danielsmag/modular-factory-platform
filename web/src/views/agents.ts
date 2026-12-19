@@ -7,6 +7,7 @@
 import { codeView, isYaml } from "../lib/code";
 import { el } from "../lib/dom";
 import { ago, percent, plural, seconds, shortHash, versionLabel, when } from "../lib/format";
+import { isMarkdown, mdMode, mdModeBar, mdPreview, resolveRelPath } from "../lib/markdown-view";
 import * as data from "./agent-data";
 import type { Agent, AgentDetail, Deployment, Listing, Problem, RunSummary, Slot, Status } from "./agent-data";
 
@@ -144,7 +145,7 @@ function startHere(): HTMLElement {
     el("p", { class: "sub" }, "Add a folder to ", el("code", { text: "agents/" }), " in the home repository. The folder name is the agent's name. To build on a default, extend it with two files:"),
     el("div", { class: "start-files" },
       el("div", {}, el("div", { class: "mono dim start-path", text: "agents/reviewer/agent.yaml" }), codeView("extends: reviewer\nextra_prompt: extra.md", { yaml: true })),
-      el("div", {}, el("div", { class: "mono dim start-path", text: "agents/reviewer/extra.md" }), codeView("This repository is a billing service.\nTreat any change to money arithmetic as high risk."))),
+      el("div", {}, el("div", { class: "mono dim start-path", text: "agents/reviewer/extra.md" }), mdPreview("This repository is a billing service.\nTreat any change to money arithmetic as high risk."))),
     el("p", { class: "sub" }, "Check it with ", el("code", { text: "mfactory-cli eval reviewer" }), ", then ", el("code", { text: "mfactory-cli agents deploy reviewer" }), "."));
 }
 
@@ -281,18 +282,22 @@ function overviewTab(agent: AgentDetail, appVersion: string): HTMLElement[] {
   ];
 }
 
-function promptBlock(title: string, note: string, text: string): HTMLElement {
+function promptBlock(title: string, note: string, text: string, key: string, rerender: () => void): HTMLElement {
   const lines = text.replace(/\n$/, "").split("\n").length;
   return el("div", { class: "panel prompt-panel" },
-    el("div", { class: "head" }, el("div", {}, el("h3", { text: title }), el("p", { class: "sub", text: note })), el("span", { class: "dim mono", text: plural(lines, "line") })),
-    el("pre", { class: "prompt", tabindex: 0, text: text }));
+    el("div", { class: "head" },
+      el("div", {}, el("h3", { text: title }), el("p", { class: "sub", text: note })),
+      el("div", { class: "code-bar-tools" }, mdModeBar(key, rerender), el("span", { class: "dim mono", text: plural(lines, "line") }))),
+    mdMode(key) === "preview"
+      ? mdPreview(text, { focus: `prompt:${key}` })
+      : el("pre", { class: "prompt md-source", tabindex: 0, "data-focus": `prompt:${key}`, text }));
 }
 
-function promptTab(agent: AgentDetail): HTMLElement[] {
+function promptTab(agent: AgentDetail, rerender: () => void): HTMLElement[] {
   const blocks = agent.extra_prompt
-    ? [promptBlock(`From the default "${agent.extends ?? ""}"`, "Kept as it ships with the app.", agent.base_prompt),
-      promptBlock("Added by this agent", "Appended after the default's prompt.", agent.extra_prompt)]
-    : [promptBlock("Prompt", agent.kind === "default" ? "As the app ships it." : "As written in this agent's folder.", agent.base_prompt)];
+    ? [promptBlock(`From the default "${agent.extends ?? ""}"`, "Kept as it ships with the app.", agent.base_prompt, `prompt:${agent.name}:base`, rerender),
+      promptBlock("Added by this agent", "Appended after the default's prompt.", agent.extra_prompt, `prompt:${agent.name}:extra`, rerender)]
+    : [promptBlock("Prompt", agent.kind === "default" ? "As the app ships it." : "As written in this agent's folder.", agent.base_prompt, `prompt:${agent.name}:base`, rerender)];
   return [
     ...blocks,
     agent.outcomes.length
@@ -301,12 +306,25 @@ function promptTab(agent: AgentDetail): HTMLElement[] {
   ].filter((node) => node !== null);
 }
 
-function codeTab(agent: AgentDetail, route: Extract<AgentRoute, { kind: "agent" }>): HTMLElement {
+function codeTab(agent: AgentDetail, route: Extract<AgentRoute, { kind: "agent" }>, rerender: () => void): HTMLElement {
   const paths = Object.keys(agent.files).sort((a, b) => Number(b === "agent.yaml") - Number(a === "agent.yaml") || a.localeCompare(b));
   if (!paths.length) return el("div", { class: "empty", text: "This agent has no files." });
   const chosen = paths.includes(route.file) ? route.file : paths[0];
   const text = agent.files[chosen];
   const lines = text.replace(/\n$/, "").split("\n").length;
+  const md = isMarkdown(chosen);
+  const modeKey = `agent:${agent.name}:${chosen}`;
+  const preview = md && mdMode(modeKey) === "preview";
+  const known = new Set(paths);
+  const body = preview
+    ? mdPreview(text, {
+      focus: "agentcode",
+      resolveHref: (href) => {
+        const next = resolveRelPath(chosen, href);
+        return next && known.has(next) ? agentHref(agent.name, "code", next) : null;
+      },
+    })
+    : codeView(text, { yaml: isYaml(chosen), focus: "agentcode" });
   return el("div", { class: "agent-code" },
     el("nav", { class: "panel agent-files", "aria-label": "Files" },
       el("div", { class: "side2-title", text: "Files" }),
@@ -316,8 +334,10 @@ function codeTab(agent: AgentDetail, route: Extract<AgentRoute, { kind: "agent" 
       }, el("span", { class: "mono", text: path }))),
       el("p", { class: "dim ftree-note", text: agent.kind === "default" ? "Shipped with the app." : "Shown as text. The platform never runs tools.py; only mfactory-cli does." })),
     el("div", { class: "panel flush code-panel" },
-      el("div", { class: "code-bar" }, el("span", { class: "mono", text: chosen }), el("span", { class: "dim mono", text: plural(lines, "line") })),
-      codeView(text, { yaml: isYaml(chosen), focus: "agentcode" })));
+      el("div", { class: "code-bar" },
+        el("span", { class: "mono", text: chosen }),
+        el("div", { class: "code-bar-tools" }, md ? mdModeBar(modeKey, rerender) : null, el("span", { class: "dim mono", text: plural(lines, "line") }))),
+      body));
 }
 
 function expectChips(expect: AgentDetail["cases"][number]["expect"]): HTMLElement[] {
@@ -376,7 +396,7 @@ function deploymentsTab(agent: AgentDetail, appVersion: string): HTMLElement {
     el("tbody", {}, agent.deployments.map((d, i) => deploymentRow(d, agent, i === 0))))));
 }
 
-function agentPage(route: Extract<AgentRoute, { kind: "agent" }>, listing: Slot<Listing>): HTMLElement[] {
+function agentPage(route: Extract<AgentRoute, { kind: "agent" }>, listing: Slot<Listing>, options: Options): HTMLElement[] {
   const crumbs = el("div", { class: "crumbs" }, el("a", { href: "#/agents", text: "Agents" }), " / ", el("span", { class: "mono", text: route.name }));
   if (listing.state === "loading") return [crumbs, el("p", { class: "dim", text: "Loading…" })];
   if (listing.state === "failed") return [crumbs, el("p", { class: "error", text: `Could not load agents: ${listing.message}` })];
@@ -398,8 +418,8 @@ function agentPage(route: Extract<AgentRoute, { kind: "agent" }>, listing: Slot<
       },
     }, label, count === null ? null : el("span", { class: "tab-count", text: String(count) }));
   };
-  const body = route.tab === "prompt" ? promptTab(agent)
-    : route.tab === "code" ? [codeTab(agent, route)]
+  const body = route.tab === "prompt" ? promptTab(agent, options.rerender)
+    : route.tab === "code" ? [codeTab(agent, route, options.rerender)]
       : route.tab === "evals" ? evalsTab(agent)
         : route.tab === "deployments" ? [deploymentsTab(agent, appVersion)]
           : overviewTab(agent, appVersion);
@@ -422,5 +442,5 @@ function agentPage(route: Extract<AgentRoute, { kind: "agent" }>, listing: Slot<
 export function agentsView(route: AgentRoute, options: Options): HTMLElement[] {
   data.beginDraw(options.rerender);
   const listing = data.listing();
-  return route.kind === "list" ? listView(listing, options) : agentPage(route, listing);
+  return route.kind === "list" ? listView(listing, options) : agentPage(route, listing, options);
 }
