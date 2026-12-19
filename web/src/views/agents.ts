@@ -6,6 +6,7 @@
 // Routes: #/agents, #/agents/<name>, #/agents/<name>/<tab>, #/agents/<name>/code/<file>.
 import { codeView, isYaml } from "../lib/code";
 import { el } from "../lib/dom";
+import { fileTree } from "../lib/file-tree";
 import { ago, percent, plural, seconds, shortHash, versionLabel, when } from "../lib/format";
 import { isMarkdown, mdMode, mdModeBar, mdPreview, resolveRelPath } from "../lib/markdown-view";
 import * as data from "./agent-data";
@@ -328,12 +329,15 @@ function codeTab(agent: AgentDetail, route: Extract<AgentRoute, { kind: "agent" 
   return el("div", { class: "agent-code" },
     el("nav", { class: "panel agent-files", "aria-label": "Files" },
       el("div", { class: "side2-title", text: "Files" }),
-      paths.map((path) => el("a", {
-        class: "ftree-row ftree-file", href: agentHref(agent.name, "code", path), "aria-current": path === chosen ? "page" : null,
-        "data-focus": `agentfile:${path}`, title: path,
-      }, el("span", { class: "mono", text: path }))),
+      fileTree(paths.map((path) => ({
+        path,
+        href: agentHref(agent.name, "code", path),
+        current: path === chosen,
+        title: path,
+        focus: `agentfile:${path}`,
+      })), `agent:${agent.name}`),
       el("p", { class: "dim ftree-note", text: agent.kind === "default" ? "Shipped with the app." : "Shown as text. The platform never runs tools.py; only mfactory-cli does." })),
-    el("div", { class: "panel flush code-panel" },
+    el("div", { class: "panel flush code-panel file-pane" },
       el("div", { class: "code-bar" },
         el("span", { class: "mono", text: chosen }),
         el("div", { class: "code-bar-tools" }, md ? mdModeBar(modeKey, rerender) : null, el("span", { class: "dim mono", text: plural(lines, "line") }))),

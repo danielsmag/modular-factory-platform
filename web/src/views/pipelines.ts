@@ -5,6 +5,7 @@
 import { codeView, isYaml, yamlView } from "../lib/code";
 import { dagLegend, dagView } from "../lib/dag";
 import { el } from "../lib/dom";
+import { fileTree } from "../lib/file-tree";
 import { isMarkdown, mdMode, mdModeBar, mdPreview, resolveRelPath } from "../lib/markdown-view";
 
 type Edge = { outcome: string; to: string; max: number | null };
@@ -295,7 +296,7 @@ function fileView(project: PipelineProject, path: string, options: ViewOptions):
     ]), ".") : null,
     report && report.errors.length ? el("div", { class: "panel proj-problems" }, el("h3", { text: plural(report.errors.length, "problem") + " in this file" }),
       el("ul", { class: "problems" }, report.errors.map((m) => el("li", { class: "mono wrap", text: m })))) : null,
-    el("div", { class: "panel flush code-panel" }, body),
+    el("div", { class: "panel flush code-panel file-pane" }, body),
   ].filter((n) => n !== null);
 }
 
@@ -311,61 +312,24 @@ export function pipelinesView(projects: PipelineProject[], route: PipelineRoute,
   return route.kind === "pipe" ? pipeView(project, route.name, options) : fileView(project, route.path, options);
 }
 
-// ---- the files sidebar ----
-type Folder = { name: string; path: string; folders: Map<string, Folder>; files: FileEntry[] };
-const folded = new Set<string>();
-
-function tree(files: FileEntry[]): Folder {
-  const root: Folder = { name: "", path: "", folders: new Map(), files: [] };
-  for (const file of files) {
-    const parts = file.path.split("/");
-    let at = root;
-    parts.slice(0, -1).forEach((part, i) => {
-      let next = at.folders.get(part);
-      if (!next) {
-        next = { name: part, path: parts.slice(0, i + 1).join("/"), folders: new Map(), files: [] };
-        at.folders.set(part, next);
-      }
-      at = next;
-    });
-    at.files.push(file);
-  }
-  return root;
-}
-
-function folderNode(project: PipelineProject, folder: Folder, depth: number, route: PipelineRoute, broken: Set<string>): HTMLElement {
-  const key = `${project.id}:${folder.path}`;
-  const details = el("details", { class: "ftree-folder", open: !folded.has(key) },
-    el("summary", { class: "ftree-row", style: `--d:${depth}`, "data-focus": `ftree:${key}` },
-      el("span", { class: "ftree-caret", "aria-hidden": "true" }), el("span", { class: "mono", text: folder.name + "/" })),
-    [...folder.folders.values()].sort((a, b) => a.name.localeCompare(b.name)).map((f) => folderNode(project, f, depth + 1, route, broken)),
-    folder.files.map((file) => {
-      const on = route.kind === "file" && route.project === project.id && route.path === file.path;
-      return el("a", {
-        class: "ftree-row ftree-file" + (broken.has(file.path) ? " bad" : ""), style: `--d:${depth + 1}`, href: fileHref(project.id, file.path),
-        "aria-current": on ? "page" : null, "data-focus": `ftree:${project.id}:${file.path}`, title: file.path,
-      }, el("span", { class: "mono", text: file.path.split("/").pop() ?? file.path }));
-    }));
-  details.addEventListener("toggle", () => {
-    if (details.open) folded.delete(key);
-    else folded.add(key);
-  });
-  return details;
-}
-
-/** The second sidebar: each shown project's factory/ folder as a tree, with a close button. */
+/** The second sidebar: each shown project's files as a tree from the root, with a close button. */
 export function filesSidebar(projects: PipelineProject[], route: PipelineRoute, options: SideOptions): HTMLElement[] {
   const many = projects.length > 1;
   const blocks = projects.map((project) => {
     const files = project.files ?? [];
     const problems = project.pipelines?.problems ?? [];
     const broken = new Set(files.map((f) => f.path).filter((path) => problems.some((m) => m.startsWith(path + ":"))));
-    const root = tree(files);
     return el("div", { class: "ftree-project" },
       many ? el("div", { class: "ftree-group", text: options.label(project) }) : null,
       project.error && !files.length ? el("p", { class: "error ftree-note", text: project.error }) : null,
-      files.length ? [...root.folders.values()].map((f) => folderNode(project, f, 0, route, broken))
-        : el("p", { class: "dim ftree-note", text: "No factory/ folder." }));
+      files.length ? fileTree(files.map((file) => ({
+        path: file.path,
+        href: fileHref(project.id, file.path),
+        current: route.kind === "file" && route.project === project.id && route.path === file.path,
+        title: file.path,
+        bad: broken.has(file.path),
+        focus: `ftree:${project.id}:${file.path}`,
+      })), project.id) : el("p", { class: "dim ftree-note", text: "No factory/ folder." }));
   });
   return [
     el("div", { class: "side2-head" },
