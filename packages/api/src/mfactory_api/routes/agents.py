@@ -28,6 +28,7 @@ from mfactory_agents.store import (
     EvalRunSummary,
 )
 from mfactory_api.routes.guards import require_write_header
+from mfactory_connections import KEY_ENV, default_key_id
 
 
 class DeployBody(BaseModel):
@@ -90,6 +91,10 @@ def agents_router(loader: AgentLoader, home: Path | None, state: AgentStoreState
     def item(agent: AgentSpec, deployed: Deployment | None, last: EvalRunSummary | None) -> dict[str, Any]:
         """What the table shows of one agent."""
         return spec_json(agent) | {
+            # Settings → Agents: the connection the model's key comes from, and the variable a missing default falls
+            # back to (None: the provider needs no key).
+            "key_connection": agent.key or default_key_id(agent.provider),
+            "key_env": KEY_ENV.get(agent.provider),
             "content_hash": agent.content_hash,
             "status": status_of(agent, deployed.content_hash if deployed else None),
             "case_count": len(agent.cases),

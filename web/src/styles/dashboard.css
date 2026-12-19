@@ -955,6 +955,7 @@ button.kpi:hover { border-color: var(--accent); background: var(--hover); }
 .conn-field input:focus, .conn-field select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .conn-actions { display: flex; gap: 8px; }
 .conn-row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.key-action { text-align: right; }
 .conn-table td { vertical-align: middle; }
 .conn-inline { margin: 0; }
 
@@ -985,7 +986,7 @@ button.kpi:hover { border-color: var(--accent); background: var(--hover); }
 .proj-inline { margin: 0; }
 .proj-problems { margin-bottom: 16px; }
 
-/* ---- the sidebar's Agents entry: a flyout with two links, opened by hover or by keyboard focus ---- */
+/* ---- the sidebar's Agents and Settings entries: a flyout of links, opened by hover or by keyboard focus ---- */
 .nav-fly { position: relative; }
 .nav-caret { width: 12px; height: 12px; margin-left: auto; flex: none; color: var(--muted); }
 /* The padding is part of the flyout, so the pointer stays over it while it crosses the gap from the entry. */

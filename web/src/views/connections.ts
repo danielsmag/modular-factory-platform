@@ -85,21 +85,37 @@ function writableStores(): Store[] {
   return (state.listing?.stores ?? []).filter((s) => s.writable);
 }
 
-function openAdd(): void {
-  const first = state.listing?.types[0];
-  if (!first) return;
+type Prefill = { conn_id: string; conn_type: string; values: Record<string, string> };
+/** What Settings → Agents asked to create, until the listing is here to open the form with. */
+let pending: Prefill | null = null;
+
+/** An add form, filled in with ``prefill`` when given. False when there are no types to add yet. */
+function addForm(prefill?: Prefill): boolean {
+  const kind = (prefill && typeOf(prefill.conn_type)) || state.listing?.types[0];
+  if (!kind) return false;
   state.form = {
     mode: "add",
-    conn_id: "",
-    conn_type: first.conn_type,
+    conn_id: prefill?.conn_id ?? "",
+    conn_type: kind.conn_type,
     description: "",
     store: state.listing?.default ?? writableStores()[0]?.kind ?? "",
-    values: Object.fromEntries(first.fields.map((f) => [f.name, f.default])),
+    values: { ...Object.fromEntries(kind.fields.map((f) => [f.name, f.default])), ...(prefill?.values ?? {}) },
     error: "",
     saving: false,
   };
   state.notice = "";
-  rerender();
+  return true;
+}
+
+function openAdd(): void {
+  if (addForm()) rerender();
+}
+
+/** Open the Connections tab with an add form for ``conn_id``, as Settings → Agents's Create button does. */
+export function startAddConnection(conn_id: string, conn_type: string, values: Record<string, string> = {}): void {
+  pending = { conn_id, conn_type, values };
+  state.form = null;
+  location.hash = "#/config/connections";
 }
 
 function openEdit(conn: Conn): void {
@@ -248,6 +264,7 @@ function table(listing: Listing): HTMLElement {
 export function connectionsView(redraw: () => void): HTMLElement[] {
   rerender = redraw;
   if (!state.listing && !state.loading && !state.loadError) void load();
+  if (pending && state.listing?.configured && writableStores().length && addForm(pending)) pending = null;
   const listing = state.listing;
   const canAdd = !!listing?.configured && writableStores().length > 0 && !state.form;
   const head = el("div", { class: "head" },

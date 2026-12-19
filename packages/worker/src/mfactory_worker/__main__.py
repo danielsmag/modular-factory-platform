@@ -10,10 +10,11 @@ import threading
 from pathlib import Path
 from types import FrameType
 
+from mfactory.sdk.connections import use_resolver
 from mfactory_agents import AgentLoader, AgentSpec
 from mfactory_agents.langgraph_runner import LangGraphRunner
 from mfactory_agents.store import AgentStore, agent_store_state
-from mfactory_connections import GitHubConnectionTokens, ModelKey, ModelKeys, connections_state
+from mfactory_connections import GitHubConnectionTokens, ModelKey, ModelKeys, SdkConnections, connections_state
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import HttpGitHubClient
 from mfactory_core.home import PlatformSettings, find_home, load_platform_settings
@@ -43,6 +44,7 @@ def main() -> int:
         return 1
     connections = connections_state(home, os.environ)
     keys = ModelKeys(connections, os.environ)
+    use_resolver(SdkConnections(connections))  # Connection.get in an agent's tools.py reads these connections
     github = HttpGitHubClient(
         settings.github.api_url,
         github_tokens(os.environ, settings.github.api_url, GitHubConnectionTokens(connections)),
