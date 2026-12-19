@@ -13,6 +13,10 @@ A job in PostgreSQL is waiting at a step. The worker:
 4. saves its answer as `<step>.md`, and moves the job with the engine on the `OUTCOME:` the answer ends with. The
    tokens the run used are kept on the job's history entry.
 
+While the agent runs, the worker writes what it does to the job's trace (`trace_writer.py`): its text as it is written
+(at most four writes a second), each tool call and its answer, and what is committed or opened. A page reads it live from
+the API. A trace that cannot be written is logged and the run goes on.
+
 LangGraph works inside that one run. It never sees the pipe, and the job's step is not LangGraph state.
 
 A step it cannot run **waits instead of failing**, with the reason in the job's `note`, and is looked at again after

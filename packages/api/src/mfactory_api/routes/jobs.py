@@ -10,16 +10,23 @@ of date is refused instead of moving the job twice. ``who`` is shown but not che
 and ``by`` is recorded as given. (A step for the author is also answered by their reply on the issue, where GitHub
 says who wrote it: ``mfactory-scheduler``.)
 
+``GET /jobs/{id}/runs/{run}/events`` is what an agent did in one try of a step, and ``.../stream`` the same as
+server-sent events that go on while the run does (see ``trace_hub.py``). A page that cannot stream asks for the events.
+
 Writes need the header ``X-Requested-By: mfactory`` (see ``guards.py``).
 """
 
+import asyncio
+import json
+from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from fastapi.responses import PlainTextResponse
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from mfactory_api.routes.guards import require_write_header
+from mfactory_api.trace_hub import TraceHub
 from mfactory_core.dashboard import ProjectError, ProjectNotFoundError
 from mfactory_core.jobs import (
     Job,
@@ -27,6 +34,8 @@ from mfactory_core.jobs import (
     JobNotFoundError,
     JobService,
     JobStoreError,
+    Run,
+    TraceEvent,
 )
 from mfactory_core.pipes.model import PipeError, PipeNotFoundError
 
@@ -59,13 +68,24 @@ def refused(error: Exception) -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, str(error))  # a stale step, an outcome the step does not take
 
 
-def jobs_router(jobs: JobService) -> APIRouter:
+HEARTBEAT_SECONDS = 15.0
+"""How long a stream waits for news before it sends a comment, which keeps the connection from being closed as idle."""
+BATCH = 500
+
+
+def frame(event: str, data: object, event_id: int | None = None) -> str:
+    """One server-sent event. ``event_id`` is what a browser sends back as ``Last-Event-ID`` when it reconnects."""
+    head: str = "" if event_id is None else f"id: {event_id}\n"
+    return f"{head}event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
+
+
+def jobs_router(jobs: JobService, hub: TraceHub | None = None) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["jobs"])
     write = [Depends(require_write_header)]
 
     def detail(job: Job) -> dict[str, Any]:
         try:
-            return jobs.detail(job, jobs.files(job.id))
+            return jobs.detail(job, jobs.files(job.id), jobs.runs(job.id))
         except (JobError, PipeError) as e:
             raise refused(e) from None
 
@@ -95,6 +115,68 @@ def jobs_router(jobs: JobService) -> APIRouter:
             return detail(jobs.get(job_id))
         except JobError as e:
             raise refused(e) from None
+
+    @router.get("/jobs/{job_id}/runs/{run_id}/events")
+    def run_events(job_id: int, run_id: int, response: Response, after: int = 0, limit: int = BATCH) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            run: Run = jobs.run(job_id, run_id)
+            events: list[TraceEvent] = jobs.events(run_id, after, min(max(limit, 1), BATCH))
+        except JobError as e:
+            raise refused(e) from None
+        return {
+            "run": jobs.run_json(run),
+            "events": [jobs.event_json(event) for event in events],
+            "cursor": events[-1].rev if events else after,
+        }
+
+    @router.get("/jobs/{job_id}/runs/{run_id}/stream")
+    async def run_stream(
+        job_id: int, run_id: int, after: int = 0, last_event_id: str | None = Header(default=None)
+    ) -> StreamingResponse:
+        if hub is None or not hub.ready:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the trace cannot be streamed: ask for its events")
+        cursor: int = int(last_event_id) if last_event_id and last_event_id.isdigit() else after
+
+        def read(since: int) -> tuple[Run, list[TraceEvent]]:
+            run: Run = jobs.run(job_id, run_id)  # before its events: a run that has ended has written them all
+            return run, jobs.events(run_id, since, BATCH)
+
+        try:
+            run, events = await asyncio.to_thread(read, cursor)
+        except JobError as e:
+            raise refused(e) from None
+
+        async def stream() -> AsyncIterator[str]:
+            nonlocal run, events, cursor
+            shown: str | None = None
+            with hub.watch(run_id) as woken:
+                while True:
+                    for event in events:
+                        yield frame("event", jobs.event_json(event), event.rev)
+                        cursor = event.rev
+                    if run.status != shown:
+                        shown = run.status
+                        yield frame("run", jobs.run_json(run))
+                    if run.status != "running" and len(events) < BATCH:
+                        yield frame("end", {"status": run.status})
+                        return
+                    if len(events) < BATCH:
+                        try:
+                            await asyncio.wait_for(woken.get(), HEARTBEAT_SECONDS)
+                        except TimeoutError:
+                            yield ": keep-alive\n\n"
+                    try:
+                        run, events = await asyncio.to_thread(read, cursor)
+                    except JobError as e:
+                        yield frame("failed", {"message": str(e)})
+                        return
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
 
     @router.get("/jobs/{job_id}/files/{name}", response_class=PlainTextResponse)
     def read_file(job_id: int, name: str) -> str:

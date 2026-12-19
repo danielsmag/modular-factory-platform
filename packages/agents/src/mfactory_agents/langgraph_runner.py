@@ -4,13 +4,14 @@ The only module that imports LangGraph or LangChain, so replacing them touches t
 else. It is the ``run`` extra's: importing it needs ``mfactory-agents[run]``.
 """
 
+import logging
 import time
 from collections.abc import Callable, Sequence
 from typing import Any
 
 from langchain.agents import create_agent
 from langchain.chat_models import init_chat_model
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, ToolMessage
 from langgraph.errors import GraphRecursionError
 
 from mfactory_agents.loader import TOOLS_FILE
@@ -20,12 +21,67 @@ from mfactory_agents.runner import (
     AgentTool,
     ModelCredentials,
     ModelKeys,
+    RunEvent,
+    RunListener,
+    TextDelta,
+    TextDone,
+    TokensUsed,
     ToolCall,
+    ToolEnded,
+    ToolStarted,
     parse_outcome,
     system_prompt,
 )
 from mfactory_agents.tools import load_tool_functions
 from mfactory_core.usage import TokenUsage
+
+log = logging.getLogger("mfactory.agents")
+
+
+class _Narrator:
+    """Turns what LangGraph streams into the run events a ``RunListener`` takes.
+
+    The ``messages`` stream gives the model's text a piece at a time; the ``values`` stream gives the whole state after
+    each step, which is where a model turn ends, where its tool calls are known, and where their answers arrive. A model
+    that does not stream gives its whole text at the end of its turn, and is told as one piece.
+    """
+
+    def __init__(self, listener: RunListener) -> None:
+        self._listener = listener
+        self._seen = 0  # how many messages of the state have been told
+        self._turn = 0
+        self._streamed: set[int] = set()
+        self._usage = TokenUsage()
+
+    def _tell(self, event: RunEvent) -> None:
+        try:
+            self._listener(event)
+        except Exception:  # a page that cannot be told must not stop the agent
+            log.exception("a run listener failed")
+
+    def chunk(self, message: object) -> None:
+        if isinstance(message, AIMessageChunk) and message.text:
+            self._streamed.add(self._turn)
+            self._tell(TextDelta(self._turn, message.text))
+
+    def state(self, messages: Sequence[BaseMessage]) -> None:
+        for message in messages[self._seen :]:
+            if isinstance(message, AIMessage):
+                text: str = message.text
+                if text and self._turn not in self._streamed:
+                    self._tell(TextDelta(self._turn, text))
+                if text:
+                    self._tell(TextDone(self._turn))
+                self._turn += 1
+                for call in message.tool_calls:
+                    self._tell(ToolStarted(call["id"] or "", call["name"], dict(call["args"])))
+            elif isinstance(message, ToolMessage):
+                self._tell(ToolEnded(message.tool_call_id, message.text, message.status == "error"))
+        self._seen = len(messages)
+        used: TokenUsage = usage_of(messages)
+        if used != self._usage:
+            self._usage = used
+            self._tell(TokensUsed(used))
 
 
 class LangGraphRunner:
@@ -42,17 +98,29 @@ class LangGraphRunner:
         self._clock = clock
         self._graphs: dict[tuple[str, str, str, str], Any] = {}
 
-    def run(self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = ()) -> AgentResult:
+    def run(
+        self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = (), listener: RunListener | None = None
+    ) -> AgentResult:
         started: float = self._clock()
         state: dict[str, Any] | None = None
+        narrator: _Narrator | None = _Narrator(listener) if listener else None
         try:
             stream = self._graph(agent, tools).stream(
                 {"messages": [HumanMessage(text)]},
                 config={"recursion_limit": agent.max_steps},
-                stream_mode="values",  # the state after each step, so a cap is checked between steps
+                # `values` is the state after each step, so a cap is checked between steps; `messages` is the model's
+                # text as it is written, only asked for when someone listens.
+                stream_mode=["messages", "values"] if narrator else ["values"],
             )
-            for state in stream:
-                self._check_caps(agent, usage_of(state["messages"]), self._clock() - started)
+            for mode, payload in stream:
+                if mode == "messages":
+                    assert narrator is not None
+                    narrator.chunk(payload[0])
+                    continue
+                state = payload
+                if narrator:
+                    narrator.state(payload["messages"])
+                self._check_caps(agent, usage_of(payload["messages"]), self._clock() - started)
         except GraphRecursionError:
             raise AgentError(f"{agent.name}: no final answer within max_steps = {agent.max_steps}") from None
         messages: list[BaseMessage] = state["messages"] if state else []

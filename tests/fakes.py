@@ -1,11 +1,24 @@
 """Stand-ins the tests share. ``tests/`` is on the import path, so a test does ``from fakes import MemoryJobStore``."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from mfactory_core.jobs import Asked, Job, JobConflictError, JobFile, Outgoing
+from mfactory_core.jobs import (
+    ABANDONED,
+    Asked,
+    EventKind,
+    Job,
+    JobConflictError,
+    JobFile,
+    Outgoing,
+    Run,
+    RunStatus,
+    TraceEvent,
+)
 from mfactory_core.jobs.comments import NOTE_PREFIX, due
+from mfactory_core.usage import TokenUsage
 
 
 class MemoryJobStore:
@@ -122,3 +135,62 @@ class MemoryJobStore:
             if here and entry.id in self.written_comments:
                 return Asked(self.written_comments[entry.id], entry.created_at)
         return None
+
+
+class MemoryTraceStore:
+    """TraceStore in memory: runs and events with the same ``seq`` and ``rev`` rules as PostgreSQL's."""
+
+    def __init__(self, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self._runs: dict[int, Run] = {}
+        self._events: dict[int, dict[int, TraceEvent]] = {}
+        self._rev = 0
+        self._clock = clock
+
+    def _next_rev(self) -> int:
+        self._rev += 1
+        return self._rev
+
+    def start_run(
+        self, job_id: int, *, step: str, visit: int, attempt: int, agent: str, model: str, worker: str
+    ) -> Run:
+        for old in self.runs(job_id):
+            if old.status == "running":
+                self.finish_run(old.id, "failed", error=ABANDONED)
+        run = Run(len(self._runs) + 1, job_id, step, visit, attempt, agent, model, worker, "running", self._clock())
+        self._runs[run.id] = run
+        self._events[run.id] = {}
+        return run
+
+    def append(self, run_id: int, kind: EventKind, data: Mapping[str, Any]) -> TraceEvent:
+        events = self._events[run_id]
+        event = TraceEvent(run_id, len(events), self._next_rev(), self._clock(), kind, dict(data))
+        events[event.seq] = event
+        return event
+
+    def update(self, run_id: int, seq: int, data: Mapping[str, Any]) -> TraceEvent:
+        event = replace(self._events[run_id][seq], rev=self._next_rev(), data=dict(data))
+        self._events[run_id][seq] = event
+        return event
+
+    def finish_run(
+        self,
+        run_id: int,
+        status: RunStatus,
+        *,
+        outcome: str | None = None,
+        error: str = "",
+        usage: TokenUsage | None = None,
+    ) -> None:
+        self._runs[run_id] = replace(
+            self._runs[run_id], status=status, outcome=outcome, error=error, usage=usage, ended_at=self._clock()
+        )
+
+    def run(self, run_id: int) -> Run | None:
+        return self._runs.get(run_id)
+
+    def runs(self, job_id: int) -> list[Run]:
+        return [run for run in self._runs.values() if run.job_id == job_id]
+
+    def events(self, run_id: int, after_rev: int = 0, limit: int = 1000) -> list[TraceEvent]:
+        found = sorted((e for e in self._events.get(run_id, {}).values() if e.rev > after_rev), key=lambda e: e.rev)
+        return found[:limit]

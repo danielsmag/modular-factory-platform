@@ -24,6 +24,7 @@ from mfactory_core.jobs import Job, JobStore
 from mfactory_core.jobs.comments import inert, name_of
 from mfactory_core.projects import FOLDER, ProjectLoader, Subscription
 from mfactory_worker.sandbox_client import SandboxClient, SandboxError
+from mfactory_worker.trace_writer import TraceWriter
 from mfactory_worker.workspace import Change, Workspace
 
 log = logging.getLogger("mfactory.worker")
@@ -118,11 +119,13 @@ class WorkspaceRuns:
         runner: AgentRunner,
         allowed: Sequence[str],
         worker: str,
+        trace: TraceWriter | None = None,
     ) -> Executed:
         """Run ``agent`` in a workspace of ``job``'s repository, and commit what it changed when it is ready.
 
         ``options`` are the step's keys (``pr``, ``rules``), and ``allowed`` the outcomes the step takes: a change is
-        committed only for an outcome the step would accept. Raises what the workspace, GitHub or the agent raise.
+        committed only for an outcome the step would accept. ``trace`` is told what the agent does, and what is made.
+        Raises what the workspace, GitHub or the agent raise.
         """
         assert self._sandbox is not None  # `problem` said so before this was called
         subscription: Subscription = self._subscriptions.get(job.project)
@@ -136,11 +139,14 @@ class WorkspaceRuns:
         )
         try:
             result: AgentResult = runner.run(
-                agent, text + _rules(options), workspace_tools(workspace, writable=agent.workspace == "write")
+                agent,
+                text + _rules(options),
+                workspace_tools(workspace, writable=agent.workspace == "write"),
+                listener=trace,
             )
             if agent.workspace != "write" or result.outcome not in allowed or result.outcome == BLOCKED:
                 return Executed(result, job, result.outcome)
-            return self._commit(job, subscription, workspace, options, result, worker)
+            return self._commit(job, subscription, workspace, options, result, worker, trace)
         finally:
             try:
                 workspace.close()
@@ -155,6 +161,7 @@ class WorkspaceRuns:
         options: Mapping[str, Any],
         result: AgentResult,
         worker: str,
+        trace: TraceWriter | None,
     ) -> Executed:
         pr: str = str(options.get("pr", "draft"))
         changes: list[Change] = workspace.changes()
@@ -169,6 +176,8 @@ class WorkspaceRuns:
             job = replace(job, branch=branch, head_sha=head)
             self._jobs.record(job.id, worker, branch=branch, head_sha=head)
             done.append(f"committed {head[:7]} to {branch}")
+            if trace:
+                trace.note(done[-1].capitalize())
         base: str = subscription.branch or self._github.default_branch(subscription.repo)
         if pr != "none" and job.pr_number is None:
             pull: PullRequest = self._pulls.create_pull(
@@ -182,6 +191,8 @@ class WorkspaceRuns:
             job = replace(job, pr_number=pull.number, pr_url=pull.url)
             self._jobs.record(job.id, worker, pr_number=pull.number, pr_url=pull.url)
             done.append(f"opened {'draft ' if pr == 'draft' else ''}pull request #{pull.number}")
+            if trace:
+                trace.note(done[-1].capitalize())
         return Executed(result, job, result.outcome, "; ".join(done), self._diff(subscription.repo, base, job))
 
     def _diff(self, repo: str, base: str, job: Job) -> str:

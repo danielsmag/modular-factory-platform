@@ -43,6 +43,8 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
   the job to `escalate_to`, and `done`, `rejected` and `failed` finish it.
 - `store.py` keeps jobs in PostgreSQL (`mfactory_jobs`, `mfactory_job_files`), the only record of a job.
   A save names the version it read, so two writers never both move a job.
+- `trace.py` keeps what each agent did (`mfactory_job_runs`, `mfactory_job_events`): a run per try of a step, and its
+  events, which are changed in place while they are live. Every write moves the event's `rev` and sends a `NOTIFY`.
 - A job keeps the pipe declaration it started with; `pipes.resolve.pipeline_from_declaration` builds it
   again.
 - `inputs.input_text` is what an agent at a step is given: the job's text and the earlier steps' files. A job

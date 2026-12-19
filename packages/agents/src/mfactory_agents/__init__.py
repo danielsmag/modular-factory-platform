@@ -26,7 +26,21 @@ from mfactory_agents.model import (
     EvalCase,
     Expectation,
 )
-from mfactory_agents.runner import AgentResult, AgentRunner, ToolCall, missing_keys, parse_outcome, system_prompt
+from mfactory_agents.runner import (
+    AgentResult,
+    AgentRunner,
+    RunEvent,
+    RunListener,
+    TextDelta,
+    TextDone,
+    TokensUsed,
+    ToolCall,
+    ToolEnded,
+    ToolStarted,
+    missing_keys,
+    parse_outcome,
+    system_prompt,
+)
 from mfactory_agents.snapshot import agent_from_deployment
 
 __all__ = [
@@ -51,6 +65,13 @@ __all__ = [
     "EvalRunner",
     "Expectation",
     "Judge",
+    "RunEvent",
+    "RunListener",
+    "TextDelta",
+    "TextDone",
+    "TokensUsed",
+    "ToolEnded",
+    "ToolStarted",
     "ToolCall",
     "agent_from_deployment",
     "TrajectoryChecker",

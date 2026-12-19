@@ -92,6 +92,7 @@ def main() -> int:
                 Path(snapshots),
                 keys=keys,
                 workspaces=workspaces,
+                traces=jobs.traces,
             )
             log = logging.getLogger("mfactory.worker")
             log.info("%s is waiting for jobs", name)
