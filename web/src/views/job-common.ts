@@ -1,0 +1,95 @@
+// What the Jobs pages share: how a job's status looks, the links to its issue and pull request, and the small parts of
+// a form.
+import { el } from "../lib/dom";
+import type { HistoryEntry, Job, JobDetail, Status } from "./job-data";
+import * as data from "./job-data";
+
+/** A job as people name it: its project and its number there, as `hello-world #3`. */
+export const jobLabel = (job: Job): string => `${job.project} #${job.number}`;
+
+/** A link to the job's issue. The address comes from GitHub, but only a web address is made a link. */
+export function issueLink(job: Job): HTMLElement | null {
+  const issue = job.issue;
+  if (!issue || !/^https?:\/\//i.test(issue.url)) return null;
+  return el("a", { class: "issue-link", href: issue.url, target: "_blank", rel: "noopener noreferrer", title: `Opened by @${issue.author}`, text: `issue #${issue.number}` });
+}
+
+/** A link to the job's pull request, as for the issue. */
+export function prLink(job: Job): HTMLElement | null {
+  const pr = job.pr;
+  if (!pr || !pr.url || !/^https?:\/\//i.test(pr.url)) return null;
+  return el("a", { class: "issue-link", href: pr.url, target: "_blank", rel: "noopener noreferrer", title: job.branch ? `Branch ${job.branch}` : "", text: `PR #${pr.number}` });
+}
+
+// ---- how a status looks ----
+export type Look = { cls: string; text: string; hint: string };
+export const STATUS: Record<Status, Look> = {
+  running: { cls: "st-running", text: "Running", hint: "At a step a worker or a coding tool does." },
+  waiting: { cls: "st-waiting", text: "Waiting for a person", hint: "At a step a person answers." },
+  done: { cls: "st-success", text: "Done", hint: "The job reached done." },
+  rejected: { cls: "st-failed", text: "Rejected", hint: "The job was turned down." },
+  failed: { cls: "st-failed", text: "Failed", hint: "The job ended in failed." },
+};
+
+/** The status people see: a running job with a note is not moving, and the note says why, so it is blocked. */
+export type Shown = Status | "blocked";
+export function displayStatus(job: Job): Shown {
+  return job.status === "running" && job.note ? "blocked" : job.status;
+}
+
+export const BLOCKED: Look = { cls: "st-retry", text: "Blocked", hint: "Not moving: the note says why." };
+
+/** What a job looks like in a pill. */
+export function look(job: Job): Look {
+  const shown = displayStatus(job);
+  return shown === "blocked" ? { ...BLOCKED, hint: job.note } : STATUS[shown];
+}
+
+export function statusPill(job: Job): HTMLElement {
+  const l = look(job);
+  return el("span", { class: `pill ${l.cls}`, title: l.hint }, el("i", { class: "dot" }), l.text);
+}
+
+export function notice(...kids: (Node | string)[]): HTMLElement {
+  return el("div", { class: "notice" }, ...kids);
+}
+
+export function sentence(message: string): string {
+  const text = message.trim();
+  return text ? text[0].toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".") : text;
+}
+
+/** The banner for a write that failed, with a button to dismiss it. */
+export function failure(key: string, title: string): HTMLElement | null {
+  const state = data.pendingOf(key);
+  if (state?.state !== "failed") return null;
+  return el("div", { class: "banner bad", role: "alert" },
+    el("div", {}, el("strong", { text: title }), el("span", { text: `. ${sentence(state.message)}` }),
+      el("button", { type: "button", class: "btn banner-close", text: "Dismiss", onclick: () => data.dismiss(key) })));
+}
+
+export function field(label: string, control: HTMLElement, help = ""): HTMLElement {
+  return el("label", { class: "conn-field" },
+    el("span", { class: "conn-label", text: label }), control, help ? el("span", { class: "conn-help dim", text: help }) : null);
+}
+
+export function whoText(who: JobDetail["who"]): string {
+  return Array.isArray(who) ? who.join(", ") : who ?? "";
+}
+
+/** Who moved a job, as the history shows it. `github:ana` is what the scheduler records for a reply or a close on the issue. */
+export function byText(entry: HistoryEntry): string {
+  const login = entry.by?.startsWith("github:") ? entry.by.slice("github:".length) : null;
+  if (login === null) return entry.by ?? "";
+  return entry.outcome === "ANSWER" ? `answered on GitHub by @${login}` : `@${login} on GitHub`;
+}
+
+/** The tokens a step's agent used, short (`12k`). */
+export function tokenTotal(usage: { input_tokens: number; output_tokens: number } | null | undefined): number {
+  return usage ? usage.input_tokens + usage.output_tokens : 0;
+}
+
+/** The step a person does: a human step, or one no worker runs. */
+export function byPerson(job: JobDetail): boolean {
+  return job.step_type === "human" || job.manual;
+}

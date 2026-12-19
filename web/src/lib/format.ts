@@ -41,3 +41,34 @@ export function shortHash(hash: string): string {
 export function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
+
+/** "12s", "2m 05s", "1h 05m": a duration to the second, for runs and steps. */
+export function elapsed(totalSeconds: number): string {
+  if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return "-";
+  const s = Math.round(totalSeconds);
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+  return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m`;
+}
+
+/** The time between two stamps, as `elapsed`. An open end is now. "-" when the start is missing. */
+export function between(start: string | null | undefined, end: string | null | undefined): string {
+  const from = start ? Date.parse(start) : Number.NaN;
+  if (Number.isNaN(from)) return "-";
+  const to = end ? Date.parse(end) : Date.now();
+  return Number.isNaN(to) ? "-" : elapsed((to - from) / 1000);
+}
+
+/** 1234 as "1.2k", 48000 as "48k". */
+export function tokensShort(n: number): string {
+  return n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+}
+
+/** A time of day to the millisecond, for the raw log. */
+export function clockTime(stamp: string): string {
+  const t = Date.parse(stamp);
+  if (Number.isNaN(t)) return "";
+  const d = new Date(t);
+  const two = (n: number): string => String(n).padStart(2, "0");
+  return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3, "0")}`;
+}

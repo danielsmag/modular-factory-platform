@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { el, svg } from "./dom";
+import { elapsed as span } from "./format";
 // A pipeline drawn as a directed graph, left to right, the way a workflow scheduler draws a DAG.
 // Steps sit in layers by the longest forward path from the start step. Edges that go back to an
 // earlier layer (a review sending a job back to build) are drawn as arcs under the graph. With a

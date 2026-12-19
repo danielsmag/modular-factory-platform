@@ -41,6 +41,27 @@ export type Job = {
 };
 /** What a step's agent used: set when an agent ended the step. */
 export type Usage = { input_tokens: number; output_tokens: number };
+export type RunStatus = "running" | "succeeded" | "failed" | "dropped";
+/** One try of a step by a worker: what the Trace tab shows the work of. */
+export type Run = {
+  id: number;
+  step: string;
+  /** The job's version when the run began: the same step visited twice has two visits. */
+  visit: number;
+  attempt: number;
+  agent: string;
+  model: string;
+  worker: string;
+  status: RunStatus;
+  outcome: string | null;
+  error: string;
+  started_at: string;
+  ended_at: string | null;
+  usage: Usage | null;
+};
+export type TraceKind = "text" | "tool" | "note" | "error";
+/** One item of an agent's work. It keeps its `seq` for good and is changed in place: `rev` says when it last was. */
+export type TraceEvent = { seq: number; rev: number; at: string; kind: TraceKind; data: Record<string, unknown> };
 export type HistoryEntry = { step: string; outcome: string | null; to: string; at: string; reason: string; by: string | null; skipped: boolean; usage: Usage | null };
 export type GraphStep = { name: string; type: string; enabled: boolean; skip: string | null; who: unknown; edges: { outcome: string; to: string; max: number | null }[] };
 export type Graph = { pipeline: string; start: string; escalate_to: string; end_states: string[]; steps: GraphStep[] };
@@ -50,6 +71,7 @@ export type JobDetail = Job & {
   version: number;
   taken: Record<string, number>;
   history: HistoryEntry[];
+  runs: Run[];
   /** The outcomes the job's step takes now. Empty once the job has finished. */
   outcomes: string[];
   who: string | string[] | null;
