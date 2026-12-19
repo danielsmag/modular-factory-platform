@@ -11,7 +11,8 @@ import { agentRoute, agentsView } from "../views/agents";
 import { connectionsView, isEditingConnection } from "../views/connections";
 import { evalRoute, evalsView } from "../views/evals";
 import { refresh as refreshJobData } from "../views/job-data";
-import { displayStatus, isEditingJob, jobsRoute, jobsView as jobListView, overviewJobs } from "../views/jobs";
+import { bindFilePanes, bindShellResize } from "../lib/pane-resize";
+import { displayStatus, isEditingJob, jobFilesSidebar, jobsRoute, jobsView as jobListView, overviewJobs } from "../views/jobs";
 import { filesSidebar, pipelineRoute, pipelinesView } from "../views/pipelines";
 import { homeBanner, projectsView } from "../views/projects";
 // Everything shown here may come from a GitHub issue, so no markup is ever built
@@ -2607,15 +2608,22 @@ function setFilesOpen(open) {
 function paintFiles(view) {
   const side = document.getElementById("side2");
   if (!side) return;
-  const on = view === "pipeline" && state.workspace && filesOpen();
+  const job = view === "jobs" ? jobsRoute(location.hash) : null;
+  const onJob = !!(job && job.kind === "job");
+  const onPipe = view === "pipeline" && state.workspace;
+  const on = (onPipe || onJob) && filesOpen();
   document.documentElement.classList.toggle("side2-on", !!on);
   side.hidden = !on;
   if (!on) { side.replaceChildren(); return; }
   const active = document.activeElement;
   const token = active && side.contains(active) ? focusToken(active) : "";
   const scroll = side.scrollTop;
-  side.replaceChildren(...filesSidebar(visibleProjects(), pipelineRoute(location.hash), { label: projectLabel, close: () => setFilesOpen(false) }));
+  const close = () => setFilesOpen(false);
+  side.replaceChildren(...(onJob
+    ? jobFilesSidebar(job.id, close)
+    : filesSidebar(visibleProjects(), pipelineRoute(location.hash), { label: projectLabel, close })));
   side.scrollTop = scroll;
+  bindShellResize();
   if (token) restoreFocus(side, token);
 }
 
@@ -3890,7 +3898,6 @@ function render() {
   const keyed = new Map([...target.querySelectorAll("[data-scroll-key]")].map((n) => [n.getAttribute("data-scroll-key"), [n.scrollLeft, n.scrollTop]]));
   let content;
   const ready = state.workspace ? !state.error || state.projects.length : !!(state.index && state.graph);
-  paintFiles(ready ? view : "");
   if (!ready) {
     content = state.error
       ? [el("h1", { text: "factory" }), el("div", { class: "notice" },
@@ -3911,6 +3918,7 @@ function render() {
   }
   const banners = ready ? [homeBanner(state.homeProblems, view), pipeBanner(view)].filter(Boolean) : [];
   if (banners.length) content = [...banners, ...content];
+  paintFiles(ready ? view : "");
   target.replaceChildren(...content);
   [...target.querySelectorAll(scrollers)].forEach((n, i) => { if (scroll[i]) n.scrollTop = scroll[i]; });
   target.querySelectorAll("[data-scroll-key]").forEach((n) => {
@@ -3924,6 +3932,7 @@ function render() {
   } else if (token) {
     restoreFocus(target, token);
   } else if (keep && keep !== document.body) keep.focus({ preventScroll: true });
+  bindFilePanes(target);
   paintNowElapsed();
 }
 async function load(path) {
@@ -4149,6 +4158,7 @@ export function start() {
     button.setAttribute("aria-label", open ? "Close sidebar" : "Open sidebar");
   }
   applySide();
+  bindShellResize();
   document.getElementById("side-toggle").addEventListener("click", () => {
     prefs.set(SIDE_KEY, !sideOpen());
     applySide();

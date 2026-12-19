@@ -6,7 +6,9 @@
 //
 // Routes: #/jobs, #/jobs/<id>.
 import { dagLegend, dagView } from "../lib/dag";
+import { diffView, isDiffFile } from "../lib/diff";
 import { el } from "../lib/dom";
+import { fileTree } from "../lib/file-tree";
 import { ago, plural, when } from "../lib/format";
 import { isMarkdown, mdMode, mdModeBar, mdPreview } from "../lib/markdown-view";
 import * as data from "./job-data";
@@ -337,40 +339,116 @@ function replyPanel(job: JobDetail): HTMLElement | null {
 
 let shown: { jobId: number; name: string } | null = null;
 
-function filesPanel(job: JobDetail): HTMLElement {
-  if (!job.files.length) {
-    return el("div", { class: "panel" }, el("h3", { text: "Files" }), el("p", { class: "dim", text: "No step has written a file yet." }));
+const FILES_OPEN_KEY = "mfactory.files.open";
+
+function readPref(key: string, fallback: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw === null ? fallback : JSON.parse(raw) !== false;
+  } catch {
+    return fallback;
   }
+}
+
+function writePref(key: string, value: boolean): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage can be missing */
+  }
+}
+
+/** Whether the second sidebar of files is open. Shared with Pipelines. */
+export function filesSidebarOpen(): boolean {
+  return readPref(FILES_OPEN_KEY, true);
+}
+
+export function setFilesSidebarOpen(open: boolean): void {
+  writePref(FILES_OPEN_KEY, open);
+}
+
+function currentFile(job: JobDetail): string {
   const names = job.files.map((f) => f.name);
-  const current = shown?.jobId === job.id && names.includes(shown.name) ? shown.name
-    : job.shows && names.includes(job.shows) ? job.shows : names[names.length - 1];
+  return shown?.jobId === job.id && names.includes(shown.name) ? shown.name
+    : job.shows && names.includes(job.shows) ? job.shows : names[names.length - 1] ?? "";
+}
+
+function pickFile(jobId: number, name: string): void {
+  shown = { jobId, name };
+  data.refresh();
+  redrawNow();
+}
+
+function fileBody(job: JobDetail, current: string): HTMLElement {
   const body = data.file(job.id, current);
   const modeKey = `job:${job.id}:${current}`;
   const md = isMarkdown(current);
   const preview = md && mdMode(modeKey) === "preview";
-  const content = body.state === "loading" ? el("p", { class: "dim", text: "Loading…" })
-    : body.state === "failed" ? el("p", { class: "error", text: `Could not load ${current}: ${body.message}` })
-      : preview
-        ? el("div", { class: "fileview md-pane" },
-          el("div", { class: "md-bar" }, mdModeBar(modeKey, redrawNow)),
-          mdPreview(body.data, { focus: "job-file", headerStrip: true }))
-        : md
-          ? el("div", { class: "fileview md-pane" },
-            el("div", { class: "md-bar" }, mdModeBar(modeKey, redrawNow)),
-            el("pre", { class: "file md-source", tabindex: 0, "data-focus": "job-file", text: body.data }))
-          : el("pre", { class: "file", tabindex: 0, "data-focus": "job-file", text: body.data });
+  if (body.state === "loading") return el("p", { class: "dim", text: "Loading…" });
+  if (body.state === "failed") return el("p", { class: "error", text: `Could not load ${current}: ${body.message}` });
+  const diff = isDiffFile(current, body.data);
+  if (preview && diff) {
+    return el("div", { class: "fileview md-pane file-pane" },
+      el("div", { class: "md-bar" }, mdModeBar(modeKey, redrawNow)),
+      diffView(body.data, { focus: "job-file" }));
+  }
+  if (preview) {
+    return el("div", { class: "fileview md-pane file-pane" },
+      el("div", { class: "md-bar" }, mdModeBar(modeKey, redrawNow)),
+      mdPreview(body.data, { focus: "job-file", headerStrip: true }));
+  }
+  if (md) {
+    return el("div", { class: "fileview md-pane file-pane" },
+      el("div", { class: "md-bar" }, mdModeBar(modeKey, redrawNow)),
+      el("pre", { class: "file md-source", tabindex: 0, "data-focus": "job-file", text: body.data }));
+  }
+  return el("div", { class: "fileview file-pane" },
+    el("pre", { class: "file", tabindex: 0, "data-focus": "job-file", text: body.data }));
+}
+
+function filesPanel(job: JobDetail): HTMLElement {
+  if (!job.files.length) {
+    return el("div", { class: "panel" }, el("h3", { text: "Files" }), el("p", { class: "dim", text: "No step has written a file yet." }));
+  }
+  const current = currentFile(job);
+  const file = job.files.find((f) => f.name === current);
   return el("div", { class: "panel" },
-    el("h3", { text: "Files" }),
-    el("div", { class: "tabs jobtabs", role: "tablist", "aria-label": "Files" }, job.files.map((f) => el("button", {
-      type: "button", role: "tab", "aria-pressed": String(f.name === current), "data-focus": `jobfile:${f.name}`,
-      title: `Written by ${f.step}, ${ago(f.at)}`, text: f.name,
-      onclick: () => {
-        shown = { jobId: job.id, name: f.name };
-        data.refresh();
-        redrawNow();
-      },
-    }))),
-    content);
+    el("div", { class: "head" },
+      el("div", {}, el("h3", { text: current || "Files" }),
+        file ? el("p", { class: "sub", text: `Written by ${file.step}, ${ago(file.at)}` }) : null),
+      filesSidebarOpen() ? null : el("button", {
+        type: "button", class: "btn", "data-focus": "files-open", text: "Show files",
+        onclick: () => {
+          setFilesSidebarOpen(true);
+          redrawNow();
+        },
+      })),
+    fileBody(job, current));
+}
+
+/** The second sidebar: the job's files as a tree from the root, with a close button. */
+export function jobFilesSidebar(jobId: number, close: () => void): HTMLElement[] {
+  const slot = data.detail(jobId);
+  const head = el("div", { class: "side2-head" },
+    el("span", { class: "side2-title", text: "Files" }),
+    el("button", {
+      type: "button", class: "side2-close", "aria-label": "Close files", title: "Close files", "data-focus": "files-close", onclick: close,
+    }, el("span", { "aria-hidden": "true", text: "×" })));
+  if (slot.state === "loading") return [head, el("p", { class: "dim ftree-note", text: "Loading…" })];
+  if (slot.state === "failed") return [head, el("p", { class: "error ftree-note", text: slot.message })];
+  const job = slot.data;
+  if (!job.files.length) return [head, el("p", { class: "dim ftree-note", text: "No step has written a file yet." })];
+  const current = currentFile(job);
+  return [
+    head,
+    fileTree(job.files.map((file) => ({
+      path: file.name,
+      current: file.name === current,
+      title: `Written by ${file.step}, ${ago(file.at)}`,
+      focus: `jobfile:${file.name}`,
+      onclick: () => pickFile(job.id, file.name),
+    })), `job:${job.id}`),
+  ];
 }
 
 function requestPanel(job: JobDetail): HTMLElement {

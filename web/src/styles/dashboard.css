@@ -1,4 +1,7 @@
 :root {
+  --side-w: 248px;
+  --side2-w: 248px;
+  --file-h: min(72vh, 780px);
   --st-success: #3fb950;
   --st-running: #3fb950;
   --st-waiting: #d2a8ff;
@@ -56,16 +59,17 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---- shell: sidebar + top bar ---- */
-.app { display: grid; grid-template-columns: 248px auto minmax(0, 1fr); min-height: 100vh; transition: grid-template-columns .16s ease; }
+.app { display: grid; grid-template-columns: var(--side-w) auto minmax(0, 1fr); min-height: 100vh; }
 html.side-closed .app { grid-template-columns: 56px auto minmax(0, 1fr); }
 /* Placed by column, so the files sidebar's column is empty and takes no room while it is hidden. */
 .app > .side { grid-column: 1; }
 .app > .side2 { grid-column: 2; }
 .shell { grid-column: 3; min-width: 0; display: flex; flex-direction: column; }
 .side {
-  position: sticky; top: 0; z-index: 6; height: 100vh; display: flex; flex-direction: column; gap: 4px;
+  position: sticky; top: 0; z-index: 6; height: 100vh; width: var(--side-w); display: flex; flex-direction: column; gap: 4px;
   background: var(--side); border-right: 1px solid var(--line); padding: 12px 8px; min-width: 0;
 }
+html.side-closed .side { width: 56px; }
 .brand { display: flex; align-items: center; gap: 8px; font: 600 14px/20px var(--sans); letter-spacing: 0; text-decoration: none; padding: 4px 8px 8px; }
 .brand svg { width: 20px; height: 20px; flex: none; stroke: var(--text); }
 .brand-name { min-width: 0; }
@@ -434,7 +438,7 @@ td.wrap { overflow-wrap: anywhere; }
 .filelist .path, .filelist .verdict { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filelist .verdict { color: var(--text-2); font-size: var(--fs-meta); }
 /* A job file pane: the box is shared, raw text is monospace, a Markdown preview is prose. */
-.file { margin: 0; background: var(--bg); border: 1px solid var(--line); padding: 20px 24px; max-height: min(72vh, 780px); overflow: auto; min-height: 320px; }
+.file { margin: 0; background: var(--bg); border: 1px solid var(--line); padding: 20px 24px; max-height: var(--file-h); overflow: auto; min-height: 320px; }
 pre.file { font: var(--fs-body)/var(--lh-prose) var(--mono); white-space: pre-wrap; overflow-wrap: break-word; }
 .fileview { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .fileview > .file { flex: 1 1 auto; min-height: 0; }
@@ -442,7 +446,7 @@ pre.file { font: var(--fs-body)/var(--lh-prose) var(--mono); white-space: pre-wr
 .fv-bar, .md-bar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .files .fv-bar, .files .md-bar { border: 1px solid var(--line); border-bottom: 0; }
 .md-pane { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--bg); }
-.md-pane > .file, .md-pane > .yaml { border: 0; border-radius: 0; max-height: min(72vh, 780px); }
+.md-pane > .file, .md-pane > .yaml, .md-pane > .diff-view { border: 0; border-radius: 0; max-height: var(--file-h); }
 .md-modes { margin-left: auto; }
 .md-modes button { min-width: 72px; }
 .fv-head { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 16px; font: var(--fs-meta)/var(--lh-prose) var(--mono); color: var(--text-2); }
@@ -659,7 +663,7 @@ footer { margin: 0; padding: 0 24px 24px; color: var(--text-2); font: 12px/18px 
 
 /* ---- pipelines: the files sidebar, the pipes table, a pipe's page and a file ---- */
 .side2 {
-  position: sticky; top: 0; height: 100vh; width: 248px; overflow: auto; display: flex; flex-direction: column; gap: 1px;
+  position: sticky; top: 0; height: 100vh; width: var(--side2-w); overflow: auto; display: flex; flex-direction: column; gap: 1px;
   background: var(--side); border-right: 1px solid var(--line); padding: 12px 8px;
 }
 .side2[hidden] { display: none; }
@@ -667,23 +671,73 @@ footer { margin: 0; padding: 0 24px 24px; color: var(--text-2); font: 12px/18px 
 .side2-title { font: 600 var(--fs-body)/20px var(--sans); }
 .side2-close { width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--radius); color: var(--text-2); font-size: 18px; line-height: 1; }
 .side2-close:hover { background: var(--hover); color: var(--text); }
+.side-grip, .side2-grip {
+  position: absolute; top: 0; right: 0; width: 7px; height: 100%;
+  cursor: col-resize; z-index: 8; touch-action: none;
+}
+.side-grip::before, .side2-grip::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent;
+}
+.side-grip:hover::before, .side-grip.on::before, .side2-grip:hover::before, .side2-grip.on::before,
+.side-grip:focus-visible::before, .side2-grip:focus-visible::before { background: var(--accent); width: 2px; }
+.file-pane { position: relative; display: flex; flex-direction: column; max-height: var(--file-h); min-height: 180px; min-width: 0; }
+.file-pane > .file, .file-pane > .md-preview, .file-pane > .diff-view, .file-pane > .yaml,
+.file-pane .md-pane > .file, .file-pane .md-pane > .diff-view {
+  flex: 1 1 auto; min-height: 0; max-height: none;
+}
+.file-pane > .fileview { flex: 1 1 auto; min-height: 0; }
+.file-grip {
+  flex: none; height: 8px; cursor: ns-resize; touch-action: none; position: relative;
+}
+.file-grip::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 3px; height: 1px; background: var(--line);
+}
+.file-grip:hover::before, .file-grip.on::before, .file-grip:focus-visible::before { background: var(--accent); height: 2px; }
+html.side-closed .side-grip { display: none; }
+
+/* Unified diff preview: added, removed, hunk and file headers. */
+.diff-view {
+  margin: 0; padding: 8px 0; overflow: auto; background: var(--bg);
+  font: 12.5px/1.55 var(--mono); white-space: pre; tab-size: 4;
+}
+.diff-line { display: block; padding: 0 16px; min-height: 1.55em; }
+.diff-add { background: rgba(63, 185, 80, .16); color: #aff5b4; }
+.diff-del { background: rgba(248, 81, 73, .16); color: #ffa198; }
+.diff-hunk { background: rgba(56, 139, 253, .14); color: #79c0ff; }
+.diff-meta { color: var(--text-2); }
+.diff-ctx { color: var(--text); }
+.md .diff-view, .md pre.diff-view {
+  border: 1px solid var(--line); border-radius: var(--radius); max-width: none;
+  background: var(--panel-2);
+}
+pre.file.diff-view { padding: 8px 0; white-space: pre; overflow-wrap: normal; }
 .ftree-group { font: 600 12px/20px var(--sans); color: var(--text-2); padding: 12px 8px 4px; }
 .ftree-note { font-size: var(--fs-meta); padding: 4px 8px; margin: 0; }
 .ftree-row {
-  display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px calc(8px + var(--d, 0) * 14px); border-radius: var(--radius);
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 8px; border-radius: var(--radius);
   font: 12.5px/20px var(--mono); color: var(--text); text-decoration: none; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-align: left;
 }
 .ftree-row > span { overflow: hidden; text-overflow: ellipsis; }
 .ftree-row:hover { background: var(--hover); }
 .ftree-row[aria-current="page"] { background: var(--nav-on); font-weight: 600; }
 .ftree-all { font-family: var(--sans); font-size: var(--fs-body); margin-bottom: 4px; }
-.ftree-file { padding-left: calc(22px + var(--d, 0) * 14px); color: var(--text-2); }
-.ftree-file[aria-current="page"] { color: var(--text); }
+.ftree-file { padding-left: 22px; color: var(--text-2); }
+.ftree-file[aria-current="page"], .ftree-file[aria-pressed="true"] { color: var(--text); background: var(--nav-on); font-weight: 600; }
 .ftree-file.bad { color: var(--st-failed); }
 .ftree-folder > summary { list-style: none; }
 .ftree-folder > summary::-webkit-details-marker { display: none; }
 .ftree-caret { width: 8px; height: 8px; flex: none; border: solid var(--text-2); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); margin-right: 2px; transition: transform .1s; }
 .ftree-folder[open] > summary .ftree-caret { transform: rotate(45deg); }
+.ftree-kids { list-style: none; margin: 0; padding: 0; }
+.ftree-kids .ftree-kids { margin: 0 0 2px 11px; padding: 0 0 0 8px; border-left: 1px solid var(--line-2); }
+.ftree-kids > li { position: relative; min-width: 0; }
+.ftree-kids .ftree-kids > li::before {
+  content: ""; position: absolute; left: -8px; top: 12px; width: 8px; border-top: 1px solid var(--line-2);
+}
+.ftree-kids .ftree-kids > li:last-child::after {
+  content: ""; position: absolute; left: -9px; top: 13px; bottom: 0; width: 1px; background: var(--side);
+}
 .pipes-table .pname { font-weight: 600; color: var(--text); text-decoration: none; }
 .pipes-table .pname:hover { color: var(--accent); }
 .issue-link, .jobs td a.issue-link { font: 400 var(--fs-floor)/16px var(--sans); color: var(--text-2); text-decoration: none; }
@@ -912,6 +966,7 @@ button.kpi:hover { border-color: var(--accent); background: var(--hover); }
   }
   .side-foot, .nav-group, .brand-name, .live { display: none; }
   .side2:not([hidden]) { position: static; width: 100%; height: auto; max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  .side-grip, .side2-grip, .file-grip { display: none; }
   html.side-closed .app { display: flex; }
   html.side-closed .side { display: none; }
   html.side-closed .nav-label,
@@ -1096,7 +1151,7 @@ a.btn { display: inline-block; text-decoration: none; }
 .agent-code { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 14px; align-items: start; }
 .agent-files { position: sticky; top: 64px; display: flex; flex-direction: column; gap: 1px; padding: 10px 8px 12px; }
 .agent-files .side2-title { padding: 2px 8px 8px; }
-.agent-files .ftree-file { padding-left: 8px; }
+.agent-files .ftree-file { padding-left: 22px; }
 .code-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: var(--fs-floor); }
 .code-bar-tools { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .case-input summary { max-width: 56ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }

@@ -188,8 +188,24 @@ function mdCells(line) {
   const row = line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
   return row.split(/(?<!\\)\|/).map((cell) => cell.trim());
 }
+function mdDiffKind(line) {
+  if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ") || line.startsWith("index ")
+    || line.startsWith("new file") || line.startsWith("deleted file") || line.startsWith("similarity ")
+    || line.startsWith("dissimilarity ") || line.startsWith("rename ") || line.startsWith("copy ")
+    || line.startsWith("old mode") || line.startsWith("new mode") || line.startsWith("Binary ")) return "diff-meta";
+  if (line.startsWith("@@")) return "diff-hunk";
+  if (line.startsWith("+")) return "diff-add";
+  if (line.startsWith("-")) return "diff-del";
+  return "diff-ctx";
+}
+function mdDiff(text, make) {
+  const lines = String(text || "").replace(/\n$/, "").split("\n");
+  return make("pre", { class: "diff-view" }, lines.map((line) =>
+    make("span", { class: "diff-line " + mdDiffKind(line), text: line || " " })));
+}
 function mdFence(lines, i, make) {
   const open = MD_FENCE.exec(lines[i]);
+  const info = (lines[i].slice(open[0].length).trim().split(/\s+/)[0] || "").toLowerCase();
   const close = new RegExp("^ {0,3}" + open[2][0] + "{" + open[2].length + ",}[ \\t]*$");
   const body = [];
   i += 1;
@@ -197,7 +213,9 @@ function mdFence(lines, i, make) {
     body.push(mdDedent(lines[i], open[1].length));
     i += 1;
   }
-  return { node: make("pre", {}, make("code", { text: body.join("\n") })), next: i + 1 };
+  const text = body.join("\n");
+  if (info === "diff" || info === "patch") return { node: mdDiff(text, make), next: i + 1 };
+  return { node: make("pre", {}, make("code", { text })), next: i + 1 };
 }
 function mdQuote(lines, i, make, depth) {
   const body = [];
