@@ -42,17 +42,42 @@ function applySizes(): void {
   if (fileH) root.style.setProperty("--file-h", `${clamp(fileH, FILE_MIN, FILE_MAX)}px`);
 }
 
-function bindWidth(grip: HTMLElement, cssVar: string, key: string, min: number, max: number, fromRight: boolean): void {
+export type WidthGrip = {
+  cssVar: string;
+  key: string;
+  min: number;
+  max: number;
+  /** True when the grip is on the right edge of what it sizes, so dragging right makes it wider. */
+  fromRight: boolean;
+  /** What a double click goes back to. */
+  fallback: number;
+};
+
+/** A stored width, kept between `min` and `max`. */
+export function storedWidth(key: string, fallback: number, min: number, max: number): number {
+  return clamp(readNum(key, fallback), min, max);
+}
+
+/** Drag the grip, or press an arrow key on it, to size what it sits on; a double click puts the width back. */
+export function bindWidthGrip(grip: HTMLElement, o: WidthGrip): void {
+  const root = document.documentElement;
+  const set = (width: number): number => {
+    const w = clamp(width, o.min, o.max);
+    root.style.setProperty(o.cssVar, `${w}px`);
+    grip.setAttribute("aria-valuenow", String(Math.round(w)));
+    return w;
+  };
+  grip.setAttribute("aria-valuemin", String(o.min));
+  grip.setAttribute("aria-valuemax", String(o.max));
   grip.addEventListener("pointerdown", (ev: PointerEvent) => {
     if (ev.button !== 0) return;
     ev.preventDefault();
     const host = grip.parentElement;
-    const startW = host ? host.getBoundingClientRect().width : readNum(key, 248);
+    const startW = host ? host.getBoundingClientRect().width : readNum(o.key, o.fallback);
     const startX = ev.clientX;
+    const widthAt = (e: PointerEvent): number => startW + (o.fromRight ? e.clientX - startX : startX - e.clientX);
     const move = (e: PointerEvent): void => {
-      const delta = fromRight ? e.clientX - startX : startX - e.clientX;
-      const width = clamp(startW + delta, min, max);
-      document.documentElement.style.setProperty(cssVar, `${width}px`);
+      set(widthAt(e));
     };
     const stop = (e: PointerEvent): void => {
       grip.classList.remove("on");
@@ -60,10 +85,7 @@ function bindWidth(grip: HTMLElement, cssVar: string, key: string, min: number, 
       try { grip.releasePointerCapture(e.pointerId); } catch { /* already released */ }
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", stop);
-      const delta = fromRight ? e.clientX - startX : startX - e.clientX;
-      const width = clamp(startW + delta, min, max);
-      document.documentElement.style.setProperty(cssVar, `${width}px`);
-      writeNum(key, width);
+      writeNum(o.key, set(widthAt(e)));
     };
     grip.classList.add("on");
     document.body.style.userSelect = "none";
@@ -71,6 +93,28 @@ function bindWidth(grip: HTMLElement, cssVar: string, key: string, min: number, 
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
   });
+  grip.addEventListener("keydown", (ev: KeyboardEvent) => {
+    const host = grip.parentElement;
+    const now = host ? host.getBoundingClientRect().width : o.fallback;
+    const step = ev.shiftKey ? 64 : 16;
+    const wider = o.fromRight ? "ArrowRight" : "ArrowLeft";
+    const narrower = o.fromRight ? "ArrowLeft" : "ArrowRight";
+    let next: number;
+    if (ev.key === wider) next = now + step;
+    else if (ev.key === narrower) next = now - step;
+    else if (ev.key === "Home") next = o.min;
+    else if (ev.key === "End") next = o.max;
+    else return;
+    ev.preventDefault();
+    writeNum(o.key, set(next));
+  });
+  grip.addEventListener("dblclick", () => {
+    writeNum(o.key, set(o.fallback));
+  });
+}
+
+function bindWidth(grip: HTMLElement, cssVar: string, key: string, min: number, max: number, fromRight: boolean): void {
+  bindWidthGrip(grip, { cssVar, key, min, max, fromRight, fallback: 248 });
 }
 
 function ensureGrip(host: HTMLElement, cls: string, label: string): HTMLElement {

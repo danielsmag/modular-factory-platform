@@ -4,6 +4,7 @@
 import { yamlView } from "../lib/code";
 import { el, svg } from "../lib/dom";
 import { dagLegend, dagView, DAG_STATES } from "../lib/dag";
+import { elapsed as elapsedClock } from "../lib/format";
 import { renderMarkdown, splitHeader } from "../lib/markdown";
 import { refresh as refreshAgentData } from "../views/agent-data";
 import { agentKeysView, refresh as refreshAgentKeys } from "../views/agent-keys";
@@ -453,6 +454,11 @@ function ageText(kind, stamp) {
     const start = time(stamp);
     if (!start) return "-";
     return span((Date.now() - start) / 1000);
+  }
+  if (kind === "clock") {
+    // A run that goes on, to the second: "1m 12s".
+    const begun = time(stamp);
+    return begun ? elapsedClock((Date.now() - begun) / 1000) : "-";
   }
   if (kind === "since") {
     const label = ago(stamp);
