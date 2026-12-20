@@ -44,6 +44,7 @@ from mfactory_core.jobs import (
 )
 from mfactory_core.pipes.model import PipeError, Pipeline
 from mfactory_core.pipes.resolve import pipeline_from_declaration
+from mfactory_core.redact import Redactor, env_secrets
 from mfactory_worker.trace_writer import TraceWriter
 from mfactory_worker.workspace_runs import Executed, WorkspaceRuns
 
@@ -123,6 +124,7 @@ class Worker:
         self._deployments = deployments
         self._loader = loader
         self._runner = runner
+        self._env = env
         self._keys: ModelKeys = keys or ModelKeys(ConnectionsState(None), env)
         self._workspaces = workspaces
         self._traces = traces
@@ -232,7 +234,18 @@ class Worker:
         except JobError as e:  # the trace is not the job: run the step without it
             log.warning("job %s: cannot start a trace: %s", job.id, e)
             return None
-        return TraceWriter(self._traces, run)
+        return TraceWriter(self._traces, run, redactor=self._redactor(agent))
+
+    def _redactor(self, agent: AgentSpec) -> Redactor:
+        """What the trace must not keep: the worker's keys and tokens, and the key this agent's model uses."""
+        secrets: list[str] = env_secrets(self._env)
+        try:
+            found = self._keys.find(agent.provider, agent.key)
+        except ConnectionsError:  # the step is parked or failed for it elsewhere
+            found = None
+        if found is not None:
+            secrets.append(found.api_key)
+        return Redactor(secrets)  # a GitHub token from a connection has the shape of one, which the redactor knows
 
     @staticmethod
     def _end_trace(

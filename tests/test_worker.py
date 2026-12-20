@@ -39,9 +39,11 @@ from mfactory_core.github import NewTreeEntry, PullRequest
 from mfactory_core.jobs import IssueRef, Job, JobFile, JobStoreState, input_text, move, start
 from mfactory_core.pipes import Pipeline, load_pipes
 from mfactory_core.projects import Subscription
+from mfactory_core.redact import Redactor
 from mfactory_core.usage import TokenUsage
 from mfactory_sandbox import Workspaces, make_server
 from mfactory_worker import SandboxClient, SandboxError, Worker, WorkerSettings
+from mfactory_worker.trace_writer import TraceWriter
 from mfactory_worker.workspace_runs import WorkspaceRuns
 
 
@@ -192,6 +194,25 @@ def test_a_run_is_kept_as_it_happens_and_the_api_gives_it_back(tmp_path: Path) -
     again = client.get(f"/api/v1/jobs/{job.id}/runs/{run.id}/events", params={"after": body["cursor"]}).json()
     assert again["events"] == [] and again["cursor"] == body["cursor"]
     assert client.get(f"/api/v1/jobs/{job.id + 1}/runs/{run.id}/events").status_code == 404
+
+
+def test_a_secret_never_reaches_the_trace() -> None:
+    key, token = "known-model-key-1234", "ghp_" + "a1B2c3D4e5" * 3
+    traces = MemoryTraceStore()
+    run = traces.start_run(1, step="spec", visit=1, attempt=1, agent="spec", model="m", worker="w1")
+    writer = TraceWriter(traces, run, redactor=Redactor([key]))
+
+    writer(ToolStarted("c1", "run", {"command": f"curl -H 'Authorization: Bearer {key}'"}))
+    writer(ToolEnded("c1", f"KEY={key}\nTOKEN={token}\n"))
+    for part in ("The key is known-mod", "el-key-1234, ok."):  # a secret that arrives in two pieces
+        writer(TextDelta(0, part))
+    writer(TextDone(0))
+    writer.note(f"pushed with {token}")
+    writer.finish("failed", error=f"401 for {key}")
+
+    kept = str([(e.kind, e.data) for e in traces.events(run.id)]) + str(traces.run(run.id))
+    assert key not in kept and token not in kept
+    assert kept.count("[secret]") >= 6
 
 
 # ---- an agent that works on the job's repository ----

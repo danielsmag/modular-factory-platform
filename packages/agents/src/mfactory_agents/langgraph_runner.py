@@ -5,9 +5,10 @@ else. It is the ``run`` extra's: importing it needs ``mfactory-agents[run]``.
 """
 
 import logging
+import os
 import time
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, Final
 
 from langchain.agents import create_agent
 from langchain.chat_models import init_chat_model
@@ -84,6 +85,21 @@ class _Narrator:
             self._tell(TokensUsed(used))
 
 
+LANGSMITH_SWITCHES: Final[tuple[str, ...]] = ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2")
+"""The variables that make LangChain send every prompt, tool call and file to LangSmith's cloud."""
+
+
+def keep_langsmith_off() -> None:
+    """Turn LangSmith's export off, as the runs' trace is kept in the platform's own database.
+
+    LangChain reads these variables when it first runs, so a runner does this before it can run anything.
+    """
+    for name in LANGSMITH_SWITCHES:
+        if os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}:
+            log.warning("%s was set: LangSmith export is turned off, a trace stays in the platform's database", name)
+        os.environ[name] = "false"
+
+
 class LangGraphRunner:
     """Adapter: ``AgentRunner`` over ``langchain.agents.create_agent``, which builds the LangGraph graph.
 
@@ -94,6 +110,7 @@ class LangGraphRunner:
     """
 
     def __init__(self, keys: ModelKeys | None = None, clock: Callable[[], float] = time.monotonic) -> None:
+        keep_langsmith_off()
         self._keys = keys
         self._clock = clock
         self._graphs: dict[tuple[str, str, str, str], Any] = {}
