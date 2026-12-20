@@ -171,6 +171,7 @@ class JobService:
                 "cache_write_tokens": run.usage.cache_write_tokens,
             },
             "cost_usd": None if run.cost is None else float(run.cost),
+            "events_removed_at": run.events_removed_at.isoformat() if run.events_removed_at else None,
         }
 
     @staticmethod

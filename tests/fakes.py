@@ -200,6 +200,15 @@ class MemoryTraceStore:
         self._open(run_id)
         self._runs[run_id] = replace(self._runs[run_id], usage=usage, cost=cost)
 
+    def prune(self, before: datetime) -> int:
+        removed: int = 0
+        for run in list(self._runs.values()):
+            if run.ended_at is not None and run.ended_at < before and run.events_removed_at is None:
+                removed += len(self._events[run.id])
+                self._events[run.id] = {}
+                self._runs[run.id] = replace(run, events_removed_at=self._clock())
+        return removed
+
     def run(self, run_id: int) -> Run | None:
         return self._runs.get(run_id)
 

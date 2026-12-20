@@ -41,6 +41,8 @@ def main() -> int:
         JobService(build_home_source(home, os.environ, connection=tokens), state),
         settings.issues.label,
         settings.issues.public_url,
+        traces=state.traces,
+        keep_days=settings.trace.keep_days,
     )
     stop = threading.Event()
 

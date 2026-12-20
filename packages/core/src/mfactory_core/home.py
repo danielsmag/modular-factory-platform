@@ -87,6 +87,16 @@ class SandboxSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class TraceSettings:
+    keep_days: int = 30
+    """How long a run's events (what the agent said and did) are kept after the run ends. 0: for good. The run itself,
+    with its tokens and cost, stays."""
+    otlp_content: bool = False
+    """Whether the optional OTLP export carries the text and the tool input and output (always redacted), and not
+    only names, timings, tokens, cost and status."""
+
+
+@dataclass(frozen=True, slots=True)
 class PlatformSettings:
     """``platform.toml``, by section. A new section is a new field here."""
 
@@ -96,6 +106,7 @@ class PlatformSettings:
     connections: ConnectionsSettings = field(default_factory=ConnectionsSettings)
     issues: IssuesSettings = field(default_factory=IssuesSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
+    trace: TraceSettings = field(default_factory=TraceSettings)
     prices: dict[str, Price] = field(default_factory=dict)
     """``[prices."provider:model"]``: what a model costs per million tokens, over the built-in prices."""
 
