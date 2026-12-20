@@ -164,7 +164,13 @@ class JobService:
             "ended_at": run.ended_at.isoformat() if run.ended_at else None,
             "usage": None
             if run.usage is None
-            else {"input_tokens": run.usage.input_tokens, "output_tokens": run.usage.output_tokens},
+            else {
+                "input_tokens": run.usage.input_tokens,
+                "output_tokens": run.usage.output_tokens,
+                "cache_read_tokens": run.usage.cache_read_tokens,
+                "cache_write_tokens": run.usage.cache_write_tokens,
+            },
+            "cost_usd": None if run.cost is None else float(run.cost),
         }
 
     @staticmethod

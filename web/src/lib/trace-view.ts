@@ -10,7 +10,7 @@
 // between are text. The raw log is the same events as plain lines, to copy or keep.
 import { el } from "./dom";
 import { renderDiff } from "./diff";
-import { ago, between, clockTime, elapsed } from "./format";
+import { ago, between, clockTime, elapsed, tokensShort, usd } from "./format";
 import { renderMarkdown } from "./markdown";
 import { TraceStream } from "./trace-stream";
 import type { Run, TraceEvent } from "../views/job-data";
@@ -448,6 +448,9 @@ export class TraceView {
       kids = [el("strong", { class: run.status === "succeeded" ? "good" : "bad", text: how }), ` · ${between(run.started_at, run.ended_at)}`];
       if (run.ended_at) kids.push(" · ended ", since(run.ended_at, "ago"));
     }
+    const spent = run.usage ? run.usage.input_tokens + run.usage.output_tokens : 0;
+    if (spent) kids.push(` · ${tokensShort(spent)} tokens`);
+    if (run.cost_usd !== null && run.cost_usd !== undefined) kids.push(el("span", { title: "Estimated from the model's list price", text: ` · ~${usd(run.cost_usd)}` }));
     if (this.stream.state === "failed") kids.push(` · ${this.stream.error}`);
     this.state.replaceChildren(...kids);
   }

@@ -64,6 +64,13 @@ export function tokensShort(n: number): string {
   return n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 }
 
+/** Dollars for an estimated cost, with the digits a small amount needs: $0.0032, $0.041, $1.20. */
+export function usd(n: number): string {
+  if (n <= 0) return "$0";
+  if (n < 0.0001) return "<$0.0001";
+  return `$${n.toFixed(n < 0.01 ? 4 : n < 1 ? 3 : 2)}`;
+}
+
 /** A time of day to the millisecond, for the raw log. */
 export function clockTime(stamp: string): string {
   const t = Date.parse(stamp);

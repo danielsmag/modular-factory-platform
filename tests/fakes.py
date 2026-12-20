@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from mfactory_core.jobs import (
@@ -187,11 +188,17 @@ class MemoryTraceStore:
         outcome: str | None = None,
         error: str = "",
         usage: TokenUsage | None = None,
+        cost: Decimal | None = None,
     ) -> None:
         self._open(run_id)
+        ended = self._clock()
         self._runs[run_id] = replace(
-            self._runs[run_id], status=status, outcome=outcome, error=error, usage=usage, ended_at=self._clock()
+            self._runs[run_id], status=status, outcome=outcome, error=error, usage=usage, cost=cost, ended_at=ended
         )
+
+    def set_usage(self, run_id: int, usage: TokenUsage, cost: Decimal | None) -> None:
+        self._open(run_id)
+        self._runs[run_id] = replace(self._runs[run_id], usage=usage, cost=cost)
 
     def run(self, run_id: int) -> Run | None:
         return self._runs.get(run_id)

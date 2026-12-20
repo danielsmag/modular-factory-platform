@@ -40,7 +40,14 @@ export type Job = {
   finished_at: string | null;
 };
 /** What a step's agent used: set when an agent ended the step. */
-export type Usage = { input_tokens: number; output_tokens: number };
+export type Usage = {
+  input_tokens: number;
+  output_tokens: number;
+  /** Of the input: what the provider served from its prompt cache. A run has them; a history entry does not. */
+  cache_read_tokens?: number;
+  /** Of the input: what the provider wrote to its prompt cache. */
+  cache_write_tokens?: number;
+};
 export type RunStatus = "running" | "succeeded" | "failed" | "dropped";
 /** One try of a step by a worker: what the Trace tab shows the work of. */
 export type Run = {
@@ -57,7 +64,10 @@ export type Run = {
   error: string;
   started_at: string;
   ended_at: string | null;
+  /** The tokens so far while the run goes on, and its total at the end. */
   usage: Usage | null;
+  /** Dollars, estimated from the model's price when the tokens were written. Null for a model with no known price. */
+  cost_usd: number | null;
 };
 export type TraceKind = "text" | "tool" | "note" | "error";
 /** One item of an agent's work. It keeps its `seq` for good and is changed in place: `rev` says when it last was. */

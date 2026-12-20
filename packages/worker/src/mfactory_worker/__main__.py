@@ -20,6 +20,7 @@ from mfactory_core.github import HttpGitHubClient
 from mfactory_core.home import PlatformSettings, find_home, load_platform_settings
 from mfactory_core.home_source import github_tokens
 from mfactory_core.jobs import JobStore, job_store_state
+from mfactory_core.pricing import PriceBook
 from mfactory_core.projects import build_project_loader
 from mfactory_worker.sandbox_client import SandboxClient
 from mfactory_worker.worker import Worker
@@ -93,6 +94,7 @@ def main() -> int:
                 keys=keys,
                 workspaces=workspaces,
                 traces=jobs.traces,
+                prices=PriceBook(settings.prices),
             )
             log = logging.getLogger("mfactory.worker")
             log.info("%s is waiting for jobs", name)
