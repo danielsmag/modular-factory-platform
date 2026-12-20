@@ -60,7 +60,7 @@ openssl rand -base64 32 | tr '+/' '-_'
 
 ## Web and API
 
-Settings (`#/config`) is the connections page. It lists, adds, edits, deletes and tests connections
+Settings → Connections (`#/config/connections`, also in the Settings hover menu) lists, adds, edits, deletes and tests connections
 through `/api/v1/connections`. Secret values never reach the page: answers mask them as `***`, and an
 edit that leaves a secret empty sends `***`, which keeps the stored value. Writes need the header
 `X-Requested-By: mfactory`, so another site cannot make a browser write here.

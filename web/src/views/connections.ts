@@ -37,16 +37,15 @@ const state: {
   loading: boolean;
   loadError: string;
   form: Form | null;
-  choosing: boolean;
   tested: Record<string, Tested>;
   notice: string;
-} = { listing: null, loading: false, loadError: "", form: null, choosing: false, tested: {}, notice: "" };
+} = { listing: null, loading: false, loadError: "", form: null, tested: {}, notice: "" };
 
 let rerender: () => void = () => {};
 
 /** True while a form is open, so the page's refresh does not redraw it under the cursor. */
 export function isEditingConnection(): boolean {
-  return state.form !== null || state.choosing;
+  return state.form !== null;
 }
 
 async function call(method: string, path: string, body?: unknown): Promise<unknown> {
@@ -86,40 +85,20 @@ function writableStores(): Store[] {
   return (state.listing?.stores ?? []).filter((s) => s.writable);
 }
 
-/** An add form for ``conn_type``. False when the API does not know the type. */
-function addForm(conn_type: string): boolean {
-  const kind = typeOf(conn_type);
-  if (!kind) return false;
+/** Add connection opens an empty form: the type is picked first, from its dropdown, as in Airflow. */
+function openAdd(): void {
   state.form = {
     mode: "add",
     conn_id: "",
-    conn_type: kind.conn_type,
+    conn_type: "",
     description: "",
     store: state.listing?.default ?? writableStores()[0]?.kind ?? "",
-    values: Object.fromEntries(kind.fields.map((f) => [f.name, f.default])),
+    values: {},
     error: "",
     saving: false,
   };
-  state.choosing = false;
-  state.notice = "";
-  return true;
-}
-
-/** Add connection first asks which type to create, as Airflow's connection type list does. */
-function openChoose(): void {
-  state.choosing = true;
   state.notice = "";
   rerender();
-}
-
-function chooseView(types: ConnType[]): HTMLElement {
-  return el("div", { class: "panel conn-form" },
-    el("div", { class: "head" }, el("h3", { text: "Choose a connection type" })),
-    el("div", { class: "conn-types" }, types.map((t) => el("button", {
-      type: "button", class: "conn-type", onclick: () => { if (addForm(t.conn_type)) rerender(); },
-    }, el("strong", { text: t.label }), el("span", { class: "dim mono", text: t.conn_type })))),
-    el("div", { class: "conn-actions" },
-      el("button", { type: "button", class: "btn", onclick: () => { state.choosing = false; rerender(); }, text: "Cancel" })));
 }
 
 function openEdit(conn: Conn): void {
@@ -205,10 +184,11 @@ function input(label: string, value: string, onInput: (v: string) => void, opts:
     opts.help ? el("span", { class: "conn-help dim", text: opts.help }) : null);
 }
 
-function select(label: string, value: string, options: { value: string; text: string }[], onChange: (v: string) => void, disabled = false): HTMLElement {
+function select(label: string, value: string, options: { value: string; text: string }[], onChange: (v: string) => void, opts: { disabled?: boolean; placeholder?: string; required?: boolean } = {}): HTMLElement {
   return el("label", { class: "conn-field" },
-    el("span", { class: "conn-label", text: label }),
-    el("select", { disabled, onchange: (e: Event) => onChange((e.target as HTMLSelectElement).value) },
+    el("span", { class: "conn-label" }, label, opts.required ? el("span", { class: "conn-req", text: " *" }) : null),
+    el("select", { disabled: opts.disabled ?? false, onchange: (e: Event) => onChange((e.target as HTMLSelectElement).value) },
+      opts.placeholder ? el("option", { value: "", disabled: true, selected: value === "", text: opts.placeholder }) : null,
       options.map((o) => el("option", { value: o.value, selected: o.value === value, text: o.text }))));
 }
 
@@ -216,27 +196,31 @@ function formView(form: Form): HTMLElement {
   const listing = state.listing as Listing;
   const kind = typeOf(form.conn_type);
   const editing = form.mode === "edit";
+  const types = [...listing.types].sort((x, y) => x.label.localeCompare(y.label));
+  const typeField = select("Connection type", form.conn_type, types.map((t) => ({ value: t.conn_type, text: t.label })), (v) => {
+    form.conn_type = v;
+    form.values = Object.fromEntries((typeOf(v)?.fields ?? []).map((f) => [f.name, f.default]));
+    rerender();
+  }, { disabled: editing, placeholder: "Choose a type…", required: true });
+  // Until a type is chosen the form is only its dropdown: each type has its own fields.
+  const rest = kind ? [
+    input("Connection id", form.conn_id, (v) => { form.conn_id = v; }, { disabled: editing, placeholder: kind.conn_type + "_default", required: true, help: "Lowercase letters, digits, _ and -" }),
+    select("Store", form.store, (editing ? listing.stores : writableStores()).map((s) => ({ value: s.kind, text: s.label })), (v) => { form.store = v; }, { disabled: editing }),
+    input("Description", form.description, (v) => { form.description = v; }),
+    kind.fields.map((f) => input(f.label, form.values[f.name] ?? "", (v) => { form.values[f.name] = v; }, {
+      type: f.secret ? "password" : "text",
+      multiline: f.multiline,
+      placeholder: f.secret && editing ? "unchanged: type to replace" : f.default,
+      help: f.help,
+      required: f.required,
+    })),
+  ] : [];
   return el("div", { class: "panel conn-form" },
     el("div", { class: "head" }, el("h3", { text: editing ? `Edit ${form.conn_id}` : "Add a connection" })),
-    el("div", { class: "conn-grid" },
-      input("Connection id", form.conn_id, (v) => { form.conn_id = v; }, { disabled: editing, placeholder: "github_default", required: true, help: "Lowercase letters, digits, _ and -" }),
-      select("Type", form.conn_type, listing.types.map((t) => ({ value: t.conn_type, text: t.label })), (v) => {
-        form.conn_type = v;
-        form.values = Object.fromEntries((typeOf(v)?.fields ?? []).map((f) => [f.name, f.default]));
-        rerender();
-      }, editing),
-      select("Store", form.store, (editing ? listing.stores : writableStores()).map((s) => ({ value: s.kind, text: s.label })), (v) => { form.store = v; }, editing),
-      input("Description", form.description, (v) => { form.description = v; }),
-      (kind?.fields ?? []).map((f) => input(f.label, form.values[f.name] ?? "", (v) => { form.values[f.name] = v; }, {
-        type: f.secret ? "password" : "text",
-        multiline: f.multiline,
-        placeholder: f.secret && editing ? "unchanged: type to replace" : f.default,
-        help: f.help,
-        required: f.required,
-      }))),
+    el("div", { class: "conn-grid" }, typeField, rest),
     form.error ? el("p", { class: "error", role: "alert", text: form.error }) : null,
     el("div", { class: "conn-actions" },
-      el("button", { type: "button", class: "btn primary", disabled: form.saving, onclick: () => void save(), text: form.saving ? "Saving…" : "Save" }),
+      el("button", { type: "button", class: "btn primary", disabled: form.saving || !kind, onclick: () => void save(), text: form.saving ? "Saving…" : "Save" }),
       el("button", { type: "button", class: "btn", onclick: () => { state.form = null; rerender(); }, text: "Cancel" })));
 }
 
@@ -269,11 +253,11 @@ export function connectionsView(redraw: () => void): HTMLElement[] {
   rerender = redraw;
   if (!state.listing && !state.loading && !state.loadError) void load();
   const listing = state.listing;
-  const canAdd = !!listing?.configured && writableStores().length > 0 && !state.form && !state.choosing && listing.types.length > 0;
+  const canAdd = !!listing?.configured && writableStores().length > 0 && !state.form && listing.types.length > 0;
   const head = el("div", { class: "head" },
     el("div", {}, el("h2", { text: "Connections" }),
       el("p", { class: "sub", text: "Credentials the platform uses. Secret values are never shown here." })),
-    canAdd ? el("button", { type: "button", class: "btn primary", onclick: openChoose, text: "Add connection" }) : null);
+    canAdd ? el("button", { type: "button", class: "btn primary", onclick: openAdd, text: "Add connection" }) : null);
   const body: (HTMLElement | null)[] = [];
   if (state.loadError) body.push(el("p", { class: "error", text: `Could not load connections: ${state.loadError}` }));
   else if (!listing) body.push(el("p", { class: "dim", text: "Loading…" }));
@@ -286,7 +270,6 @@ export function connectionsView(redraw: () => void): HTMLElement[] {
   } else {
     if (listing.error) body.push(el("p", { class: "error", text: listing.error }));
     if (state.notice) body.push(el("p", { class: "good", role: "status", text: state.notice }));
-    if (state.choosing) body.push(chooseView(listing.types));
     if (state.form) body.push(formView(state.form));
     body.push(table(listing));
     body.push(el("p", { class: "sub" }, "Looked up in this order, the first store with the id wins: ",
