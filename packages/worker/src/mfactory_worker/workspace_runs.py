@@ -136,6 +136,7 @@ class WorkspaceRuns:
             job.branch or subscription.branch,  # a later build goes on from the branch; None is the default branch
             f"job-{job.id}-v{job.version}-{job.step}",
             hours=self._hours,
+            note=trace.note if trace else None,
         )
         try:
             result: AgentResult = runner.run(

@@ -5,7 +5,8 @@ the turn starts, then at most every ``interval`` seconds, and at the end of the 
 writes and not one per token. A tool call is written when the model asks for it and updated when its answer comes.
 
 A page that cannot be told is not worth stopping the agent for: a trace that cannot be written is logged and the run
-goes on.
+goes on. A run that is no longer ``running`` (a second worker took the job after this one's claim ran out, and its
+new try ended this one) takes no more writes: the writer stops, and the agent goes on until its save is refused.
 
 The tokens a model reports are written to the run as they arrive, once for each model turn, with the cost they come to
 at the run's model's price (see ``mfactory_core.pricing``), so a page can show what a run is spending while it goes on.
@@ -26,6 +27,7 @@ from mfactory_core.jobs import (
     EventKind,
     JobError,
     Run,
+    RunClosedError,
     RunStatus,
     TraceStore,
     clip,
@@ -89,6 +91,8 @@ class TraceWriter:
             return
         try:
             self._handle(event)
+        except RunClosedError as e:
+            self._stop(e)
         except JobError as e:  # the trace is not the job: carry on
             log.warning("run %s: cannot write the trace: %s", self._run.id, e)
 
@@ -124,6 +128,10 @@ class TraceWriter:
     def _cost(self, usage: TokenUsage) -> Decimal | None:
         return self._prices.cost(self._run.model, usage)
 
+    def _stop(self, error: RunClosedError) -> None:
+        log.warning("run %s: %s, so its trace is no longer written", self._run.id, error)
+        self._finished = True
+
     def _append(self, kind: EventKind, data: Mapping[str, Any]) -> int | None:
         """Add an event, or None when the run already holds as many as it keeps (it says so, once, in a last note)."""
         if self._events >= MAX_EVENTS:
@@ -158,6 +166,8 @@ class TraceWriter:
         try:
             self._flush_texts()
             self._append("note", {"text": text})
+        except RunClosedError as e:
+            self._stop(e)
         except JobError as e:
             log.warning("run %s: cannot write the trace: %s", self._run.id, e)
 
@@ -174,6 +184,8 @@ class TraceWriter:
                 self._store.update(self._run.id, tool.seq, data)
             if error:
                 self._append("error", {"text": error})
+        except RunClosedError as e:
+            return self._stop(e)
         except JobError as e:
             log.warning("run %s: cannot write the trace: %s", self._run.id, e)
         self._finished = True
@@ -181,6 +193,8 @@ class TraceWriter:
         try:
             cost = None if used is None else self._cost(used)
             self._store.finish_run(self._run.id, status, outcome=outcome, error=error, usage=used, cost=cost)
+        except RunClosedError as e:
+            log.warning("run %s: %s, so it is not ended again", self._run.id, e)
         except JobError as e:
             log.warning("run %s: cannot end it in the trace: %s", self._run.id, e)
 
