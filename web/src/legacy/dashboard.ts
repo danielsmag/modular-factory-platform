@@ -3740,7 +3740,7 @@ function paintSearch() {
   const input = document.getElementById("search");
   if (!input) return;
   const view = route().view;
-  const text = view === "config" ? "Filter settings" : view === "pipeline" ? "Filter pipelines" : view === "agents" ? "Filter agents" : view === "evals" ? "Filter runs" : view === "jobs" ? "Filter jobs" : "Filter";
+  const text = view === "pipeline" ? "Filter pipelines" : view === "agents" ? "Filter agents" : view === "evals" ? "Filter runs" : view === "jobs" ? "Filter jobs" : "Filter";
   if (input.placeholder !== text) input.placeholder = text;
 }
 function loadingSkeleton() {
