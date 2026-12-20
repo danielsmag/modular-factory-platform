@@ -17,21 +17,30 @@ question (GitHub's ids only grow, so "after" is exact) by the author of the issu
 is the answer: the job takes ``ANSWER`` with its text, and the step's file is that text. Someone else's comment is
 not an answer, so ``who`` is enforced here, because GitHub knows who wrote a comment. When the author closes the
 issue, the job takes ``REJECT`` if the step takes it.
+
+The scheduler also keeps the trace tidy: on start and then once a day it removes the events of the runs that ended
+more than ``[trace] keep_days`` ago (the run itself stays, with its tokens and cost). It is the one copy that holds
+the lock, so it is the one that does it.
 """
 
 import logging
 import threading
+import time
 from collections.abc import Callable, Mapping
-from typing import Protocol
+from datetime import UTC, datetime, timedelta
+from typing import Final, Protocol
 
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import Comment, GitHubError, GitHubIssues, GitHubPullState, Issue
-from mfactory_core.jobs import Asked, Job, JobConflictError, JobService, Outgoing, outcomes
+from mfactory_core.jobs import Asked, Job, JobConflictError, JobService, Outgoing, TraceStore, outcomes
 from mfactory_core.jobs.comments import is_ours, marker, name_of, render, waits_for_author
 from mfactory_core.projects import ProjectSet, Subscription
 from mfactory_scheduler.lock import AdvisoryLock
 
 log = logging.getLogger("mfactory.scheduler")
+
+PRUNE_SECONDS: Final = 24 * 60 * 60
+"""How often the trace is pruned."""
 
 
 class SchedulerGitHub(GitHubIssues, GitHubPullState, Protocol):
@@ -46,17 +55,27 @@ class Scheduler:
         jobs: JobService,
         label: str,
         public_url: str = "",
+        traces: TraceStore | None = None,
+        keep_days: int = 30,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         """``projects`` is asked on every tick, so a project added to the home is followed at once.
 
         ``label`` is the platform's ``[issues] label``: what an issue needs unless its project names another.
         ``public_url`` is the page's address, which a comment links to; no link while it is empty.
+        ``traces`` and ``keep_days`` (``[trace] keep_days``; 0 keeps for good) say what to prune, and how old.
         """
         self._projects = projects
         self._github = github
         self._jobs = jobs
         self._label = label
         self._public_url = public_url
+        self._traces = traces
+        self._keep_days = keep_days
+        self._clock = clock
+        self._monotonic = monotonic
+        self._next_prune: float = 0.0
         self._failing: dict[str, str] = {}  # project -> the last reason it was skipped, so a repeat is not logged again
 
     def tick(self) -> list[Job]:
@@ -93,9 +112,23 @@ class Scheduler:
                         self.tick()
                     except FactoryError as e:  # the home's projects cannot be read, or the database is down
                         log.warning("%s", e)
+                    self.prune_if_due()
                 stop.wait(interval)
         finally:
             lock.release()
+
+    def prune_if_due(self) -> None:
+        """Remove the events of the runs older than ``keep_days``, on the first call and then once a day."""
+        if self._traces is None or self._keep_days <= 0 or self._monotonic() < self._next_prune:
+            return
+        try:
+            removed: int = self._traces.prune(self._clock() - timedelta(days=self._keep_days))
+        except FactoryError as e:  # the database is down: tried again on the next tick
+            log.warning("cannot remove old trace events: %s", e)
+            return
+        self._next_prune = self._monotonic() + PRUNE_SECONDS
+        if removed:
+            log.info("removed %d trace events of runs that ended more than %d days ago", removed, self._keep_days)
 
     def _follow(self, subscription: Subscription) -> tuple[list[Job], set[int]]:
         label: str = subscription.issue_label or self._label

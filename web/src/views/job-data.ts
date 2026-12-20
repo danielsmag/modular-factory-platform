@@ -68,6 +68,8 @@ export type Run = {
   usage: Usage | null;
   /** Dollars, estimated from the model's price when the tokens were written. Null for a model with no known price. */
   cost_usd: number | null;
+  /** When retention removed the run's events (`[trace] keep_days`); the run and its tokens stay. */
+  events_removed_at: string | null;
 };
 export type TraceKind = "text" | "tool" | "note" | "error";
 /** One item of an agent's work. It keeps its `seq` for good and is changed in place: `rev` says when it last was. */

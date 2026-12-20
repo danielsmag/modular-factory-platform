@@ -38,6 +38,9 @@ MAX_TEXT_CHARS: Final = 200_000
 MAX_EVENTS: Final = 5_000
 """The most events one run keeps. The run says so in a last note and stops writing."""
 
+PRUNE_BATCH: Final = 500
+"""How many runs one statement of ``prune`` takes the events of."""
+
 ABANDONED: Final = "The worker stopped before this run ended."
 
 type RunStatus = Literal["running", "succeeded", "failed", "dropped"]
@@ -74,6 +77,8 @@ class Run:
     """The tokens so far while the run goes on, and the run's total when it has ended."""
     cost: Decimal | None = None
     """The estimated cost in dollars of ``usage``, as it was worked out when it was written. None: no price is known."""
+    events_removed_at: datetime | None = None
+    """When retention removed the run's events. The run, its tokens and its cost stay."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +133,10 @@ class TraceStore(Protocol):
         """The job's runs, oldest first."""
         ...
 
+    def prune(self, before: datetime) -> int:
+        """Delete the events of the runs that ended before ``before``, and mark those runs. Returns how many."""
+        ...
+
     def events(self, run_id: int, after_rev: int = 0, limit: int = 1000) -> list[TraceEvent]:
         """The run's events that changed after ``after_rev``, in the order of their ``rev``."""
         ...
@@ -140,18 +149,25 @@ def clip(text: str, limit: int) -> str:
 
 _RUN_COLUMNS: Final = (
     "id, job_id, step, visit, attempt, agent, model, worker, status, started_at, ended_at, outcome, error, "
-    "input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd"
+    "input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, events_removed_at"
 )
 _EVENT_COLUMNS: Final = "run_id, seq, rev, at, kind, data"
 
 
 def _run(row: Sequence[Any]) -> Run:
-    *head, input_tokens, output_tokens, cache_read, cache_write, cost = row
+    *head, input_tokens, output_tokens, cache_read, cache_write, cost, removed = row
     usage: TokenUsage | None = None
     if input_tokens is not None:
         usage = TokenUsage(input_tokens, output_tokens or 0, cache_read or 0, cache_write or 0)
     return Run(
-        *head[:9], started_at=head[9], ended_at=head[10], outcome=head[11], error=head[12], usage=usage, cost=cost
+        *head[:9],
+        started_at=head[9],
+        ended_at=head[10],
+        outcome=head[11],
+        error=head[12],
+        usage=usage,
+        cost=cost,
+        events_removed_at=removed,
     )
 
 
@@ -291,6 +307,27 @@ class PostgresTraceStore:
                 f"SELECT {_RUN_COLUMNS} FROM {RUNS_TABLE} WHERE job_id = %s ORDER BY id", (job_id,)
             ).fetchall()
         return [_run(row) for row in rows]
+
+    def prune(self, before: datetime) -> int:
+        deleted: int = 0
+        while True:  # a batch of runs at a time, so one pass never holds a lock on much of the table
+            with self._db() as db:
+                row = db.execute(
+                    f"""WITH old AS (
+                        SELECT id FROM {RUNS_TABLE}
+                        WHERE ended_at < %s AND events_removed_at IS NULL
+                        ORDER BY ended_at LIMIT %s FOR UPDATE SKIP LOCKED),
+                    gone AS (DELETE FROM {EVENTS_TABLE} WHERE run_id IN (SELECT id FROM old) RETURNING 1),
+                    marked AS (UPDATE {RUNS_TABLE} SET events_removed_at = now()
+                        WHERE id IN (SELECT id FROM old) RETURNING 1)
+                    SELECT (SELECT count(*) FROM marked), (SELECT count(*) FROM gone)""",
+                    (before, PRUNE_BATCH),
+                ).fetchone()
+            assert row is not None  # an aggregate query gives a row
+            runs, events = row
+            deleted += events
+            if runs < PRUNE_BATCH:
+                return deleted
 
     def events(self, run_id: int, after_rev: int = 0, limit: int = 1000) -> list[TraceEvent]:
         with self._db() as db:

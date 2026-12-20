@@ -334,7 +334,7 @@ export class TraceView {
         this.mounted.delete(key);
       }
     }
-    if (!items.length && !this.feed.firstChild) this.feed.append(el("p", { class: "dim trace-empty", text: this.stream.run.status === "running" ? "Waiting for the agent's first move…" : "Nothing was recorded for this run." }));
+    if (!items.length && !this.feed.firstChild) this.feed.append(el("p", { class: "dim trace-empty", text: this.emptyText() }));
     else if (items.length) this.feed.querySelector(":scope > .trace-empty")?.remove();
   }
 
@@ -434,6 +434,14 @@ export class TraceView {
       args ? el("pre", { class: "sh-meta", text: args }) : null,
       call.output ? el("pre", { class: "sh-out", text: call.output }) : call.status === "running" ? el("p", { class: "dim", text: "Waiting for its answer…" }) : null,
     ]);
+  }
+
+  /** What an empty trace says: that it is early, that retention took the details, or that nothing was recorded. */
+  private emptyText(): string {
+    const run = this.stream.run;
+    if (run.status === "running") return "Waiting for the agent's first move…";
+    if (run.events_removed_at) return `Details removed ${ago(run.events_removed_at)}: the platform keeps what a run did for a set number of days ([trace] keep_days). The run's tokens and cost stay.`;
+    return "Nothing was recorded for this run.";
   }
 
   /** The line above the timeline: whether the run is live, how long it took, how it ended. */
