@@ -14,6 +14,7 @@ from mfactory_core.jobs import (
     JobFile,
     Outgoing,
     Run,
+    RunClosedError,
     RunStatus,
     TraceEvent,
 )
@@ -161,13 +162,19 @@ class MemoryTraceStore:
         self._events[run.id] = {}
         return run
 
+    def _open(self, run_id: int) -> None:
+        if self._runs[run_id].status != "running":
+            raise RunClosedError(f"run {run_id} is not running")
+
     def append(self, run_id: int, kind: EventKind, data: Mapping[str, Any]) -> TraceEvent:
+        self._open(run_id)
         events = self._events[run_id]
         event = TraceEvent(run_id, len(events), self._next_rev(), self._clock(), kind, dict(data))
         events[event.seq] = event
         return event
 
     def update(self, run_id: int, seq: int, data: Mapping[str, Any]) -> TraceEvent:
+        self._open(run_id)
         event = replace(self._events[run_id][seq], rev=self._next_rev(), data=dict(data))
         self._events[run_id][seq] = event
         return event
@@ -181,6 +188,7 @@ class MemoryTraceStore:
         error: str = "",
         usage: TokenUsage | None = None,
     ) -> None:
+        self._open(run_id)
         self._runs[run_id] = replace(
             self._runs[run_id], status=status, outcome=outcome, error=error, usage=usage, ended_at=self._clock()
         )
