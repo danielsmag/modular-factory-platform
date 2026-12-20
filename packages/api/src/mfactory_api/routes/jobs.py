@@ -149,15 +149,16 @@ def jobs_router(jobs: JobService, hub: TraceHub | None = None) -> APIRouter:
 
         async def stream() -> AsyncIterator[str]:
             nonlocal run, events, cursor
-            shown: str | None = None
+            shown: dict[str, Any] | None = None
             with hub.watch(run_id) as woken:
                 while True:
                     for event in events:
                         yield frame("event", jobs.event_json(event), event.rev)
                         cursor = event.rev
-                    if run.status != shown:
-                        shown = run.status
-                        yield frame("run", jobs.run_json(run))
+                    now: dict[str, Any] = jobs.run_json(run)
+                    if now != shown:  # its status, or the tokens and cost that grow while it runs
+                        shown = now
+                        yield frame("run", now)
                     if run.status != "running" and len(events) < BATCH:
                         yield frame("end", {"status": run.status})
                         return

@@ -14,6 +14,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Final, Literal, Protocol
 
 import psycopg
@@ -66,6 +67,9 @@ class Run:
     outcome: str | None = None
     error: str = ""
     usage: TokenUsage | None = None
+    """The tokens so far while the run goes on, and the run's total when it has ended."""
+    cost: Decimal | None = None
+    """The estimated cost in dollars of ``usage``, as it was worked out when it was written. None: no price is known."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +107,12 @@ class TraceStore(Protocol):
         outcome: str | None = None,
         error: str = "",
         usage: TokenUsage | None = None,
+        cost: Decimal | None = None,
     ) -> None: ...
+
+    def set_usage(self, run_id: int, usage: TokenUsage, cost: Decimal | None) -> None:
+        """Replace the tokens and the cost of a run that goes on, so a page can show them live."""
+        ...
 
     def run(self, run_id: int) -> Run | None: ...
 
@@ -123,15 +132,25 @@ def clip(text: str, limit: int) -> str:
 
 _RUN_COLUMNS: Final = (
     "id, job_id, step, visit, attempt, agent, model, worker, status, started_at, ended_at, outcome, error, "
-    "input_tokens, output_tokens"
+    "input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd"
 )
 _EVENT_COLUMNS: Final = "run_id, seq, rev, at, kind, data"
 
 
 def _run(row: Sequence[Any]) -> Run:
-    *head, input_tokens, output_tokens = row
-    usage: TokenUsage | None = None if input_tokens is None else TokenUsage(input_tokens, output_tokens or 0)
-    return Run(*head[:9], started_at=head[9], ended_at=head[10], outcome=head[11], error=head[12], usage=usage)
+    *head, input_tokens, output_tokens, cache_read, cache_write, cost = row
+    usage: TokenUsage | None = None
+    if input_tokens is not None:
+        usage = TokenUsage(input_tokens, output_tokens or 0, cache_read or 0, cache_write or 0)
+    return Run(
+        *head[:9], started_at=head[9], ended_at=head[10], outcome=head[11], error=head[12], usage=usage, cost=cost
+    )
+
+
+def _usage_values(usage: TokenUsage | None) -> tuple[int | None, ...]:
+    if usage is None:
+        return (None, None, None, None)
+    return (usage.input_tokens, usage.output_tokens, usage.cache_read_tokens, usage.cache_write_tokens)
 
 
 def _event(row: Sequence[Any]) -> TraceEvent:
@@ -222,19 +241,24 @@ class PostgresTraceStore:
         outcome: str | None = None,
         error: str = "",
         usage: TokenUsage | None = None,
+        cost: Decimal | None = None,
     ) -> None:
         with self._db() as db:
             row = db.execute(
                 f"""UPDATE {RUNS_TABLE} SET status = %s, outcome = %s, error = %s, ended_at = now(),
-                input_tokens = %s, output_tokens = %s WHERE id = %s RETURNING job_id""",
-                (
-                    status,
-                    outcome,
-                    error,
-                    None if usage is None else usage.input_tokens,
-                    None if usage is None else usage.output_tokens,
-                    run_id,
-                ),
+                input_tokens = %s, output_tokens = %s, cache_read_tokens = %s, cache_write_tokens = %s, cost_usd = %s
+                WHERE id = %s RETURNING job_id""",
+                (status, outcome, error, *_usage_values(usage), cost, run_id),
+            ).fetchone()
+            if row is not None:
+                self._notify(db, row[0], run_id, 0)
+
+    def set_usage(self, run_id: int, usage: TokenUsage, cost: Decimal | None) -> None:
+        with self._db() as db:
+            row = db.execute(
+                f"""UPDATE {RUNS_TABLE} SET input_tokens = %s, output_tokens = %s, cache_read_tokens = %s,
+                cache_write_tokens = %s, cost_usd = %s WHERE id = %s RETURNING job_id""",
+                (*_usage_values(usage), cost, run_id),
             ).fetchone()
             if row is not None:
                 self._notify(db, row[0], run_id, 0)

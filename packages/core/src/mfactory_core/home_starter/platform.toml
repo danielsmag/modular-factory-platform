@@ -43,3 +43,12 @@ schema = 1
 # aws_prefix = "mfactory/connections/"
 #
 # The postgres store reads MFACTORY_DATABASE_URL and MFACTORY_FERNET_KEY from the environment.
+
+[prices]
+# What a model costs, in dollars per million tokens, shown as a run's estimated cost. The platform knows the default
+# Claude models; add another, or replace one, by "provider:model". cache_read and cache_write are optional (a token
+# of the prompt cache costs as much as any input token without them). A model with no price shows tokens only.
+# [prices."openai:gpt-5"]
+# input = 1.25
+# output = 10.0
+# cache_read = 0.125

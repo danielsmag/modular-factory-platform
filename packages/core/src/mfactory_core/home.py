@@ -11,12 +11,14 @@ An environment variable ``MFACTORY__<SECTION>__<KEY>`` wins over ``platform.toml
 import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, replace
+from decimal import Decimal
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 from pathlib import Path
 from typing import Any, Final
 
 from mfactory_core.errors import FactoryError
+from mfactory_core.pricing import Price
 
 HOME_FILE: Final = "platform.toml"
 HOME_ENV: Final = "MFACTORY_HOME"
@@ -94,6 +96,35 @@ class PlatformSettings:
     connections: ConnectionsSettings = field(default_factory=ConnectionsSettings)
     issues: IssuesSettings = field(default_factory=IssuesSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
+    prices: dict[str, Price] = field(default_factory=dict)
+    """``[prices."provider:model"]``: what a model costs per million tokens, over the built-in prices."""
+
+
+PRICE_KEYS: Final[tuple[str, ...]] = ("input", "output", "cache_read", "cache_write")
+
+
+def _prices(table: object, label: str) -> dict[str, Price]:
+    """``[prices."provider:model"]`` tables: ``input`` and ``output``, and perhaps the two cache prices."""
+    if not isinstance(table, dict):
+        raise HomeError(f"{label}: prices must be a table, [prices]")
+    found: dict[str, Price] = {}
+    for model, values in table.items():
+        where = f'{label}: prices."{model}"'
+        if not isinstance(values, dict):
+            raise HomeError(f'{where} must be a table, [prices."{model}"]')
+        for key in values:
+            if key not in PRICE_KEYS:
+                raise HomeError(f"{where}.{key} is not a setting. In the table: {', '.join(PRICE_KEYS)}")
+        for key in ("input", "output"):
+            if key not in values:
+                raise HomeError(f"{where} needs {key}, dollars per million tokens")
+        numbers: dict[str, Decimal] = {}
+        for key, value in values.items():
+            if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+                raise HomeError(f"{where}.{key} must be a number of dollars, not {value!r}")
+            numbers[key] = Decimal(str(value))
+        found[model] = Price(**numbers)
+    return found
 
 
 def find_home(start: Path, env: Mapping[str, str]) -> Path:
@@ -183,13 +214,14 @@ def load_platform_settings(home: Path, env: Mapping[str, str]) -> PlatformSettin
     schema: object = document.pop("schema", SCHEMA)
     if schema != SCHEMA:
         raise HomeError(f"{HOME_FILE}: schema = {schema!r}, but this version reads schema = {SCHEMA}")
-    sections: dict[str, type[Any]] = {
-        f.name: type(getattr(PlatformSettings(), f.name)) for f in fields(PlatformSettings)
+    prices: dict[str, Price] = _prices(document.pop("prices"), HOME_FILE) if "prices" in document else {}
+    sections: dict[str, type[Any]] = {  # `prices` is not one: its tables are named by model
+        f.name: type(getattr(PlatformSettings(), f.name)) for f in fields(PlatformSettings) if f.name != "prices"
     }
     for name in document:
         if name not in sections:
             raise HomeError(f"{HOME_FILE}: [{name}] is not a section. Sections: {', '.join(sections)}")
-    settings: PlatformSettings = PlatformSettings()
+    settings: PlatformSettings = PlatformSettings(prices=prices)
     for name, table in document.items():
         settings = replace(settings, **{name: _section(sections[name], table, name, HOME_FILE)})
     for name, values in _env_overrides(env, sections).items():

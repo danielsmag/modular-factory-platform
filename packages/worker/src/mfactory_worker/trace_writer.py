@@ -6,12 +6,16 @@ writes and not one per token. A tool call is written when the model asks for it 
 
 A page that cannot be told is not worth stopping the agent for: a trace that cannot be written is logged and the run
 goes on.
+
+The tokens a model reports are written to the run as they arrive, once for each model turn, with the cost they come to
+at the run's model's price (see ``mfactory_core.pricing``), so a page can show what a run is spending while it goes on.
 """
 
 import logging
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Final
 
 from mfactory_agents import RunEvent, TextDelta, TextDone, TokensUsed, ToolEnded, ToolStarted
@@ -26,6 +30,7 @@ from mfactory_core.jobs import (
     TraceStore,
     clip,
 )
+from mfactory_core.pricing import PriceBook
 from mfactory_core.usage import TokenUsage
 
 log = logging.getLogger("mfactory.worker")
@@ -60,9 +65,11 @@ class TraceWriter:
         run: Run,
         clock: Callable[[], float] = time.monotonic,
         interval: float = FLUSH_SECONDS,
+        prices: PriceBook | None = None,
     ) -> None:
         self._store = store
         self._run = run
+        self._prices: PriceBook = prices or PriceBook()
         self._clock = clock
         self._interval = interval
         self._texts: dict[int, _Text] = {}
@@ -112,6 +119,10 @@ class TraceWriter:
                     self._store.update(self._run.id, tool.seq, data)
             case TokensUsed(usage):
                 self._usage = usage
+                self._store.set_usage(self._run.id, usage, self._cost(usage))
+
+    def _cost(self, usage: TokenUsage) -> Decimal | None:
+        return self._prices.cost(self._run.model, usage)
 
     def _append(self, kind: EventKind, data: Mapping[str, Any]) -> int | None:
         """Add an event, or None when the run already holds as many as it keeps (it says so, once, in a last note)."""
@@ -168,7 +179,8 @@ class TraceWriter:
         self._finished = True
         used: TokenUsage | None = self._usage if self._usage.total else None
         try:
-            self._store.finish_run(self._run.id, status, outcome=outcome, error=error, usage=used)
+            cost = None if used is None else self._cost(used)
+            self._store.finish_run(self._run.id, status, outcome=outcome, error=error, usage=used, cost=cost)
         except JobError as e:
             log.warning("run %s: cannot end it in the trace: %s", self._run.id, e)
 

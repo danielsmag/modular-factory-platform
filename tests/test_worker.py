@@ -10,6 +10,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import BinaryIO
 
@@ -36,7 +37,7 @@ from mfactory_agents.runner import AgentTool
 from mfactory_agents.store import Deployment
 from mfactory_api.container import Container
 from mfactory_core.github import NewTreeEntry, PullRequest
-from mfactory_core.jobs import IssueRef, Job, JobFile, JobStoreState, input_text, move, start
+from mfactory_core.jobs import IssueRef, Job, JobFile, JobStoreState, Run, input_text, move, start
 from mfactory_core.pipes import Pipeline, load_pipes
 from mfactory_core.projects import Subscription
 from mfactory_core.usage import TokenUsage
@@ -192,6 +193,46 @@ def test_a_run_is_kept_as_it_happens_and_the_api_gives_it_back(tmp_path: Path) -
     again = client.get(f"/api/v1/jobs/{job.id}/runs/{run.id}/events", params={"after": body["cursor"]}).json()
     assert again["events"] == [] and again["cursor"] == body["cursor"]
     assert client.get(f"/api/v1/jobs/{job.id + 1}/runs/{run.id}/events").status_code == 404
+
+
+class Spending:
+    """A model that reports its tokens twice, and looks at what the trace says about the run in between."""
+
+    def __init__(self, traces: MemoryTraceStore, job_id: int) -> None:
+        self._traces, self._job_id = traces, job_id
+        self.midway: Run | None = None
+
+    def run(
+        self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = (), listener: RunListener | None = None
+    ) -> AgentResult:
+        assert listener is not None
+        listener(TokensUsed(TokenUsage(1000, 200, cache_read_tokens=400)))
+        (self.midway,) = self._traces.runs(self._job_id)  # the run is still going on, and already says what it cost
+        listener(TokensUsed(TokenUsage(2000, 500, cache_read_tokens=1200)))
+        return AgentResult("Fine.\nOUTCOME: ACCEPT", "ACCEPT", (), TokenUsage(2000, 500, cache_read_tokens=1200))
+
+
+def test_the_tokens_and_cost_of_a_run_are_kept_while_it_goes_on(tmp_path: Path) -> None:
+    jobs, traces = MemoryJobStore(), MemoryTraceStore()
+    pipe: Pipeline = load_pipes(tmp_path).get("default")
+    job: Job | None = jobs.create(start(pipe, project="shop", title="Printing fails", text="Page 2 is blank."))
+    assert job is not None
+    runner = Spending(traces, job.id)
+    worker = Worker(
+        "w1", jobs, Deployed(), AgentLoader(), runner, {"ANTHROPIC_API_KEY": "k"}, tmp_path / "snapshots", traces=traces
+    )  # type: ignore[arg-type]  # Deployed is the half of AgentStore the worker uses
+
+    assert worker.run_one() is True
+    # claude-sonnet-5-5: $2 in, $10 out, $0.10 a cached token. 600 fresh + 400 cached in, 200 out.
+    assert runner.midway is not None and runner.midway.status == "running"
+    assert runner.midway.usage == TokenUsage(1000, 200, cache_read_tokens=400)
+    assert runner.midway.cost == Decimal("0.003240")
+    (run,) = traces.runs(job.id)
+    assert (run.status, run.usage, run.cost) == (
+        "succeeded",
+        TokenUsage(2000, 500, cache_read_tokens=1200),
+        Decimal("0.006720"),
+    )
 
 
 # ---- an agent that works on the job's repository ----

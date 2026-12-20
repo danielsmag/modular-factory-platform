@@ -185,8 +185,13 @@ def usage_of(messages: Sequence[BaseMessage]) -> TokenUsage:
     """The tokens the model reported for its calls in ``messages``."""
     read: int = 0
     written: int = 0
+    cached: int = 0
+    stored: int = 0
     for message in messages:
         if isinstance(message, AIMessage) and message.usage_metadata:
-            read += message.usage_metadata.get("input_tokens", 0)
+            read += message.usage_metadata.get("input_tokens", 0)  # already counts the cache tokens
             written += message.usage_metadata.get("output_tokens", 0)
-    return TokenUsage(read, written)
+            details = message.usage_metadata.get("input_token_details") or {}
+            cached += details.get("cache_read") or 0
+            stored += details.get("cache_creation") or 0
+    return TokenUsage(read, written, cached, stored)

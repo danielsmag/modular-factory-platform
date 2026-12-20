@@ -3,7 +3,7 @@
 //
 // Which step, which try, and which tab are in the address (see job-route.ts), so the panel is only drawn from them.
 import { el } from "../lib/dom";
-import { ago, between, tokensShort, when } from "../lib/format";
+import { ago, between, tokensShort, usd, when } from "../lib/format";
 import { mdMode, mdModeBar, mdPreview } from "../lib/markdown-view";
 import { sidePanel } from "../lib/side-panel";
 import { traceView } from "../lib/trace-view";
@@ -101,7 +101,9 @@ function requestSection(job: JobDetail, redraw: () => void): HTMLElement {
 function detailsTab(job: JobDetail, step: GraphStep | undefined, name: string, visit: Visit | null, redraw: () => void): HTMLElement {
   const run = visit?.run ?? null;
   const entry = visit?.entry ?? null;
-  const tokens = visit?.usage ? `${tokensShort(tokenTotal(visit.usage))} (${visit.usage.input_tokens.toLocaleString()} read, ${visit.usage.output_tokens.toLocaleString()} written)` : null;
+  const cached = visit?.usage?.cache_read_tokens ? `, ${visit.usage.cache_read_tokens.toLocaleString()} from cache` : "";
+  const tokens = visit?.usage ? `${tokensShort(tokenTotal(visit.usage))} (${visit.usage.input_tokens.toLocaleString()} read${cached}, ${visit.usage.output_tokens.toLocaleString()} written)` : null;
+  const cost = run?.cost_usd !== null && run?.cost_usd !== undefined ? `~${usd(run.cost_usd)}` : null;
   const at = job.step === name && job.status === "waiting";
   return el("div", { class: "sp-pad" },
     visit ? kv([
@@ -121,6 +123,7 @@ function detailsTab(job: JobDetail, step: GraphStep | undefined, name: string, v
       ["Went to", entry ? mono(entry.to) : null],
       ["By", entry ? byText(entry) : null],
       ["Tokens", tokens],
+      ["Cost", cost ? el("span", { title: "Estimated from the model's list price when the tokens were reported", text: cost }) : null],
       ["Reason", entry ? (entry.skipped ? "switched off" : entry.reason) : null],
       ["Error", run?.error ? el("span", { class: "bad-text", text: run.error }) : null],
       ["Waiting for", at ? (Array.isArray(job.who) ? job.who.join(", ") : job.who) : null],
@@ -180,6 +183,8 @@ export function stepPanel(job: JobDetail, panel: StepPanel, visits: Visit[], dep
 /** The panel for the job itself: what it is, when it ran, and the request it was made from. */
 export function jobPanel(job: JobDetail, deps: Deps): HTMLElement {
   const spent = job.runs.reduce((sum, r) => sum + tokenTotal(r.usage), 0) || job.history.reduce((sum, h) => sum + tokenTotal(h.usage), 0);
+  const priced = job.runs.filter((r) => r.cost_usd !== null && r.cost_usd !== undefined);
+  const cost = priced.length ? priced.reduce((sum, r) => sum + (r.cost_usd ?? 0), 0) : null;
   return sidePanel({
     label: "Job details",
     head: [el("h2", { class: "sp-name", text: "Job details" }), statusPill(job)],
@@ -194,6 +199,7 @@ export function jobPanel(job: JobDetail, deps: Deps): HTMLElement {
         ["Attempts", String(job.attempts)],
         ["Moves", String(job.history.length)],
         ["Tokens", spent ? tokensShort(spent) : null],
+        ["Cost", cost === null ? null : el("span", { title: "The runs' estimates added up", text: `~${usd(cost)}` })],
         ["Branch", job.branch ? mono(job.branch) : null],
         ["Head commit", job.head_sha ? mono(job.head_sha.slice(0, 12)) : null],
         ["Pull request", job.pr ? el("a", { href: job.pr.url ?? "#", target: "_blank", rel: "noopener noreferrer", text: `#${job.pr.number}` }) : null],

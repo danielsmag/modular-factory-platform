@@ -44,6 +44,7 @@ from mfactory_core.jobs import (
 )
 from mfactory_core.pipes.model import PipeError, Pipeline
 from mfactory_core.pipes.resolve import pipeline_from_declaration
+from mfactory_core.pricing import PriceBook
 from mfactory_worker.trace_writer import TraceWriter
 from mfactory_worker.workspace_runs import Executed, WorkspaceRuns
 
@@ -100,7 +101,8 @@ class Worker:
 
     ``keys`` finds each model's API key (connections, then ``env``); without it only ``env`` is read. ``workspaces``
     runs the agents that work on the job's repository; without it a step with such an agent waits. ``traces`` keeps
-    what each agent does (see ``trace_writer.py``); without it nothing is kept.
+    what each agent does (see ``trace_writer.py``); without it nothing is kept. ``prices`` works out the cost of a run's
+    tokens (the built-in ones when not given).
     """
 
     def __init__(
@@ -117,6 +119,7 @@ class Worker:
         keys: ModelKeys | None = None,
         workspaces: WorkspaceRuns | None = None,
         traces: TraceStore | None = None,
+        prices: PriceBook | None = None,
     ) -> None:
         self._name = name
         self._jobs = jobs
@@ -126,6 +129,7 @@ class Worker:
         self._keys: ModelKeys = keys or ModelKeys(ConnectionsState(None), env)
         self._workspaces = workspaces
         self._traces = traces
+        self._prices = prices
         self._snapshots = snapshots
         self._settings: WorkerSettings = settings or WorkerSettings()
         self._clock = clock
@@ -232,7 +236,7 @@ class Worker:
         except JobError as e:  # the trace is not the job: run the step without it
             log.warning("job %s: cannot start a trace: %s", job.id, e)
             return None
-        return TraceWriter(self._traces, run)
+        return TraceWriter(self._traces, run, prices=self._prices)
 
     @staticmethod
     def _end_trace(
