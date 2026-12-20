@@ -48,6 +48,10 @@ class TraceError(JobError):
     """The trace cannot be read or written."""
 
 
+class RunClosedError(TraceError):
+    """A write to a run that is no longer ``running``: it ended, or a newer try of the job ended it as abandoned."""
+
+
 @dataclass(frozen=True, slots=True)
 class Run:
     id: int
@@ -88,11 +92,11 @@ class TraceStore(Protocol):
         ...
 
     def append(self, run_id: int, kind: EventKind, data: Mapping[str, Any]) -> TraceEvent:
-        """Add an event after the run's last one."""
+        """Add an event after the run's last one. Raises ``RunClosedError`` when the run is not ``running``."""
         ...
 
     def update(self, run_id: int, seq: int, data: Mapping[str, Any]) -> TraceEvent:
-        """Replace an event's data, and move its ``rev``."""
+        """Replace an event's data, and move its ``rev``. Raises ``RunClosedError`` when the run is not ``running``."""
         ...
 
     def finish_run(
@@ -103,7 +107,9 @@ class TraceStore(Protocol):
         outcome: str | None = None,
         error: str = "",
         usage: TokenUsage | None = None,
-    ) -> None: ...
+    ) -> None:
+        """End a run that is ``running``. Raises ``RunClosedError`` for one that already ended."""
+        ...
 
     def run(self, run_id: int) -> Run | None: ...
 
@@ -189,11 +195,13 @@ class PostgresTraceStore:
         with self._db() as db:
             row = db.execute(
                 f"""INSERT INTO {EVENTS_TABLE} (run_id, seq, kind, data)
-                VALUES (%s, (SELECT COALESCE(MAX(seq) + 1, 0) FROM {EVENTS_TABLE} WHERE run_id = %s), %s, %s)
+                SELECT %s, (SELECT COALESCE(MAX(seq) + 1, 0) FROM {EVENTS_TABLE} WHERE run_id = %s), %s, %s
+                WHERE EXISTS (SELECT 1 FROM {RUNS_TABLE} WHERE id = %s AND status = 'running')
                 RETURNING {_EVENT_COLUMNS}""",
-                (run_id, run_id, kind, Jsonb(dict(data))),
+                (run_id, run_id, kind, Jsonb(dict(data)), run_id),
             ).fetchone()
-            assert row is not None
+            if row is None:
+                raise RunClosedError(f"run {run_id} is not running")
             self._notify_run(db, run_id, row[2])
         return _event(row)
 
@@ -201,10 +209,15 @@ class PostgresTraceStore:
         with self._db() as db:
             row = db.execute(
                 f"""UPDATE {EVENTS_TABLE} SET data = %s, rev = nextval('mfactory_job_events_rev')
-                WHERE run_id = %s AND seq = %s RETURNING {_EVENT_COLUMNS}""",
-                (Jsonb(dict(data)), run_id, seq),
+                WHERE run_id = %s AND seq = %s
+                AND EXISTS (SELECT 1 FROM {RUNS_TABLE} WHERE id = %s AND status = 'running')
+                RETURNING {_EVENT_COLUMNS}""",
+                (Jsonb(dict(data)), run_id, seq, run_id),
             ).fetchone()
             if row is None:
+                found = db.execute(f"SELECT status FROM {RUNS_TABLE} WHERE id = %s", (run_id,)).fetchone()
+                if found is not None and found[0] != "running":
+                    raise RunClosedError(f"run {run_id} is not running")
                 raise TraceError(f"run {run_id} has no event {seq}")
             self._notify_run(db, run_id, row[2])
         return _event(row)
@@ -226,7 +239,7 @@ class PostgresTraceStore:
         with self._db() as db:
             row = db.execute(
                 f"""UPDATE {RUNS_TABLE} SET status = %s, outcome = %s, error = %s, ended_at = now(),
-                input_tokens = %s, output_tokens = %s WHERE id = %s RETURNING job_id""",
+                input_tokens = %s, output_tokens = %s WHERE id = %s AND status = 'running' RETURNING job_id""",
                 (
                     status,
                     outcome,
@@ -236,8 +249,9 @@ class PostgresTraceStore:
                     run_id,
                 ),
             ).fetchone()
-            if row is not None:
-                self._notify(db, row[0], run_id, 0)
+            if row is None:
+                raise RunClosedError(f"run {run_id} is not running")
+            self._notify(db, row[0], run_id, 0)
 
     def run(self, run_id: int) -> Run | None:
         with self._db() as db:

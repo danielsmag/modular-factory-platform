@@ -161,8 +161,9 @@ class Worker:
         agent_name: str = agent_name_for(job.step, job.step_type)
         try:
             agent: AgentSpec | None = self._find(agent_name)
-        except AgentError as e:
-            return self._fail(job, f"the deployed {agent_name} agent cannot be loaded: {e}")
+        except AgentError as e:  # a try with no model: its run says why it failed
+            trace = self._open_trace(job, agent_name, None)
+            return self._fail(job, f"the deployed {agent_name} agent cannot be loaded: {e}", trace)
         if agent is None:
             return self._park(job, f'no agent "{agent_name}": deploy one with that name, or report the outcome by hand')
         problem: str | None = self._key_problem(agent) or self._workspace_problem(job, agent)
@@ -171,7 +172,7 @@ class Worker:
 
         text: str = input_text(job, self._jobs.files(job.id))
         allowed: list[str] = outcomes(job, pipeline)
-        trace: TraceWriter | None = self._open_trace(job, agent)
+        trace: TraceWriter | None = self._open_trace(job, agent_name, agent)
         try:
             with _Lease(self._jobs, job.id, self._name, self._settings):
                 executed: Executed = self._execute(job, agent, pipeline, text, allowed, trace)
@@ -215,7 +216,7 @@ class Worker:
         options = pipeline.steps[job.step].options
         return self._workspaces.run(job, agent, options, text, self._runner, allowed, self._name, trace)
 
-    def _open_trace(self, job: Job, agent: AgentSpec) -> TraceWriter | None:
+    def _open_trace(self, job: Job, agent_name: str, agent: AgentSpec | None) -> TraceWriter | None:
         """Begin the run's trace, or None when none is kept. The job's version tells a second visit from a retry."""
         if self._traces is None:
             return None
@@ -225,8 +226,8 @@ class Worker:
                 step=job.step,
                 visit=job.version,
                 attempt=job.attempts,
-                agent=agent.name,
-                model=agent.model,
+                agent=agent_name,
+                model=agent.model if agent else "",
                 worker=self._name,
             )
         except JobError as e:  # the trace is not the job: run the step without it

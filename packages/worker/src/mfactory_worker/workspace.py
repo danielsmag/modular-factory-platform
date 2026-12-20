@@ -7,6 +7,7 @@ Git Data API: no checkout and no git here, so nothing in the repository runs in 
 
 import difflib
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Final, Literal
 
@@ -60,13 +61,21 @@ class Workspace:
         workspace_id: str,
         *,
         hours: float = WORKSPACE_HOURS,
+        note: Callable[[str], None] | None = None,
     ) -> Workspace:
-        """Make workspace ``workspace_id`` from ``ref`` of ``repo``: a branch or a commit, else the default branch."""
+        """Make workspace ``workspace_id`` from ``ref`` of ``repo``: a branch or a commit, else the default branch.
+
+        ``note`` is told when the download is done and when the workspace is ready, so a trace shows where time went.
+        """
         commit: str = github.head(repo, ref)
         tree: str = github.commit_tree(repo, commit)
         with tempfile.TemporaryFile() as archive:  # on disk: a repository can be larger than memory should hold
             github.tarball(repo, commit, archive)
+            if note:
+                note(f"Downloaded {repo}@{commit[:7]}")
             sandbox.put_workspace(workspace_id, archive, hours)
+        if note:
+            note("Workspace ready")
         return cls(sandbox, github, workspace_id, repo, commit, tree)
 
     @property
