@@ -37,15 +37,16 @@ const state: {
   loading: boolean;
   loadError: string;
   form: Form | null;
+  choosing: boolean;
   tested: Record<string, Tested>;
   notice: string;
-} = { listing: null, loading: false, loadError: "", form: null, tested: {}, notice: "" };
+} = { listing: null, loading: false, loadError: "", form: null, choosing: false, tested: {}, notice: "" };
 
 let rerender: () => void = () => {};
 
 /** True while a form is open, so the page's refresh does not redraw it under the cursor. */
 export function isEditingConnection(): boolean {
-  return state.form !== null;
+  return state.form !== null || state.choosing;
 }
 
 async function call(method: string, path: string, body?: unknown): Promise<unknown> {
@@ -85,37 +86,40 @@ function writableStores(): Store[] {
   return (state.listing?.stores ?? []).filter((s) => s.writable);
 }
 
-type Prefill = { conn_id: string; conn_type: string; values: Record<string, string> };
-/** What Settings → Agents asked to create, until the listing is here to open the form with. */
-let pending: Prefill | null = null;
-
-/** An add form, filled in with ``prefill`` when given. False when there are no types to add yet. */
-function addForm(prefill?: Prefill): boolean {
-  const kind = (prefill && typeOf(prefill.conn_type)) || state.listing?.types[0];
+/** An add form for ``conn_type``. False when the API does not know the type. */
+function addForm(conn_type: string): boolean {
+  const kind = typeOf(conn_type);
   if (!kind) return false;
   state.form = {
     mode: "add",
-    conn_id: prefill?.conn_id ?? "",
+    conn_id: "",
     conn_type: kind.conn_type,
     description: "",
     store: state.listing?.default ?? writableStores()[0]?.kind ?? "",
-    values: { ...Object.fromEntries(kind.fields.map((f) => [f.name, f.default])), ...(prefill?.values ?? {}) },
+    values: Object.fromEntries(kind.fields.map((f) => [f.name, f.default])),
     error: "",
     saving: false,
   };
+  state.choosing = false;
   state.notice = "";
   return true;
 }
 
-function openAdd(): void {
-  if (addForm()) rerender();
+/** Add connection first asks which type to create, as Airflow's connection type list does. */
+function openChoose(): void {
+  state.choosing = true;
+  state.notice = "";
+  rerender();
 }
 
-/** Open the Connections tab with an add form for ``conn_id``, as Settings → Agents's Create button does. */
-export function startAddConnection(conn_id: string, conn_type: string, values: Record<string, string> = {}): void {
-  pending = { conn_id, conn_type, values };
-  state.form = null;
-  location.hash = "#/config/connections";
+function chooseView(types: ConnType[]): HTMLElement {
+  return el("div", { class: "panel conn-form" },
+    el("div", { class: "head" }, el("h3", { text: "Choose a connection type" })),
+    el("div", { class: "conn-types" }, types.map((t) => el("button", {
+      type: "button", class: "conn-type", onclick: () => { if (addForm(t.conn_type)) rerender(); },
+    }, el("strong", { text: t.label }), el("span", { class: "dim mono", text: t.conn_type })))),
+    el("div", { class: "conn-actions" },
+      el("button", { type: "button", class: "btn", onclick: () => { state.choosing = false; rerender(); }, text: "Cancel" })));
 }
 
 function openEdit(conn: Conn): void {
@@ -264,13 +268,12 @@ function table(listing: Listing): HTMLElement {
 export function connectionsView(redraw: () => void): HTMLElement[] {
   rerender = redraw;
   if (!state.listing && !state.loading && !state.loadError) void load();
-  if (pending && state.listing?.configured && writableStores().length && addForm(pending)) pending = null;
   const listing = state.listing;
-  const canAdd = !!listing?.configured && writableStores().length > 0 && !state.form;
+  const canAdd = !!listing?.configured && writableStores().length > 0 && !state.form && !state.choosing && listing.types.length > 0;
   const head = el("div", { class: "head" },
     el("div", {}, el("h2", { text: "Connections" }),
       el("p", { class: "sub", text: "Credentials the platform uses. Secret values are never shown here." })),
-    canAdd ? el("button", { type: "button", class: "btn primary", onclick: openAdd, text: "Add connection" }) : null);
+    canAdd ? el("button", { type: "button", class: "btn primary", onclick: openChoose, text: "Add connection" }) : null);
   const body: (HTMLElement | null)[] = [];
   if (state.loadError) body.push(el("p", { class: "error", text: `Could not load connections: ${state.loadError}` }));
   else if (!listing) body.push(el("p", { class: "dim", text: "Loading…" }));
@@ -283,6 +286,7 @@ export function connectionsView(redraw: () => void): HTMLElement[] {
   } else {
     if (listing.error) body.push(el("p", { class: "error", text: listing.error }));
     if (state.notice) body.push(el("p", { class: "good", role: "status", text: state.notice }));
+    if (state.choosing) body.push(chooseView(listing.types));
     if (state.form) body.push(formView(state.form));
     body.push(table(listing));
     body.push(el("p", { class: "sub" }, "Looked up in this order, the first store with the id wins: ",

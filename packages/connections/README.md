@@ -60,13 +60,10 @@ openssl rand -base64 32 | tr '+/' '-_'
 
 ## Web and API
 
-Settings → Connections (`#/config/connections`) lists, adds, edits, deletes and tests connections
+Settings (`#/config`) is the connections page. It lists, adds, edits, deletes and tests connections
 through `/api/v1/connections`. Secret values never reach the page: answers mask them as `***`, and an
 edit that leaves a secret empty sends `***`, which keeps the stored value. Writes need the header
 `X-Requested-By: mfactory`, so another site cannot make a browser write here.
-
-Settings → Agents (`#/config/agents`) shows the connection each agent's model key comes from (`key:` in its
-`agent.yaml`, else `<provider>_default`) and whether it exists, with a button that opens the add form filled in.
 
 ## In your code
 

@@ -1039,7 +1039,9 @@ button.kpi:hover { border-color: var(--accent); background: var(--hover); }
 .planner-flag { margin-left: 4px; }
 
 /* Settings tabs and the Connections page */
-.settings-tabs { margin: 0 0 16px; }
+.conn-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.conn-type { display: flex; flex-direction: column; gap: 2px; text-align: left; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; background: var(--panel-2); font-size: var(--fs-body); }
+.conn-type:hover { border-color: var(--accent); }
 .btn { font: 500 12px/20px var(--sans); color: var(--text); padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); white-space: nowrap; }
 .btn:hover { background: var(--hover); }
 .btn:disabled { opacity: .6; cursor: default; }
