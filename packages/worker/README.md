@@ -17,6 +17,10 @@ While the agent runs, the worker writes what it does to the job's trace (`trace_
 (at most four writes a second), each tool call and its answer, and what is committed or opened. A page reads it live from
 the API. A trace that cannot be written is logged and the run goes on.
 
+With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the worker also sends each run to that OTLP backend as spans (`otel.py`): names,
+timings, tokens, cost and status, and the text and the tools' input and output only with `[trace] otlp_content = true`,
+redacted. Without it nothing is exported and the SDK is not loaded. See [ADR 0006](../../docs/adr/0006-tracing.md).
+
 LangGraph works inside that one run. It never sees the pipe, and the job's step is not LangGraph state.
 
 A step it cannot run **waits instead of failing**, with the reason in the job's `note`, and is looked at again after

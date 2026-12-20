@@ -22,6 +22,7 @@ from mfactory_core.home_source import github_tokens
 from mfactory_core.jobs import JobStore, job_store_state
 from mfactory_core.pricing import PriceBook
 from mfactory_core.projects import build_project_loader
+from mfactory_worker.otel import OtelExport, otel_export
 from mfactory_worker.sandbox_client import SandboxClient
 from mfactory_worker.worker import Worker
 from mfactory_worker.workspace_runs import HomeSubscriptions, WorkspaceRuns
@@ -70,6 +71,7 @@ def main() -> int:
         workspace_hours=settings.sandbox.workspace_hours,
         public_url=settings.issues.public_url,
     )
+    export: OtelExport | None = otel_export(os.environ, content=settings.trace.otlp_content)
     stop = threading.Event()
 
     def stop_after_this_job(signum: int, frame: FrameType | None) -> None:
@@ -95,6 +97,7 @@ def main() -> int:
                 workspaces=workspaces,
                 traces=jobs.traces,
                 prices=PriceBook(settings.prices),
+                export=export,
             )
             log = logging.getLogger("mfactory.worker")
             log.info("%s is waiting for jobs", name)
@@ -104,6 +107,9 @@ def main() -> int:
     except FactoryError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
+    finally:
+        if export is not None:
+            export.shutdown()  # sends what is still waiting
     return 0
 
 

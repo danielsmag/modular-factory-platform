@@ -13,6 +13,8 @@ it costs.
   them; closing the issue rejects it
 - [0005-executors.md](0005-executors.md): `build`, checks, `merge` and `verify` run on their own; the repository's
   code runs in a sandbox service that holds no secret (B1, D7)
+- [0006-tracing.md](0006-tracing.md): a run's trace is kept in PostgreSQL, redacted, with LangSmith off; an optional
+  OTLP export, metadata only unless asked, goes to any tracing backend
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

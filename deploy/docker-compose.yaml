@@ -21,6 +21,7 @@
 #   ANTHROPIC_API_KEY      lets the worker run the default agents. Without it (or an anthropic_default or
 #                          openai_default connection in Settings) a job waits at an agent step, with the reason
 #                          shown on the job. OPENAI_API_KEY is the same for a model from openai
+#   OTEL_EXPORTER_OTLP_*   send each run's trace to an OTLP backend too: see the worker service below (off by default)
 #   MFACTORY_PORT          the port on this machine (default 4747)
 #   MFACTORY_IMAGE         another image, such as one built from a checkout: docker build -t mfactory:dev .
 #   MFACTORY_SANDBOX_IMAGE another sandbox image: make sandbox-image, or one built FROM the release's with more tools
@@ -88,6 +89,14 @@ services:
     environment:
       <<: *mfactory-env
       MFACTORY_SANDBOX_TOKEN: ${MFACTORY_SANDBOX_TOKEN:-}
+      # Optional: also send each run's trace to an OTLP tracing backend (docs/adr/0006-tracing.md). Put the values in
+      # .env and remove the # from these lines. Names, timings, tokens and cost are sent; the text and the tools' input
+      # and output only with `[trace] otlp_content = true` in platform.toml. A self-hosted Langfuse, for example:
+      #   OTEL_EXPORTER_OTLP_ENDPOINT=http://langfuse-web:3000/api/public/otel
+      #   OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic%20<base64 of public_key:secret_key>
+      # OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+      # OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-mfactory-worker}
     networks: [platform, sandbox]
     # The image's health check asks the API's port, which a worker does not serve: it would show unhealthy.
     healthcheck:

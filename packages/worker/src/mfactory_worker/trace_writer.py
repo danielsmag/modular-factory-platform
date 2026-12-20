@@ -13,6 +13,10 @@ is masked whole at each write, so a secret that arrived across two flushes is ma
 
 The tokens a model reports are written to the run as they arrive, once for each model turn, with the cost they come to
 at the run's model's price (see ``mfactory_core.pricing``), so a page can show what a run is spending while it goes on.
+
+The writer can also feed an ``export``, the optional OTLP copy of the trace (``otel.py``): the same events, and the
+end of the run. The export is not the trace: an error in it is logged and turns it off for that run, and the run goes
+on.
 """
 
 import logging
@@ -20,7 +24,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 from mfactory_agents import RunEvent, TextDelta, TextDone, TokensUsed, ToolEnded, ToolStarted
 from mfactory_core.jobs import (
@@ -62,6 +66,23 @@ class _Tool:
     started: float
 
 
+class RunExport(Protocol):
+    """A second place a run's trace goes to (see ``otel.py``): told what the agent does, and how the run ended."""
+
+    def __call__(self, event: RunEvent) -> None: ...
+
+    def note(self, text: str) -> None: ...
+
+    def finish(
+        self,
+        status: RunStatus,
+        outcome: str | None,
+        error: str,
+        usage: TokenUsage | None,
+        cost: Decimal | None,
+    ) -> None: ...
+
+
 class TraceWriter:
     """One run's listener. Used from the thread that runs the agent, and finished once."""
 
@@ -73,8 +94,10 @@ class TraceWriter:
         interval: float = FLUSH_SECONDS,
         prices: PriceBook | None = None,
         redactor: Redactor | None = None,
+        export: RunExport | None = None,
     ) -> None:
         self._store = store
+        self._export: RunExport | None = export
         self._run = run
         self._prices: PriceBook = prices or PriceBook()
         self._redact: Redactor = redactor or Redactor()
@@ -95,6 +118,7 @@ class TraceWriter:
     def __call__(self, event: RunEvent) -> None:
         if self._finished:
             return
+        self._to_export(lambda export: export(event))
         try:
             self._handle(event)
         except RunClosedError as e:
@@ -137,6 +161,18 @@ class TraceWriter:
     def _stop(self, error: RunClosedError) -> None:
         log.warning("run %s: %s, so its trace is no longer written", self._run.id, error)
         self._finished = True
+        self._to_export(lambda export: export.finish("failed", None, "the run was ended by a newer try", None, None))
+
+    def _to_export(self, call: Callable[[RunExport], None]) -> None:
+        """Tell the export something. It is a copy of the trace: if it fails, it is dropped and the run goes on."""
+        export = self._export
+        if export is None:
+            return
+        try:
+            call(export)
+        except Exception as e:  # noqa: BLE001 - a tracing backend must never stop the run
+            log.warning("run %s: the OTLP export failed, and is turned off for this run: %s", self._run.id, e)
+            self._export = None
 
     def _append(self, kind: EventKind, data: Mapping[str, Any]) -> int | None:
         """Add an event, or None when the run already holds as many as it keeps (it says so, once, in a last note)."""
@@ -169,6 +205,7 @@ class TraceWriter:
         """Something the platform did in this run, such as a commit or a pull request."""
         if self._finished:
             return
+        self._to_export(lambda export: export.note(text))
         try:
             self._flush_texts()
             self._append("note", {"text": self._redact(text)})
@@ -197,8 +234,9 @@ class TraceWriter:
             log.warning("run %s: cannot write the trace: %s", self._run.id, e)
         self._finished = True
         used: TokenUsage | None = self._usage if self._usage.total else None
+        cost: Decimal | None = None if used is None else self._cost(used)
+        self._to_export(lambda export: export.finish(status, outcome, error, used, cost))
         try:
-            cost = None if used is None else self._cost(used)
             self._store.finish_run(self._run.id, status, outcome=outcome, error=error, usage=used, cost=cost)
         except RunClosedError as e:
             log.warning("run %s: %s, so it is not ended again", self._run.id, e)
