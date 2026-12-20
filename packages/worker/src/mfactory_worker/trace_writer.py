@@ -8,6 +8,9 @@ A page that cannot be told is not worth stopping the agent for: a trace that can
 goes on. A run that is no longer ``running`` (a second worker took the job after this one's claim ran out, and its
 new try ended this one) takes no more writes: the writer stops, and the agent goes on until its save is refused.
 
+Nothing is stored before the run's ``Redactor`` has read it: text, tool arguments and output, notes and errors. A text
+is masked whole at each write, so a secret that arrived across two flushes is masked in the end.
+
 The tokens a model reports are written to the run as they arrive, once for each model turn, with the cost they come to
 at the run's model's price (see ``mfactory_core.pricing``), so a page can show what a run is spending while it goes on.
 """
@@ -33,6 +36,7 @@ from mfactory_core.jobs import (
     clip,
 )
 from mfactory_core.pricing import PriceBook
+from mfactory_core.redact import Redactor
 from mfactory_core.usage import TokenUsage
 
 log = logging.getLogger("mfactory.worker")
@@ -68,10 +72,12 @@ class TraceWriter:
         clock: Callable[[], float] = time.monotonic,
         interval: float = FLUSH_SECONDS,
         prices: PriceBook | None = None,
+        redactor: Redactor | None = None,
     ) -> None:
         self._store = store
         self._run = run
         self._prices: PriceBook = prices or PriceBook()
+        self._redact: Redactor = redactor or Redactor()
         self._clock = clock
         self._interval = interval
         self._texts: dict[int, _Text] = {}
@@ -111,7 +117,7 @@ class TraceWriter:
                     self._write_text(turn, done)
             case ToolStarted(call_id, name, args):
                 self._flush_texts()
-                seq = self._append("tool", _tool_data(call_id, name, args, "running", "", 0.0))
+                seq = self._append("tool", self._tool_data(call_id, name, args, "running", "", 0.0))
                 if seq is not None:
                     self._tools[call_id] = _Tool(seq, name, args, self._clock())
             case ToolEnded(call_id, output, error):
@@ -119,7 +125,7 @@ class TraceWriter:
                 if tool is not None:
                     seconds = self._clock() - tool.started
                     status = "error" if error else "ok"
-                    data = _tool_data(call_id, tool.name, tool.args, status, output, seconds)
+                    data = self._tool_data(call_id, tool.name, tool.args, status, output, seconds)
                     self._store.update(self._run.id, tool.seq, data)
             case TokensUsed(usage):
                 self._usage = usage
@@ -146,7 +152,7 @@ class TraceWriter:
     def _write_text(self, turn: int, item: _Text) -> None:
         if item.written == item.text and item.seq is not None and not item.done:
             return
-        data = {"turn": turn, "text": item.text, "done": item.done}
+        data = {"turn": turn, "text": self._redact(item.text), "done": item.done}
         if item.seq is None:
             item.seq = self._append("text", data)
         else:
@@ -165,7 +171,7 @@ class TraceWriter:
             return
         try:
             self._flush_texts()
-            self._append("note", {"text": text})
+            self._append("note", {"text": self._redact(text)})
         except RunClosedError as e:
             self._stop(e)
         except JobError as e:
@@ -176,11 +182,12 @@ class TraceWriter:
         """End the run. A tool call still waiting for its answer ended with the run, so it is marked as failed."""
         if self._finished:
             return
+        error = self._redact(error)
         try:
             self._flush_texts()
             for call_id, tool in list(self._tools.items()):
                 answer = "The run ended before this tool answered."
-                data = _tool_data(call_id, tool.name, tool.args, "error", answer, 0.0)
+                data = self._tool_data(call_id, tool.name, tool.args, "error", answer, 0.0)
                 self._store.update(self._run.id, tool.seq, data)
             if error:
                 self._append("error", {"text": error})
@@ -198,15 +205,15 @@ class TraceWriter:
         except JobError as e:
             log.warning("run %s: cannot end it in the trace: %s", self._run.id, e)
 
-
-def _tool_data(
-    call_id: str, name: str, args: Mapping[str, Any], status: str, output: str, seconds: float
-) -> dict[str, Any]:
-    return {
-        "call_id": call_id,
-        "name": name,
-        "args": {k: clip(v, MAX_TOOL_OUTPUT_CHARS) if isinstance(v, str) else v for k, v in args.items()},
-        "status": status,
-        "output": clip(output, MAX_TOOL_OUTPUT_CHARS),
-        "seconds": round(seconds, 2),
-    }
+    def _tool_data(
+        self, call_id: str, name: str, args: Mapping[str, Any], status: str, output: str, seconds: float
+    ) -> dict[str, Any]:
+        shown: dict[str, Any] = self._redact.data(args)
+        return {
+            "call_id": call_id,
+            "name": name,
+            "args": {k: clip(v, MAX_TOOL_OUTPUT_CHARS) if isinstance(v, str) else v for k, v in shown.items()},
+            "status": status,
+            "output": clip(self._redact(output), MAX_TOOL_OUTPUT_CHARS),
+            "seconds": round(seconds, 2),
+        }

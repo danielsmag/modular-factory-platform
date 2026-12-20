@@ -40,9 +40,11 @@ from mfactory_core.github import NewTreeEntry, PullRequest
 from mfactory_core.jobs import IssueRef, Job, JobFile, JobStoreState, Run, input_text, move, start
 from mfactory_core.pipes import Pipeline, load_pipes
 from mfactory_core.projects import Subscription
+from mfactory_core.redact import Redactor
 from mfactory_core.usage import TokenUsage
 from mfactory_sandbox import Workspaces, make_server
 from mfactory_worker import SandboxClient, SandboxError, Worker, WorkerSettings
+from mfactory_worker.trace_writer import TraceWriter
 from mfactory_worker.workspace_runs import WorkspaceRuns
 
 
@@ -233,6 +235,25 @@ def test_the_tokens_and_cost_of_a_run_are_kept_while_it_goes_on(tmp_path: Path) 
         TokenUsage(2000, 500, cache_read_tokens=1200),
         Decimal("0.006720"),
     )
+
+
+def test_a_secret_never_reaches_the_trace() -> None:
+    key, token = "known-model-key-1234", "ghp_" + "a1B2c3D4e5" * 3
+    traces = MemoryTraceStore()
+    run = traces.start_run(1, step="spec", visit=1, attempt=1, agent="spec", model="m", worker="w1")
+    writer = TraceWriter(traces, run, redactor=Redactor([key]))
+
+    writer(ToolStarted("c1", "run", {"command": f"curl -H 'Authorization: Bearer {key}'"}))
+    writer(ToolEnded("c1", f"KEY={key}\nTOKEN={token}\n"))
+    for part in ("The key is known-mod", "el-key-1234, ok."):  # a secret that arrives in two pieces
+        writer(TextDelta(0, part))
+    writer(TextDone(0))
+    writer.note(f"pushed with {token}")
+    writer.finish("failed", error=f"401 for {key}")
+
+    kept = str([(e.kind, e.data) for e in traces.events(run.id)]) + str(traces.run(run.id))
+    assert key not in kept and token not in kept
+    assert kept.count("[secret]") >= 6
 
 
 # ---- an agent that works on the job's repository ----
