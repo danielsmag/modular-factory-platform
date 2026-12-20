@@ -13,6 +13,9 @@ dependencies = [
     "mfactory-agents[run]",
     "mfactory-connections",
     "mfactory-core",
+    # The optional OTLP export of a run's trace (otel.py). Imported only when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+    "opentelemetry-sdk",
+    "opentelemetry-exporter-otlp-proto-http",
 ]
 
 [project.scripts]
