@@ -7,7 +7,6 @@ import { dagLegend, dagView, DAG_STATES } from "../lib/dag";
 import { elapsed as elapsedClock } from "../lib/format";
 import { renderMarkdown, splitHeader } from "../lib/markdown";
 import { refresh as refreshAgentData } from "../views/agent-data";
-import { agentKeysView, refresh as refreshAgentKeys } from "../views/agent-keys";
 import { agentRoute, agentsView } from "../views/agents";
 import { connectionsView, isEditingConnection } from "../views/connections";
 import { evalRoute, evalsView } from "../views/evals";
@@ -3458,86 +3457,6 @@ function jobsView(id, projectId) {
   ];
 }
 
-// ---- config ----
-function configRows(rows) {
-  const q = state.query.trim().toLowerCase();
-  // A pipeline's steps are shown with the pipeline, from its YAML file.
-  return rows.filter((r) => !/^steps\./.test(String(r.key)) && !/^run\.(start|escalate_to)$/.test(String(r.key))).filter((r) => (state.source === "all" || r.source === state.source) && (!q || String(r.key).toLowerCase().includes(q) || JSON.stringify(r.value).toLowerCase().includes(q)));
-}
-function configTable(rows) {
-  if (!rows) return el("div", { class: "empty", text: "No config has been written for this project yet." });
-  const shown = configRows(rows);
-  if (!shown.length) return el("div", { class: "empty", text: "No setting matches." });
-  return el("div", { class: "scroll" }, el("table", {},
-    el("thead", {}, el("tr", {}, ["Key", "Value", "Source"].map((t) => el("th", { scope: "col", text: t })))),
-    el("tbody", {}, shown.map((r) => el("tr", {}, el("td", { class: "mono", text: r.key }), el("td", { class: "mono wrap", text: JSON.stringify(r.value) }),
-      el("td", {}, el("span", { class: "src" + (r.source === "factory.toml" ? " mine" : ""), text: r.source })))))));
-}
-function sourceFilters(rows) {
-  const sources = ["all", ...new Set(configRows(rows || []).map((r) => r.source).filter((source) => source))];
-  return el("div", { class: "filters", role: "group", "aria-label": "Source" }, sources.map((s) => el("button", {
-    type: "button", "aria-pressed": String(state.source === s), text: s, onclick: () => { state.source = s; render(); },
-  })));
-}
-// ---- config: the pipelines (YAML files), then factory.toml's settings ----
-function configPipelines(project) {
-  const info = project ? project.pipelines : state.pipelines;
-  const list = project ? pipelinesOf(project) : staticPipelines();
-  const holder = "cfgPipe";
-  const name = pickedPipeline(holder, list);
-  const chosen = list.find((p) => p.name === name) || null;
-  const files = (info && info.files) || [];
-  const problems = (info && info.problems) || [];
-  const mine = jobs().filter((job) => !project || job.project === project.id);
-  const tab = state.cfgTab || "dag";
-  const head = el("div", { class: "head" },
-    el("div", {}, el("h2", { text: "Pipelines" }),
-      el("p", { class: "sub" }, list.length + " pipe" + (list.length === 1 ? "" : "s") + " in ",
-        el("code", { text: ((info && info.folder) || "factory/pipes") + "/" }),
-        info && info.default ? el("span", {}, " · jobs run ", el("code", { text: info.default }), " unless told otherwise") : info && info.ask ? " · no [run].pipe: /mfactory run asks which one" : null)),
-    problems.length ? el("span", { class: "pill st-failed" }, el("i", { class: "dot" }), problems.length + " problem" + (problems.length === 1 ? "" : "s")) : el("span", { class: "pill st-success" }, el("i", { class: "dot" }), "valid"));
-  const rows = list.map((p) => {
-    const errs = problems.filter((m) => p.file && m.startsWith(p.file));
-    const count = mine.filter((job) => (job.pipeline || "default") === p.name).length;
-    const on = chosen && chosen.name === p.name;
-    return el("button", {
-      type: "button", class: "pcard" + (on ? " on" : ""), "aria-pressed": String(!!on), "data-focus": "cfgpipe:" + p.name,
-      onclick: () => { state[holder] = p.name; prefs.set("mfactory." + holder, p.name); render(); },
-    },
-      el("div", { class: "pc-top" }, el("span", { class: "mono name", text: p.name }),
-        info && info.default === p.name ? el("span", { class: "chip", text: "default" }) : null,
-        errs.length ? el("span", { class: "pill st-failed" }, el("i", { class: "dot" }), String(errs.length)) : null),
-      el("div", { class: "dim", text: p.description || "No description" }),
-      el("div", { class: "pc-meta mono dim" },
-        el("span", { text: p.file === "built-in" ? "built-in" : p.file || "" }),
-        p.extends ? el("span", { text: "extends " + p.extends }) : null,
-        el("span", { text: (p.graph && p.graph.steps ? p.graph.steps.filter((s) => s.enabled !== false).length : p.steps || 0) + " steps" }),
-        el("span", { text: count + " jobs" })));
-  });
-  const broken = files.filter((f) => f.errors && f.errors.length && !list.some((p) => p.file === f.path));
-  broken.forEach((f) => rows.push(el("div", { class: "pcard bad" }, el("div", { class: "pc-top" }, el("span", { class: "mono name", text: f.path }),
-    el("span", { class: "pill st-failed" }, el("i", { class: "dot" }), "not loaded")), el("div", { class: "dim", text: f.errors[0] }))));
-  let detail = el("div", { class: "notice", text: "Pick a pipe." });
-  if (chosen) {
-    const fileErrors = problems.filter((m) => !chosen.file || m.startsWith(chosen.file) || m.includes('"' + chosen.name + '"'));
-    const tabButton = (id, label) => el("button", {
-      type: "button", role: "tab", "aria-selected": String(tab === id), "aria-pressed": tab === id ? "true" : "false", "data-focus": "cfgtab:" + id,
-      onclick: () => { state.cfgTab = id; render(); },
-    }, label);
-    const body = tab === "yaml" ? (chosen.yaml ? yamlView(chosen.yaml) : el("p", { class: "dim", text: "No YAML for this pipe." }))
-      : tab === "errors" ? (fileErrors.length ? el("ul", { class: "problems" }, fileErrors.map((m) => el("li", { class: "mono wrap", text: m }))) : el("p", { class: "good", text: "No problems. The file matches the schema and the graph is sound." }))
-      : chosen.graph && Array.isArray(chosen.graph.steps)
-        ? el("div", {}, dagView(chosen.graph, { counts: (s) => mine.filter((j) => (j.pipeline || "default") === chosen.name && j.step === s).length, zoomKey: "cfg:" + (project ? project.id : "") + ":" + chosen.name, label: "Pipe " + chosen.name }), dagLegend(false))
-        : el("div", { class: "notice", text: "This pipe could not be drawn." });
-    detail = el("div", { class: "pdetail" },
-      el("div", { class: "head" }, el("div", {}, el("h3", { class: "mono", text: chosen.name }),
-        el("div", { class: "dim mono", text: (chosen.file || "") + (chosen.graph ? " · start " + chosen.graph.start + " · escalate to " + chosen.graph.escalate_to : "") })),
-        el("div", { class: "tabs", role: "tablist", "aria-label": "Pipe view" }, tabButton("dag", "DAG"), tabButton("yaml", "YAML"), tabButton("errors", "Problems" + (fileErrors.length ? " (" + fileErrors.length + ")" : "")))),
-      body);
-  }
-  return el("div", { class: "panel pipes" }, head, info && info.legacy ? el("p", { class: "notice", text: "factory.toml still has [steps.*]: they override the default pipe. Run `mfactory migrate pipes` to move them to YAML." }) : null,
-    el("div", { class: "pipes-body" }, el("div", { class: "pcards" }, rows), detail));
-}
 function projects() {
   if (!state.workspace) {
     return [el("h1", { text: "Projects" }), el("div", { class: "notice", text: "This server shows one project. Projects come from a home repository: run the platform with docker compose up in one, or set MFACTORY_HOME." })];
@@ -3570,59 +3489,18 @@ function pipeProblems() {
     .filter((found) => found.problems.length);
 }
 function pipeBanner(view) {
-  // Settings lists every problem in its pipes panel, so the banner shows on the other views.
-  if (view === "config") return null;
   const found = pipeProblems();
   if (!found.length) return null;
   const total = found.reduce((sum, item) => sum + item.problems.length, 0);
   const first = found[0];
   return el("div", { class: "banner bad", "aria-label": "Pipe problems" },
     el("div", {}, el("strong", { text: total + " pipe problem" + (total === 1 ? "" : "s") }),
-      el("span", { text: ". A pipe with a problem does not run. " }),
-      el("a", { href: "#/config", text: "See them in Settings" }), el("span", { text: "." })),
+      el("span", { text: ". A pipe with a problem does not run." })),
     el("div", { class: "mono wrap dim", text: (first.who ? first.who + ": " : "") + first.problems[0] }));
 }
-function settingsTab() {
-  const tab = location.hash.replace(/^#\/?/, "").split("/")[1];
-  return tab === "connections" || tab === "agents" ? tab : "general";
-}
-function settingsTabs() {
-  const tab = settingsTab();
-  const button = (id, label) => el("button", {
-    type: "button", role: "tab", "aria-selected": String(tab === id), "aria-pressed": tab === id ? "true" : "false", "data-focus": "settab:" + id,
-    onclick: () => { location.hash = id === "general" ? "#/config" : "#/config/" + id; },
-  }, label);
-  return el("div", { class: "tabs settings-tabs", role: "tablist", "aria-label": "Settings" }, button("general", "Pipes and settings"), button("connections", "Connections"), button("agents", "Agents"));
-}
+// Settings is the connections page.
 function configView() {
-  if (settingsTab() === "connections") return [el("h1", { text: "Settings" }), settingsTabs(), ...connectionsView(render)];
-  if (settingsTab() === "agents") return [el("h1", { text: "Settings" }), settingsTabs(), ...agentKeysView(render)];
-  const [title, ...rest] = generalSettings();
-  return [title, settingsTabs(), ...rest];
-}
-function generalSettings() {
-  const intro = [
-    el("h1", { text: "Settings" }),
-    el("p", { class: "sub", text: "The pipes, YAML files in factory/pipes/ with a JSON Schema, and factory/factory.toml merged over the defaults" }),
-  ];
-  if (!state.workspace) {
-    if (!state.config) return [el("h1", { text: "Settings" }), el("p", { class: "sub", text: "Loading…" })];
-    return intro.concat([configPipelines(null), el("h2", { class: "block-title", text: "Settings" }), sourceFilters(state.config), el("div", { class: "panel" }, configTable(state.config))]);
-  }
-  const projects = visibleProjects();
-  if (!projects.length) return intro.concat([el("p", { class: "kempty", text: "No projects yet." })]);
-  const allRows = projects.flatMap((project) => project.config || []);
-  projects.forEach((project) => {
-    if (projects.length > 1) intro.push(el("h2", { class: "block-title", text: project.name || project.id }));
-    if (project.error) intro.push(el("p", { class: "error", text: String(project.error) }));
-    intro.push(configPipelines(project));
-  });
-  intro.push(el("h2", { class: "block-title", text: "Settings" }), el("p", { class: "sub", text: "factory.toml merged over the defaults, and where each value comes from" }), sourceFilters(allRows));
-  projects.forEach((project) => {
-    if (projects.length > 1) intro.push(el("h3", { class: "block-title", text: project.name || project.id }));
-    intro.push(el("div", { class: "panel" }, configTable(project.config)));
-  });
-  return intro;
+  return [el("h1", { text: "Settings" }), ...connectionsView(render)];
 }
 
 // ---- shell ----
@@ -3886,9 +3764,8 @@ function render() {
   if (!(view === "jobs" && id)) state.jobNode = null;
   document.querySelectorAll("[data-view]").forEach((a) => {
     // A link can stand for more than one view: the Agents entry is current on the Evals page too.
-    // A Settings flyout link (data-tab) is current only on its own tab.
     const views = (a.dataset.views || a.dataset.view).split(" ");
-    const current = views.includes(view) && (!a.dataset.tab || a.dataset.tab === settingsTab());
+    const current = views.includes(view);
     if (current) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
   paintLive();
@@ -4185,7 +4062,6 @@ export function start() {
   });
   window.addEventListener("hashchange", () => {
     if (route().view === "config") refresh();
-    if (route().view === "config" && settingsTab() === "agents") refreshAgentKeys(); // a connection just made shows at once
     if (state.jiraPicker && route().view !== "board") { state.jiraPicker = null; renderPicker(); }
     render();
     refreshFeeds(false);
@@ -4200,7 +4076,6 @@ export function start() {
   setInterval(() => {
     const view = route().view;
     if (view === "agents" || view === "evals") refreshAgentData();
-    if (view === "config" && settingsTab() === "agents") refreshAgentKeys();
     if (view === "jobs" || view === "overview") refreshJobData();
   }, REFRESH_MS);
   setInterval(paintLive, 1000);
