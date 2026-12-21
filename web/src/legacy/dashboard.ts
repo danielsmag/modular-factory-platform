@@ -15,6 +15,7 @@ import { refresh as refreshJobData } from "../views/job-data";
 import { bindFilePanes, bindShellResize } from "../lib/pane-resize";
 import { displayStatus, isEditingJob, jobFilesSidebar, jobsRoute, jobsView as jobListView, overviewJobs } from "../views/jobs";
 import { filesSidebar, pipelineRoute, pipelinesView } from "../views/pipelines";
+import { searchIcon } from "../lib/table-box";
 import { homeBanner, projectsView } from "../views/projects";
 // Everything shown here may come from a GitHub issue, so no markup is ever built
 // from strings: nodes are created one by one and text goes in as text.
@@ -223,7 +224,20 @@ function matches(job) {
 }
 function visibleProjects() {
   if (!state.workspace) return [];
+  // A bundle's own page shows that bundle whatever the bundle filter says: its Trackers are this bundle's.
+  const own = bundlePage();
+  if (own) return state.projects.filter((project) => project.bundle === own);
   return state.projects.filter((project) => inChoice(project));
+}
+// The bundle whose page is open (#/bundles/<name>), or "".
+function bundlePage() {
+  if (!/^#\/?bundles\//.test(location.hash)) return "";
+  const at = bundleRoute(location.hash);
+  return at.kind === "bundle" ? at.name : "";
+}
+// Whether the page shows the Trackers board: its own view, or the Trackers box of a bundle's page.
+function onBoard() {
+  return route().view === "board" || (route().view === "bundles" && bundlePage() !== "");
 }
 // The bundle filter: "all", a bundle's name, or NO_BUNDLE for the projects that no bundle declares.
 function inChoice(project) {
@@ -261,18 +275,22 @@ function jobs() {
 }
 // The jobs the platform keeps in its database (/api/v1/jobs), in the shape the Overview draws: the same list the
 // Jobs page shows. The older jobs() above are what a project's own files say, and know nothing of them.
+// A job of the platform's own index as the Overview and Trackers code reads it.
+function platformJob(job) {
+  return {
+    id: job.project + " #" + job.number, href: "#/jobs/" + job.id, project: job.project, projectName: job.project,
+    title: job.title, step: job.step, status: displayStatus(job), pipeline: job.pipe, reason: job.note,
+    issue: job.issue ? String(job.issue.number) : "", author: job.issue ? job.issue.author : "", tracker: job.issue ? "github" : "manual",
+    pr: job.pr ? job.pr.number : null, pr_url: job.pr ? job.pr.url : null,
+    created_at: job.created_at, finished_at: job.finished_at,
+    waiting: job.status === "waiting" ? { who: null } : null,
+  };
+}
 function platformJobs() {
   const shown = new Set(visibleProjects().map((project) => project.id));
   return overviewJobs(render)
     .filter((job) => !state.workspace || shown.has(job.project))
-    .map((job) => ({
-      id: job.project + " #" + job.number, href: "#/jobs/" + job.id, project: job.project, projectName: job.project,
-      title: job.title, step: job.step, status: displayStatus(job), pipeline: job.pipe, reason: job.note,
-      issue: job.issue ? String(job.issue.number) : "", author: job.issue ? job.issue.author : "", tracker: job.issue ? "github" : "manual",
-      pr: job.pr ? job.pr.number : null, pr_url: job.pr ? job.pr.url : null,
-      created_at: job.created_at, finished_at: job.finished_at,
-      waiting: job.status === "waiting" ? { who: null } : null,
-    }));
+    .map(platformJob);
 }
 function queueMatches(row) {
   const q = state.query.trim().toLowerCase();
@@ -1524,25 +1542,58 @@ function columnStrip(key, cols, renderOne, prefer, extra) {
       el("button", { type: "button", text: "Next", disabled: index === cols.length - 1, onclick: () => go(index + 1) })),
     el("div", { class: "kanban single" + (extra ? " " + extra : ""), "data-scroll-key": key }, renderOne(cols[index], index)));
 }
-function board() {
-  const all = jobs();
-  const shown = all.filter(matches);
+// The Trackers board for the projects in view: Jira, GitHub issues and the factory's own jobs.
+function boardBlocks(all, shown) {
   const cols = boardColumns(all);
   const prefer = cols.findIndex((col) => col.cls === "human" && shown.some((job) => col.steps.includes(job.step)));
   const kanban = () => (cols.length
     ? columnStrip("factory", cols, (col) => column(col, shown), prefer)
     : el("p", { class: "kempty", text: state.workspace && !state.projects.length ? "No projects yet." : "No jobs yet." }));
+  const projects = visibleProjects();
+  const nodes = [];
+  if (projects.length) nodes.push(jiraBlock(projects), githubBlock(projects));
+  nodes.push(blockSection("factory", "Factory", shown.length + " of " + all.length, [],
+    () => [...problemLines(), nowPanel(shown), kanban()]));
+  return nodes;
+}
+function board() {
+  const all = jobs();
+  const shown = all.filter(matches);
   const head = (count) => el("div", { class: "head" },
     el("div", {}, el("h1", { text: "Trackers" }), el("p", { class: "sub", text: boardSub() })),
     count ? el("span", { class: "src", text: count }) : null);
   // Files served without the dashboard's server have no Jira or GitHub routes: the factory alone.
-  if (!state.workspace) return withDrawer([head(shown.length + " of " + all.length), ...problemLines(), nowPanel(shown), kanban()]);
-  const projects = visibleProjects();
-  const nodes = [head(null)];
-  if (projects.length) nodes.push(jiraBlock(projects), githubBlock(projects));
-  nodes.push(blockSection("factory", "Factory", shown.length + " of " + all.length, [],
-    () => [...problemLines(), nowPanel(shown), kanban()]));
-  return withDrawer(nodes);
+  if (!state.workspace) {
+    const cols = boardColumns(all);
+    const prefer = cols.findIndex((col) => col.cls === "human" && shown.some((job) => col.steps.includes(job.step)));
+    const kanban = cols.length
+      ? columnStrip("factory", cols, (col) => column(col, shown), prefer)
+      : el("p", { class: "kempty", text: "No jobs yet." });
+    return withDrawer([head(shown.length + " of " + all.length), ...problemLines(), nowPanel(shown), kanban]);
+  }
+  return withDrawer([head(null), ...boardBlocks(all, shown)]);
+}
+// The Trackers box on a bundle's page: the same blocks, for that bundle's projects only, with its own search on
+// top. The search is the dashboard's filter, so the top bar and this one show one text.
+function bundleTrackers() {
+  const all = jobs();
+  const shown = all.filter(matches);
+  const top = document.getElementById("search");
+  const bar = el("div", { class: "tbox-bar" },
+    el("h3", { class: "tbox-title" }, "Trackers", el("span", { class: "dim bundle-count", text: shown.length + " of " + all.length + " jobs" })),
+    el("div", { class: "tbox-tools" },
+      el("label", { class: "tbox-search" }, searchIcon(),
+        el("input", {
+          type: "search", class: "tbox-input", placeholder: "Search issues and jobs", value: state.query, "aria-label": "Search this bundle's trackers",
+          "data-focus": "bundle-trackers-search",
+          oninput: (event) => {
+            state.query = event.target.value;
+            if (top) top.value = state.query;
+            render();
+          },
+        }))));
+  return [el("section", { class: "panel flush tbox trackers-box", "aria-label": "Trackers" }, bar, el("div", { class: "trackers-body" }, boardBlocks(all, shown))), drawer()]
+    .filter((node) => node);
 }
 function withDrawer(nodes) {
   const panel = drawer();
@@ -1712,7 +1763,7 @@ function drawSoon() {
   drawQueued = true;
   const draw = () => {
     drawQueued = false;
-    if (route().view === "board") render();
+    if (onBoard()) render();
   };
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(draw);
   else setTimeout(draw, 0);
@@ -1729,7 +1780,7 @@ async function loadFeed(holder, key, url) {
 }
 // Read the feeds that are open and old, or all of them with `force`. `only` limits it to one block.
 function refreshFeeds(force, only) {
-  if (!state.workspace || route().view !== "board") return;
+  if (!state.workspace || !onBoard()) return;
   const now = Date.now();
   const due = (entry) => force || !entry || now - entry.at >= FEED_MS;
   visibleProjects().forEach((project) => {
@@ -2208,27 +2259,6 @@ function spineNames(graph) {
   if ((graph.end_states || []).includes("done") && !spine.includes("done")) spine.push("done");
   return spine;
 }
-function trackerSources(all) {
-  const projects = state.workspace ? visibleProjects() : [null];
-  const rows = [];
-  for (const project of projects) {
-    const listed = project
-      ? (project.trackers && project.trackers.length ? project.trackers : (project.tracker ? [project.tracker] : []))
-      : ((state.index && state.index.trackers && state.index.trackers.length) ? state.index.trackers : (state.index && state.index.tracker ? [state.index.tracker] : []));
-    const mine = project ? all.filter((job) => job.project === project.id) : all;
-    for (const source of listed || []) {
-      if (!source || !source.kind) continue;
-      const on = mine.filter((job) => (job.tracker || trackerOfKey(job.issue)) === source.kind);
-      const open = on.filter((job) => !["done", "rejected"].includes(statusOf(job))).length;
-      const queued = on.filter((job) => statusOf(job) === "queued" || statusOf(job) === "waiting").length;
-      rows.push({
-        kind: source.kind, label: source.label || source.kind, note: source.enqueue || "",
-        open, queued, project: project ? (project.name || project.id) : "",
-      });
-    }
-  }
-  return rows;
-}
 function touchedAt(job) {
   return job.updated_at || job.finished_at || job.entered_at || job.created_at;
 }
@@ -2392,7 +2422,6 @@ function overview() {
       el("span", { class: "flow-n", text: String(count) }));
     return index ? [el("span", { class: "flow-arrow", "aria-hidden": "true", text: "→" }), node] : [node];
   })) : el("p", { class: "dim", text: "No pipe yet." });
-  const sources = trackerSources(all);
   const tools = state.workspace ? [...new Set(visibleProjects().flatMap((project) => project.tools || []))] : ((state.index && state.index.tools) || []);
   const version = state.workspace ? workspaceFoot() : (state.index ? "factory " + state.index.version : "");
   const fresh = state.workspace
@@ -2415,16 +2444,6 @@ function overview() {
   const stepBlock = stepRows.length
     ? el("div", { class: "tele-steps" }, el("div", { class: "dim", text: split.priced ? "Cost by step" : "Time by step" }), stepRows)
     : null;
-  const trackerBlock = sources.length
-    ? sources.map((source) => el("div", { class: "tracker-row" },
-      el("span", { class: "tracker-mark" + (source.kind === "jira" ? " jira" : ""), text: source.kind === "github" ? "gh" : source.kind.slice(0, 4) }),
-      el("div", { class: "tracker-main" },
-        el("div", { class: "name", text: source.label + (source.project && many ? " · " + source.project : "") }),
-        source.note ? el("div", { class: "note", text: source.note }) : null),
-      el("div", { class: "tracker-nums" },
-        el("div", { text: source.open + " open" }),
-        el("div", { text: source.queued + " queued" }))))
-    : el("p", { class: "dim", text: "No tracker in the index yet." });
   return [el("div", { class: "hub" },
     el("div", { class: "hub-title" },
       el("div", { class: "hub-title-row" }, el("h1", { text: "Overview" })),
@@ -2461,9 +2480,6 @@ function overview() {
         el("a", { class: "ext", href: "#/pipeline", text: "Graph" })),
       flow),
     el("div", { class: "hub-bottom" },
-      el("section", { class: "panel", "aria-label": "Trackers" },
-        el("div", { class: "head" }, el("h2", { text: "Trackers" }), el("a", { class: "ext", href: "#/board", text: "Trackers" })),
-        trackerBlock),
       el("section", { class: "panel", "aria-label": "Runtime" },
         el("div", { class: "head" }, el("h2", { text: "Runtime" }), fresh ? el("span", { class: "mono dim", text: "index " + ago(fresh) }) : null),
         planCards(),
@@ -3628,7 +3644,7 @@ async function refreshPlanner() {
     state.planner = body;
     paintPlannerBadge();
     notifyNew(body);
-    if (changed && (route().view === "planner" || route().view === "board" || route().view === "overview")) render();
+    if (changed && (route().view === "planner" || onBoard() || route().view === "overview")) render();
   } catch (error) {}
 }
 function plannerFlag(project, issue) {
@@ -3720,7 +3736,7 @@ function paintLive() {
   paintNowElapsed();
 }
 function paintNowElapsed() {
-  if (route().view !== "board") return;
+  if (!onBoard()) return;
   document.querySelectorAll(".now-elapsed[data-started]").forEach((node) => {
     const started = time(node.getAttribute("data-started"));
     if (!started) {
@@ -3815,12 +3831,12 @@ function render() {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = workspaceFoot();
     document.title = "factory · " + workspaceTitle();
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "bundles" ? bundlesView(bundleRoute(location.hash), { rerender: render, filesClosed: !filesOpen(), openFiles: () => setFilesOpen(true) }) : view === "agents" ? agents() : view === "evals" ? evals() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "bundles" ? bundlesView(bundleRoute(location.hash), { rerender: render, filesClosed: !filesOpen(), openFiles: () => setFilesOpen(true), trackers: bundleTrackers }) : view === "agents" ? agents() : view === "evals" ? evals() : board();
   } else {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = `factory ${state.index.version} · ${state.index.tools.join(", ")}`;
     document.title = `factory · ${state.index.repo}`;
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "bundles" ? bundlesView(bundleRoute(location.hash), { rerender: render, filesClosed: !filesOpen(), openFiles: () => setFilesOpen(true) }) : view === "agents" ? agents() : view === "evals" ? evals() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "bundles" ? bundlesView(bundleRoute(location.hash), { rerender: render, filesClosed: !filesOpen(), openFiles: () => setFilesOpen(true), trackers: bundleTrackers }) : view === "agents" ? agents() : view === "evals" ? evals() : board();
   }
   const banners = ready ? [homeBanner(state.homeProblems, view), pipeBanner(view)].filter(Boolean) : [];
   if (banners.length) content = [...banners, ...content];
@@ -3849,7 +3865,7 @@ async function load(path) {
 }
 function activityView() {
   const view = route().view;
-  return view === "board" || (view === "jobs" && !!(state.drawer && state.drawer.inline));
+  return onBoard() || (view === "jobs" && !!(state.drawer && state.drawer.inline));
 }
 function openJob() {
   if (!state.drawer || !activityView()) return null;
@@ -3860,7 +3876,7 @@ function refetchDrawer() {
   if (open && state.drawer.path) fetchDrawer(open, state.drawer.path);
 }
 async function refreshNow() {
-  if (route().view !== "board") return;
+  if (!onBoard()) return;
   const seq = (state.nowSeq = (state.nowSeq || 0) + 1);
   let list = [];
   try {
@@ -3887,7 +3903,7 @@ async function refreshNow() {
   const before = nowPanelKey();
   state.now = next;
   state.nowSeen = seen;
-  if (route().view !== "board" || before === nowPanelKey()) return;
+  if (!onBoard() || before === nowPanelKey()) return;
   render();
 }
 function focusToken(node) {
@@ -4081,14 +4097,14 @@ export function start() {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); search.focus(); search.select(); }
     else if (e.key === "Escape" && state.jiraPicker) { e.preventDefault(); closePicker(); }
     else if (e.key === "Escape" && document.activeElement === search) { search.value = ""; state.query = ""; search.blur(); render(); }
-    else if (e.key === "Escape" && state.drawer && route().view === "board") closeDrawer();
+    else if (e.key === "Escape" && state.drawer && onBoard()) closeDrawer();
   });
   window.addEventListener("hashchange", () => {
     if (route().view === "config") refresh();
-    if (state.jiraPicker && route().view !== "board") { state.jiraPicker = null; renderPicker(); }
+    if (state.jiraPicker && !onBoard()) { state.jiraPicker = null; renderPicker(); }
     render();
     refreshFeeds(false);
-    if (route().view === "board") refreshNow();
+    if (onBoard()) refreshNow();
   });
   if (typeof matchMedia !== "undefined") matchMedia("(max-width: 700px)").addEventListener("change", () => render());
   render();

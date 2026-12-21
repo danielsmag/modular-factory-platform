@@ -4,6 +4,9 @@
 //   #/bundles                      a table of every bundle
 //   #/bundles/<name>               one bundle's properties
 //   #/bundles/<name>/file/<path>   one file of the bundle's folder
+// Every table sits in a box with its bar on top, as in Lens: the title and count on the left, a search box and
+// filter dropdowns on the right. A bundle's page also has a Trackers box: only the trackers of its own projects,
+// with the open and queued jobs of that bundle (the dashboard hands it over as `options.trackers`).
 // The second sidebar shows each bundle's folder as a tree, so a file is one click away. A connection links to
 // Settings → Connections, and one that is not saved is shown as a problem: a job of the bundle's projects is
 // refused rather than run on another connection.
@@ -11,6 +14,7 @@ import { codeView, isYaml } from "../lib/code";
 import { el } from "../lib/dom";
 import { fileTree } from "../lib/file-tree";
 import { isMarkdown, mdMode, mdModeBar, mdPreview } from "../lib/markdown-view";
+import { tableBox } from "../lib/table-box";
 
 type Role = { role: string; conn_id: string; exists: boolean | null };
 type BundlePipe = { name: string; description: string; file: string; extends: string | null };
@@ -36,6 +40,8 @@ export type BundleRoute =
 
 export type BundleOptions = {
   rerender: () => void;
+  /** The Trackers box for the bundle whose page is open: the dashboard's board, for that bundle's projects. */
+  trackers: () => HTMLElement[];
   /** Whether the files sidebar is closed, and how to open it. */
   filesClosed: boolean;
   openFiles: () => void;
@@ -134,10 +140,14 @@ function pipesCell(bundle: Bundle): HTMLElement {
       : null);
 }
 
-function table(listing: Listing): HTMLElement {
+function problemCount(bundle: Bundle): number {
+  return bundle.pipe_problems.length + bundle.connections.filter((c) => c.exists === false).length;
+}
+
+function table(bundles: Bundle[]): HTMLElement {
   return el("div", { class: "scroll" }, el("table", { class: "proj-table" },
     el("thead", {}, el("tr", {}, ["Bundle", "Projects", "Pipes", "Connections"].map((t) => el("th", { scope: "col", text: t })))),
-    el("tbody", {}, listing.bundles.map((bundle) => el("tr", {},
+    el("tbody", {}, bundles.map((bundle) => el("tr", {},
       el("td", {}, el("a", { class: "proj-name plink", href: bundleHref(bundle.name), text: bundle.name }),
         bundle.description ? el("div", { class: "dim", text: bundle.description }) : null,
         el("div", { class: "dim mono", text: bundle.file })),
@@ -147,6 +157,22 @@ function table(listing: Listing): HTMLElement {
       el("td", {}, connectionCell(bundle)))))));
 }
 
+function listBox(listing: Listing, options: BundleOptions): HTMLElement {
+  return tableBox<Bundle>({
+    id: "bundles", title: "Bundles", items: listing.bundles, rerender: options.rerender,
+    empty: "No bundles yet. Add a folder to bundles/ in the home repository.",
+    text: (b) => [b.name, b.description, b.file, b.default_pipe ?? "", ...b.projects.flatMap((p) => [p.name, p.repo]),
+      ...b.pipes.map((p) => p.name), ...b.connections.flatMap((c) => [c.role, c.conn_id])].join(" "),
+    picks: [
+      { key: "project", label: "Project", all: "All projects", values: (b) => b.projects.map((p) => p.name) },
+      { key: "pipe", label: "Pipe", all: "All pipes", values: (b) => b.pipes.map((p) => p.name) },
+      { key: "connection", label: "Connection", all: "All connections", values: (b) => b.connections.map((c) => c.conn_id) },
+      { key: "state", label: "State", all: "Any state", values: (b) => [problemCount(b) ? "with problems" : "healthy"] },
+    ],
+    table,
+  });
+}
+
 // ---- one bundle ----
 function filesButton(options: BundleOptions): HTMLElement | null {
   if (!options.filesClosed) return null;
@@ -154,9 +180,10 @@ function filesButton(options: BundleOptions): HTMLElement | null {
 }
 
 function section(title: string, count: number | null, ...kids: (Node | null)[]): HTMLElement {
-  return el("section", { class: "panel bundle-section" },
-    el("h3", { class: "block-title" }, title, count === null ? null : el("span", { class: "dim bundle-count", text: String(count) })),
-    ...kids);
+  return el("section", { class: "panel flush tbox", "aria-label": title },
+    el("div", { class: "tbox-bar" },
+      el("h3", { class: "tbox-title" }, title, count === null ? null : el("span", { class: "dim bundle-count", text: String(count) }))),
+    el("div", { class: "tbox-pad" }, ...kids));
 }
 
 function relative(bundle: Bundle, file: string): string {
@@ -178,34 +205,45 @@ function propertiesPanel(bundle: Bundle): HTMLElement {
   return section("Properties", null, el("dl", { class: "kv bundle-kv" }, rows.flatMap(([key, value]) => [el("dt", { text: key }), el("dd", {}, value)])));
 }
 
-function projectsPanel(bundle: Bundle): HTMLElement {
-  return section("Projects", bundle.projects.length, bundle.projects.length
-    ? el("div", { class: "scroll" }, el("table", { class: "proj-table" },
+function projectsPanel(bundle: Bundle, options: BundleOptions): HTMLElement {
+  return tableBox({
+    id: `bundle:${bundle.name}:projects`, title: "Projects", items: bundle.projects, rerender: options.rerender,
+    empty: "No projects.", text: (p) => `${p.name} ${p.repo}`,
+    table: (shown) => el("div", { class: "scroll" }, el("table", { class: "proj-table" },
       el("thead", {}, el("tr", {}, ["Project", "Repository"].map((t) => el("th", { scope: "col", text: t })))),
-      el("tbody", {}, bundle.projects.map((p) => el("tr", {},
+      el("tbody", {}, shown.map((p) => el("tr", {},
         el("td", {}, el("a", { class: "mono plink", href: "#/projects", text: p.name })),
-        el("td", { class: "mono", text: p.repo }))))))
-    : el("p", { class: "dim", text: "No projects." }));
+        el("td", { class: "mono", text: p.repo })))))),
+  });
 }
 
-function connectionsPanel(bundle: Bundle): HTMLElement {
-  return section("Connections", bundle.connections.length, bundle.connections.length
-    ? el("div", { class: "scroll" }, el("table", { class: "proj-table" },
+function connectionsPanel(bundle: Bundle, options: BundleOptions): HTMLElement {
+  const stateOf = (c: Role): string => (c.exists === false ? "missing" : c.exists === true ? "saved" : "unknown");
+  return tableBox<Role>({
+    id: `bundle:${bundle.name}:connections`, title: "Connections", items: bundle.connections, rerender: options.rerender,
+    empty: "None named: the projects use the default ids (github_default, <provider>_default).",
+    text: (c) => `${c.role} ${c.conn_id}`,
+    picks: [{ key: "status", label: "Status", all: "Any status", values: (c) => [stateOf(c)] }],
+    table: (shown) => el("div", { class: "scroll" }, el("table", { class: "proj-table" },
       el("thead", {}, el("tr", {}, ["Role", "Connection", "Status"].map((t) => el("th", { scope: "col", text: t })))),
-      el("tbody", {}, bundle.connections.map((c) => el("tr", {},
+      el("tbody", {}, shown.map((c) => el("tr", {},
         el("td", { class: "mono", text: c.role }),
         el("td", {}, el("a", { class: "mono plink", href: "#/config/connections", text: c.conn_id })),
         el("td", {}, c.exists === false
-          ? el("span", { class: "pill st-failed proj-pill", title: "No connection has this id: the bundle's jobs are refused" }, el("i", { class: "dot" }), "missing")
-          : c.exists === true ? el("span", { class: "pill st-success proj-pill" }, el("i", { class: "dot" }), "saved") : el("span", { class: "dim", text: "unknown" })))))))
-    : el("p", { class: "dim", text: "None named: the projects use the default ids (github_default, <provider>_default)." }));
+          ? el("span", { class: "pill st-failed proj-pill tbox-pill", title: "No connection has this id: the bundle's jobs are refused" }, el("i", { class: "dot" }), "missing")
+          : c.exists === true ? el("span", { class: "pill st-success proj-pill tbox-pill" }, el("i", { class: "dot" }), "saved") : el("span", { class: "dim", text: "unknown" }))))))),
+  });
 }
 
-function pipesPanel(bundle: Bundle): HTMLElement {
-  return section("Pipes", bundle.pipes.length, bundle.pipes.length
-    ? el("div", { class: "scroll" }, el("table", { class: "proj-table" },
+function pipesPanel(bundle: Bundle, options: BundleOptions): HTMLElement {
+  const box = tableBox<BundlePipe>({
+    id: `bundle:${bundle.name}:pipes`, title: "Pipes", items: bundle.pipes, rerender: options.rerender,
+    empty: "None. Add YAML or Python files to pipes/ in the bundle's folder.",
+    text: (p) => `${p.name} ${p.description} ${p.extends ?? ""} ${p.file}`,
+    picks: [{ key: "extends", label: "Extends", all: "Any parent", values: (p) => (p.extends ? [p.extends] : []) }],
+    table: (shown) => el("div", { class: "scroll" }, el("table", { class: "proj-table" },
       el("thead", {}, el("tr", {}, ["Pipe", "Extends", "File"].map((t) => el("th", { scope: "col", text: t })))),
-      el("tbody", {}, bundle.pipes.map((pipe) => {
+      el("tbody", {}, shown.map((pipe) => {
         const path = relative(bundle, pipe.file);
         return el("tr", {},
           el("td", {}, el("span", { class: "mono", text: pipe.name }),
@@ -213,10 +251,11 @@ function pipesPanel(bundle: Bundle): HTMLElement {
             pipe.description ? el("div", { class: "dim", text: pipe.description }) : null),
           el("td", { class: "mono", text: pipe.extends ?? "-" }),
           el("td", {}, el("a", { class: "mono plink", href: fileHref(bundle.name, path), text: path })));
-      }))))
-    : el("p", { class: "dim", text: "None. Add YAML or Python files to pipes/ in the bundle's folder." }),
-  bundle.default_pipe && !bundle.pipes.some((p) => p.name === bundle.default_pipe)
-    ? el("p", { class: "dim" }, "Default pipe ", el("span", { class: "mono", text: bundle.default_pipe }), " is not one of these: it is the built-in or a repository's.") : null);
+      })))),
+  });
+  if (!bundle.default_pipe || bundle.pipes.some((p) => p.name === bundle.default_pipe)) return box;
+  return el("div", {}, box,
+    el("p", { class: "dim tbox-after" }, "Default pipe ", el("span", { class: "mono", text: bundle.default_pipe }), " is not one of these: it is the built-in or a repository's."));
 }
 
 function problemsPanel(bundle: Bundle): HTMLElement | null {
@@ -226,6 +265,8 @@ function problemsPanel(bundle: Bundle): HTMLElement | null {
 }
 
 function bundleView(bundle: Bundle, options: BundleOptions): HTMLElement[] {
+  // The first node is the Trackers box; what follows it (an open issue or job's drawer) goes last.
+  const [trackers, ...overlays] = options.trackers();
   return [
     el("div", { class: "crumbs" }, el("a", { href: "#/bundles", text: "Bundles" }), " / ", el("span", { class: "mono", text: bundle.name })),
     el("div", { class: "head" },
@@ -234,9 +275,11 @@ function bundleView(bundle: Bundle, options: BundleOptions): HTMLElement[] {
       el("div", { class: "pipe-actions" }, filesButton(options))),
     problemsPanel(bundle),
     propertiesPanel(bundle),
-    projectsPanel(bundle),
-    connectionsPanel(bundle),
-    pipesPanel(bundle),
+    trackers,
+    projectsPanel(bundle, options),
+    connectionsPanel(bundle, options),
+    pipesPanel(bundle, options),
+    ...overlays,
   ].filter((n): n is HTMLElement => n !== null);
 }
 
@@ -312,8 +355,5 @@ export function bundlesView(route: BundleRoute, options: BundleOptions): HTMLEle
     ? el("div", { class: "panel proj-problems" }, el("h3", { text: `${plural(listing.problems.length, "problem")} in the bundles` }),
       el("ul", { class: "problems" }, listing.problems.map((p) => el("li", { class: "mono wrap", text: p }))))
     : null;
-  const content: HTMLElement = listing.bundles.length
-    ? el("div", { class: "panel" }, table(listing))
-    : el("div", { class: "notice", text: "No bundles yet. Add a folder to bundles/ in the home repository." });
-  return [...intro, problems, content].filter((n): n is HTMLElement => n !== null);
+  return [...intro, problems, listBox(listing, options)].filter((n): n is HTMLElement => n !== null);
 }
