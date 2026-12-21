@@ -38,8 +38,9 @@ reason on the job's `note`, the project's later comments wait for it, and it is 
 on a deleted issue (410) is given up.
 
 It reads GitHub with the `github_default` connection, a token or a GitHub App's installation token, as the API does
-([packages/connections](../connections/README.md)). A GitHub App needs **Contents: read, Issues: read and write,
-Metadata: read** on the followed repositories. It needs `MFACTORY_DATABASE_URL` and a home (`MFACTORY_HOME`, set in
+([packages/connections](../connections/README.md)). For the scheduler a GitHub App needs **Contents: read, Issues: read and write,
+Metadata: read** on the followed repositories; the worker, which shares the connection, needs more to open pull
+requests (the table in [packages/connections](../connections/README.md)). It needs `MFACTORY_DATABASE_URL` and a home (`MFACTORY_HOME`, set in
 the image). It has no health check and no port.
 
 | File | What |
