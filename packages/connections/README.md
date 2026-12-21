@@ -85,8 +85,19 @@ comes from `MFACTORY_GITHUB_TOKEN`, `GITHUB_TOKEN` or `gh auth token`.
 
 `github_default` is a `github` connection (a token) or a `github_app` connection. Some organizations
 allow GitHub Apps but not personal tokens; the App signs in as itself, and what it does shows as
-`<app>[bot]`. Once, in GitHub: Organization settings → Developer settings → GitHub Apps → New. Turn
-webhooks off. Give it **Contents: read**, **Issues: read and write** and **Metadata: read**. Generate a
+`<app>[bot]`. Once, in GitHub: Organization settings (or, for a personal account, your own Settings) →
+Developer settings → GitHub Apps → New. Turn webhooks off. Give it these repository permissions:
+
+| Permission | Used by |
+| --- | --- |
+| **Metadata: read** | everything (GitHub sets it) |
+| **Contents: read and write** | read: following a home; write: the worker's `build` agent commits to `factory/<project>-<number>` |
+| **Pull requests: read and write** | the worker's `build` agent opens a draft pull request and reads its state |
+| **Issues: read and write** | the scheduler reads labelled issues and comments on them |
+| **Workflows: read and write** | only for a `build` that changes `.github/workflows/` |
+
+Read alone on Contents, with no Pull requests, is enough to follow a home and take issues, but a `build` step
+then waits with GitHub's refusal as its reason. Generate a
 private key (a `.pem` file) and install the App on the repositories to follow. Then add a `github_app`
 connection with the App ID and the whole text of the `.pem`; its Test button lists where the App is
 installed. An App has one installation per owner, so the platform finds the installation of each
