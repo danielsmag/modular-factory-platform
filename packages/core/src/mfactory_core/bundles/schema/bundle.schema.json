@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mfactory bundle",
+  "description": "Projects that run together with the pipes and connections they share. The file is bundles/<name>/bundle.yaml in the home repository.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "projects"
+  ],
+  "properties": {
+    "description": {
+      "type": "string"
+    },
+    "connections": {
+      "description": "Connection ids by role. The role is github, or a model provider such as anthropic (the key for a model of that provider). A role with no entry uses the platform's default id (github_default, <provider>_default).",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/connection"
+      }
+    },
+    "default_pipe": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The pipe a job runs when none is named and the repository does not set one."
+    },
+    "projects": {
+      "description": "Projects by name, with the same fields as a file in projects/. A project is in at most one bundle.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/project"
+      }
+    }
+  },
+  "$defs": {
+    "connection": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+      "description": "Must be a connection id: lowercase letters, digits, hyphens and underscores."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "description": "Must be lowercase letters, digits, dots, underscores and hyphens."
+    },
+    "project": {
+      "$ref": "../../projects/schema/projects.schema.json#/$defs/project"
+    }
+  }
+}

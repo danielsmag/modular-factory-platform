@@ -6,6 +6,7 @@ from pathlib import Path
 from mfactory_core import EmptyDashboardSource, Planner, Settings
 from mfactory_core.home import load_platform_settings
 from mfactory_core.init import run as run_init
+from mfactory_core.projects import load_projects
 
 
 def test_allowed_hosts_come_from_the_environment() -> None:
@@ -38,3 +39,24 @@ def test_init_writes_a_home_that_loads_and_keeps_it_on_the_next_run(tmp_path: Pa
     second: list[str] = run_init(env)
     assert not any("created" in line for line in second)
     assert (tmp_path / "platform.toml").read_text() == "schema = 1\n"
+
+
+def test_a_bundle_declares_projects_next_to_the_ones_in_projects(tmp_path: Path) -> None:
+    (tmp_path / "projects").mkdir()
+    (tmp_path / "projects" / "solo.yaml").write_text("projects:\n  solo:\n    repo: acme/solo\n")
+    bundle: Path = tmp_path / "bundles" / "acme"
+    bundle.mkdir(parents=True)
+    (bundle / "bundle.yaml").write_text(
+        "connections: {github: github_acme}\ndefault_pipe: hotfix\n"
+        "projects:\n  api:\n    repo: acme/api\n  web:\n    repo: acme/web\n  again:\n    repo: Acme/Solo\n"
+    )
+    (tmp_path / "bundles" / "_example").mkdir()
+
+    found = load_projects(tmp_path)
+
+    assert {n: s.bundle for n, s in found.subscriptions.items()} == {"solo": None, "api": "acme", "web": "acme"}
+    assert found.bundles.bundles["acme"].connections == {"github": "github_acme"}
+    assert found.problems == (
+        'bundles/acme/bundle.yaml: project "again" follows Acme/Solo, '
+        'which project "solo" in projects/solo.yaml already follows',
+    )

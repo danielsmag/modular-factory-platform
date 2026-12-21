@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/danielsmag/modular-factory-platform/master/packages/core/src/mfactory_core/bundles/schema/bundle.schema.json
+#
+# A bundle: projects that run together with what they share. This folder is skipped because its name starts with
+# _. Copy it to bundles/<name>/ (lowercase letters, digits, dots, _ and -) to use it.
+#
+#   connections   connection id by role, ids only (secrets stay in Settings -> Connections).
+#                 A role with no entry uses github_default, or <provider>_default.
+#   default_pipe  the pipe a job runs when none is named
+#   projects      the same fields as a file in projects/. A project is in at most one bundle,
+#                 and a name or repository may not repeat one in projects/.
+
+description: An example bundle.
+connections:
+  github: github_example
+  anthropic: anthropic_example
+projects:
+  example-service:
+    repo: octocat/Hello-World
+    tags: [example]
