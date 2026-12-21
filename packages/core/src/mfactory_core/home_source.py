@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any, Final
 
+from mfactory_core.bundles import Bundle
 from mfactory_core.dashboard import Planner, ProjectError, ProjectNotFoundError, Projects, Queue
 from mfactory_core.factory_files import read_factory_file
 from mfactory_core.github import GitHubError, HttpGitHubClient, Token, find_token
@@ -53,9 +54,15 @@ class HomeDashboardSource:
     def projects(self) -> Projects:
         with self._lock:
             found = self._loader.load(self._home / FOLDER, self._home)
-            rows: list[dict[str, Any]] = [self._row(s) for s in found.subscriptions.values()]
+            rows: list[dict[str, Any]] = [
+                self._row(s, found.bundles.bundles.get(s.bundle or "")) for s in found.subscriptions.values()
+            ]
             notices: list[str] = [NO_TOKEN] if self._reads_anonymously(found.subscriptions.values()) else []
-            return Projects(projects=rows, problems=[*notices, *found.problems])
+            # A bundle's pipe problems are reported here once, not on each project of the bundle.
+            bundled: list[str] = [
+                problem for b in found.bundles.bundles.values() for problem in self._rows.bundle_pipes.load(b).problems
+            ]
+            return Projects(projects=rows, problems=[*notices, *found.problems, *bundled])
 
     def queue(self) -> Queue:
         return Queue()
@@ -98,7 +105,7 @@ class HomeDashboardSource:
             except (GitHubError, OSError) as e:
                 raise ProjectError(f"{subscription.repo} cannot be read: {e}") from None
             # A followed project's settings come from its files only, never from the server's environment.
-            return self._rows.pipeline(mirrored.root, {}, name)
+            return self._rows.pipeline(mirrored.root, {}, name, found.bundles.bundles.get(subscription.bundle or ""))
 
     def _reads_anonymously(self, subscriptions: Iterable[Subscription]) -> bool:
         """True when the repositories would be read without a token. A refused App is not that: its row says why."""
@@ -109,14 +116,16 @@ class HomeDashboardSource:
         except GitHubError:
             return False
 
-    def _row(self, subscription: Subscription) -> dict[str, Any]:
+    def _row(self, subscription: Subscription, bundle: Bundle | None) -> dict[str, Any]:
         followed: dict[str, Any] = _subscription_fields(subscription)
         try:
             mirrored: Mirrored = self._mirror.get(subscription.repo, subscription.branch, max_age=self._refresh)
         except (GitHubError, OSError) as e:
             return empty_row(subscription.name, subscription.name) | followed | {"error": str(e)}
         # A followed project's settings come from its files only, never from the server's environment.
-        row: dict[str, Any] = self._rows.row(mirrored.root, {}, project_id=subscription.name, name=subscription.name)
+        row: dict[str, Any] = self._rows.row(
+            mirrored.root, {}, project_id=subscription.name, name=subscription.name, bundle=bundle
+        )
         row |= followed | {"commit": mirrored.commit, "path": ""}
         # A repository with no factory/ folder is the normal start: it runs the built-in pipe, so nothing to warn about.
         row["notice"] = (

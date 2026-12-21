@@ -40,7 +40,7 @@ def load_bundles(home: Path) -> BundleSet:
         except YamlParseError as e:
             problems.append(str(e))
             continue
-        bundle, errors = check(document, path.name, label, path / PIPES)
+        bundle, errors = check(document, path.name, label, root, path / PIPES)
         problems.extend(errors)
         if bundle is not None:
             found[path.name] = bundle

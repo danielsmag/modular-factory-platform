@@ -37,8 +37,8 @@
         },
         "extends": {
           "type": "string",
-          "pattern": "^([a-z][a-z0-9-]*|factory:default)$",
-          "description": "Start from another pipe and override it step by step. factory:default is the built-in pipe."
+          "pattern": "^([a-z][a-z0-9-]*|factory:default|bundle:[a-z][a-z0-9-]*)$",
+          "description": "Start from another pipe and override it step by step. factory:default is the built-in pipe, and bundle:<name> is the pipe of that name in the project's bundle."
         },
         "start": {
           "$ref": "#/$defs/name",

@@ -30,5 +30,7 @@ between repositories.
 ## Consequences
 
 - Several GitHub Apps and model keys can serve different sets of repositories.
-- The pipes and the connections are built in later steps; the first one only reads bundles and their projects.
+- A pipe is shared by putting it in `bundles/<name>/pipes/`; a repository's pipe of the same name still wins, and
+  `extends: bundle:<name>` builds on the bundle's. A bundle's pipe problems are reported once, on the bundle.
+- The connections are built in a later step; until then `connections` is read and shown only.
 - Moving a project between bundles changes the connections its next run uses, not the runs already finished.
