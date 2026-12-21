@@ -64,6 +64,21 @@ def test_a_bundle_declares_projects_next_to_the_ones_in_projects(tmp_path: Path)
     )
 
 
+def test_a_bundle_project_may_name_owners(tmp_path: Path) -> None:
+    folder: Path = tmp_path / "bundles" / "acme"
+    folder.mkdir(parents=True)
+    (folder / "bundle.yaml").write_text("projects:\n  api:\n    repo: acme/api\n    owners: [octocat, not_a_handle]\n")
+
+    found = load_bundles(tmp_path)
+
+    assert "acme" not in found.bundles
+    assert any("owners[1]" in problem for problem in found.problems)
+
+    (folder / "bundle.yaml").write_text("projects:\n  api:\n    repo: acme/api\n    owners: [octocat]\n")
+
+    assert load_bundles(tmp_path).bundles["acme"].projects["api"]["owners"] == ["octocat"]
+
+
 def test_a_bundle_lists_its_files_and_serves_only_those(tmp_path: Path) -> None:
     folder: Path = tmp_path / "bundles" / "acme"
     (folder / "pipes").mkdir(parents=True)
