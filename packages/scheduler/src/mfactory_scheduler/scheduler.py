@@ -18,6 +18,10 @@ is the answer: the job takes ``ANSWER`` with its text, and the step's file is th
 not an answer, so ``who`` is enforced here, because GitHub knows who wrote a comment. When the author closes the
 issue, the job takes ``REJECT`` if the step takes it.
 
+A job that waits for a maintainer answers from the issue too, with a command: the first reply after the question
+whose first line is one of the step's outcomes, ``/approve``, by someone who can push to the repository, gives that
+outcome, and the lines after it are the step's file. A command from anyone else is ignored.
+
 The scheduler also keeps the trace tidy: on start and then once a day it removes the events of the runs that ended
 more than ``[trace] keep_days`` ago (the run itself stays, with its tokens and cost). It is the one copy that holds
 the lock, so it is the one that does it.
@@ -33,7 +37,16 @@ from typing import Final, Protocol
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import Comment, GitHubError, GitHubIssues, GitHubPullState, Issue
 from mfactory_core.jobs import Asked, Job, JobConflictError, JobService, Outgoing, TraceStore, outcomes
-from mfactory_core.jobs.comments import is_ours, marker, name_of, render, waits_for_author
+from mfactory_core.jobs.comments import (
+    command,
+    commands,
+    is_ours,
+    marker,
+    name_of,
+    render,
+    waits_for_author,
+    waits_for_maintainer,
+)
 from mfactory_core.projects import ProjectSet, Subscription
 from mfactory_scheduler.lock import AdvisoryLock
 
@@ -77,6 +90,7 @@ class Scheduler:
         self._monotonic = monotonic
         self._next_prune: float = 0.0
         self._failing: dict[str, str] = {}  # project -> the last reason it was skipped, so a repeat is not logged again
+        self._refused: set[int] = set()  # commands by people who cannot push: asked once, not on every tick
 
     def tick(self) -> list[Job]:
         """Make the jobs that are missing, in every project that takes issues, write the comments that are due, then
@@ -232,7 +246,8 @@ class Scheduler:
         log.info("%s: pull request #%d closed: rejected", name_of(job.project, job.number), job.pr_number)
 
     def _answer(self, subscription: Subscription, job: Job, still_open: set[int] | None) -> None:
-        """Move a job that waits for the author if the author has answered, or closed the issue.
+        """Move a job that waits for the author if the author has answered, or closed the issue, and a job that waits
+        for a maintainer if one has answered with a command.
 
         ``still_open`` is the project's open labelled issues as read this tick, or None when they could not be read.
         """
@@ -240,10 +255,15 @@ class Scheduler:
         pipeline = self._jobs.pipeline(job)
         step = pipeline.steps.get(job.step)
         asked: Asked | None = self._jobs.store.asked(job)
-        if step is None or not waits_for_author(step) or asked is None:  # asked is None: the question is not there yet
+        if step is None or asked is None:  # asked is None: the question is not there yet
+            return
+        repo: str = subscription.repo
+        if waits_for_maintainer(step) and not waits_for_author(step):
+            self._command(repo, job, asked, commands(job, pipeline))
+            return
+        if not waits_for_author(step):
             return
         takes: list[str] = outcomes(job, pipeline)
-        repo: str = subscription.repo
         author: str = job.issue.author.lower()
         if "ANSWER" in takes:
             for comment in self._github.comments(repo, job.issue.number, asked.at):
@@ -262,6 +282,24 @@ class Scheduler:
                 )
                 label: str = name_of(job.project, job.number)
                 log.info("%s: @%s closed issue #%d: rejected", label, closer, job.issue.number)
+
+    def _command(self, repo: str, job: Job, asked: Asked, takes: list[str]) -> None:
+        """Give the job the outcome of the first command after the question by someone who can push to ``repo``."""
+        assert job.issue is not None
+        for comment in self._github.comments(repo, job.issue.number, asked.at):
+            if (asked.comment_id is not None and comment.id <= asked.comment_id) or is_ours(comment.body):
+                continue
+            given: tuple[str, str] | None = command(comment.body, takes)
+            if given is None or comment.id in self._refused:
+                continue
+            if not self._github.can_push(repo, comment.author):
+                self._refused.add(comment.id)
+                continue
+            outcome, text = given
+            self._jobs.report(job.id, job.step, outcome, text, f"github:{comment.author}")
+            label: str = name_of(job.project, job.number)
+            log.info("%s: @%s gave %s on issue #%d", label, comment.author, outcome, job.issue.number)
+            return
 
     @staticmethod
     def _is_answer(comment: Comment, asked: Asked, author: str) -> bool:
