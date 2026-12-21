@@ -3,6 +3,10 @@
 The built-in ``default`` pipe is used when the project declares none of that name. A pipe that
 ``extends`` another starts from it and overrides it step by step, key by key. A pipe with a problem
 is reported and left out, so it cannot run; the other pipes are still there.
+
+A project in a bundle also sees the bundle's pipes. The order is the project's, then the bundle's, then the
+built-in, so the project's pipe of a name wins. ``extends: bundle:<name>`` starts from the bundle's pipe of that
+name, and is how a project's pipe builds on a bundle pipe of its own name.
 """
 
 from collections.abc import Mapping, Sequence
@@ -24,6 +28,7 @@ from mfactory_core.pipes.schema import step_errors
 
 DEFAULT = "default"
 BUILTIN_REF = "factory:default"
+BUNDLE_PREFIX = "bundle:"
 _STEP_FIELDS: frozenset[str] = frozenset({"type", "on", "enabled", "skip"})
 
 
@@ -73,11 +78,22 @@ def _merge_one(name: str, declaration: Declaration, file: str, base: _Merged | N
 class _Resolver:
     """Resolves ``extends`` for one set of files. Lives for one ``resolve()`` call."""
 
-    def __init__(self, builtin: _Merged, declared: Mapping[str, tuple[Declaration, str]]) -> None:
+    def __init__(
+        self,
+        builtin: _Merged,
+        declared: Mapping[str, tuple[Declaration, str]],
+        outer: "_Resolver | None" = None,
+    ) -> None:
         self._builtin = builtin
         self._declared = declared
+        self._outer = outer
+        """The bundle's pipes, looked in when this layer declares no pipe of a name."""
         self._done: dict[str, _Merged | None] = {}
         self.problems: list[str] = []
+
+    def names(self) -> set[str]:
+        """Every pipe name this layer can give, the built-in ``default`` included."""
+        return {*self._declared, DEFAULT, *(self._outer.names() if self._outer else ())}
 
     def get(self, name: str, chain: tuple[str, ...] = ()) -> _Merged | None:
         if name in self._done:
@@ -86,17 +102,29 @@ class _Resolver:
             self.problems.append(f"pipes extend each other in a loop: {' -> '.join((*chain, name))}")
             return None
         if name not in self._declared:
+            if self._outer is not None:
+                return self._outer.get(name)
             return self._builtin if name == DEFAULT else None
         declaration, file = self._declared[name]
         parent: object = declaration.get("extends")
         base: _Merged | None = None
         if parent == BUILTIN_REF:
             base = self._builtin
+        elif isinstance(parent, str) and parent.startswith(BUNDLE_PREFIX):
+            base = self._outer.get(parent[len(BUNDLE_PREFIX) :]) if self._outer else None
+            if base is None:
+                known = ", ".join(sorted(self._outer.names())) if self._outer else "none: the project is in no bundle"
+                self.problems.append(
+                    f'{file}: pipe "{name}" extends "{parent}", which is not a pipe of its bundle. '
+                    f"Bundle pipes: {known}"
+                )
+                self._done[name] = None
+                return None
         elif isinstance(parent, str):
             base = self.get(parent, (*chain, name))
             if base is None:
-                if parent not in self._declared and parent != DEFAULT:
-                    known: str = ", ".join(sorted({*self._declared, DEFAULT} - {name}))
+                if parent not in self.names():
+                    known: str = ", ".join(sorted(self.names() - {name}))
                     self.problems.append(
                         f'{file}: pipe "{name}" extends "{parent}", which is not a pipe. Pipes: {known}'
                     )
@@ -163,10 +191,8 @@ def pipeline_from_declaration(name: str, declaration: Declaration, file: str = "
     return pipeline
 
 
-def resolve(builtin: PipeFile, files: Sequence[PipeFile]) -> PipeSet:
-    """Every pipe the files declare, with ``extends`` merged, plus the built-in ``default`` unless one is declared."""
-    if builtin.errors or DEFAULT not in builtin.pipes:
-        raise PipeError("the built-in pipe is broken: " + ("; ".join(builtin.errors) or f"it has no `{DEFAULT}`"))
+def _declared(files: Sequence[PipeFile]) -> tuple[dict[str, tuple[Declaration, str]], list[str]]:
+    """Each pipe the files declare with its file, and the files' own problems. A name given twice keeps the first."""
     problems: list[str] = [error for file in files for error in file.errors]
     declared: dict[str, tuple[Declaration, str]] = {}
     for file in files:
@@ -175,15 +201,31 @@ def resolve(builtin: PipeFile, files: Sequence[PipeFile]) -> PipeSet:
                 problems.append(f'{file.path}: pipe "{name}" is also declared in {declared[name][1]}')
                 continue
             declared[name] = (declaration, file.path)
+    return declared, problems
 
-    resolver = _Resolver(_merge_one(DEFAULT, builtin.pipes[DEFAULT], BUILTIN_FILE_LABEL, None), declared)
+
+def resolve(builtin: PipeFile, files: Sequence[PipeFile], inherited: Sequence[PipeFile] = ()) -> PipeSet:
+    """Every pipe the files declare, with ``extends`` merged, plus the built-in ``default`` unless one is declared.
+
+    ``inherited`` are the files of the project's bundle. Their pipes are there too, unless ``files`` declares one of
+    the same name. Their problems are not reported here: they belong to the bundle, which reports them once.
+    """
+    if builtin.errors or DEFAULT not in builtin.pipes:
+        raise PipeError("the built-in pipe is broken: " + ("; ".join(builtin.errors) or f"it has no `{DEFAULT}`"))
+    base: _Merged = _merge_one(DEFAULT, builtin.pipes[DEFAULT], BUILTIN_FILE_LABEL, None)
+    bundled, _ = _declared(inherited)
+    outer: _Resolver | None = _Resolver(base, bundled) if inherited else None
+    declared, problems = _declared(files)
+
+    resolver = _Resolver(base, declared, outer)
     pipelines: dict[str, Pipeline] = {}
-    for name in dict.fromkeys([DEFAULT, *declared]):
+    for name in dict.fromkeys([DEFAULT, *bundled, *declared]):
         merged: _Merged | None = resolver.get(name)
         if merged is None:
             continue
         pipeline, found = _build(merged)
-        problems += found
+        if name in declared or name not in bundled:
+            problems += found
         if pipeline is not None:
             pipelines[name] = pipeline
     return PipeSet(pipelines=pipelines, files=tuple(files), problems=tuple(problems + resolver.problems))

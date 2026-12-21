@@ -22,7 +22,9 @@ def bundle_schema() -> dict[str, Any]:
     return schema
 
 
-def check(document: object, name: str, label: str, pipes_folder: Path) -> tuple[Bundle | None, tuple[str, ...]]:
+def check(
+    document: object, name: str, label: str, home: Path, pipes_folder: Path
+) -> tuple[Bundle | None, tuple[str, ...]]:
     """The bundle a parsed ``bundle.yaml`` declares, or the reasons it does not match the schema."""
     if document is None:
         return None, (f"{label}: the file is empty. It must declare `projects:`",)
@@ -36,6 +38,7 @@ def check(document: object, name: str, label: str, pipes_folder: Path) -> tuple[
         Bundle(
             name=name,
             file=label,
+            home=home,
             pipes_folder=pipes_folder,
             description=document.get("description", ""),
             connections=dict(document.get("connections", {})),

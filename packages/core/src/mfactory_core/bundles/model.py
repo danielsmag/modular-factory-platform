@@ -22,6 +22,8 @@ class Bundle:
     """The folder's name."""
     file: str
     """``bundle.yaml``, relative to the home repository."""
+    home: Path
+    """The home repository."""
     pipes_folder: Path
     """Where the bundle's own pipes go. It may not exist."""
     description: str = ""

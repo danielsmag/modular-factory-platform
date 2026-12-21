@@ -7,8 +7,10 @@ from textwrap import dedent
 import pytest
 
 from mfactory.sdk import Pipe, PipeDefinitionError, agent
+from mfactory_core.bundles import load_bundles
 from mfactory_core.pipes import PipeNotFoundError, PythonReader, dump_yaml, load_pipes, pipes_report
 from mfactory_core.pipes.python_format import RunResult
+from mfactory_core.repo_source import ProjectRows
 
 REVIEW_YAML = """
 pipes:
@@ -479,3 +481,52 @@ def test_the_report_draws_each_pipe_and_prints_its_yaml(tmp_path: Path) -> None:
         "who": "maintainer",
         "edges": [{"outcome": "APPROVE", "to": "done", "max": None}, {"outcome": "CHANGES", "to": "build", "max": 3}],
     }
+
+
+# ---- A bundle's pipes ------------------------------------------------------
+
+
+def test_a_project_sees_its_bundles_pipes_and_its_own_win(tmp_path: Path) -> None:
+    home, repo = tmp_path / "home", tmp_path / "repo"
+    (home / "bundles" / "acme").mkdir(parents=True)
+    (home / "bundles" / "acme" / "bundle.yaml").write_text(
+        "default_pipe: hotfix\nprojects:\n  api:\n    repo: acme/api\n"
+    )
+    bundle_pipes = home / "bundles" / "acme" / "pipes"
+    bundle_pipes.mkdir()
+    (bundle_pipes / "pipes.yaml").write_text(
+        "pipes:\n"
+        "  hotfix:\n    extends: default\n    description: From the bundle.\n"
+        "    steps:\n      spec: { enabled: false, skip: DONE }\n"
+        "  shared:\n    extends: default\n    description: From the bundle.\n"
+    )
+    write(
+        repo,
+        "own.yaml",
+        """
+        pipes:
+          shared:
+            extends: default
+            description: From the repository.
+          hotfix:
+            extends: bundle:hotfix
+            description: Hotfix, and one more step off.
+            steps:
+              review: { enabled: false, skip: PASS }
+        """,
+    )
+    bundle = load_bundles(home).bundles["acme"]
+    rows = ProjectRows()
+
+    seen = rows.pipeline(repo, {}, "shared", bundle)
+    assert (seen.description, seen.file) == ("From the repository.", "factory/pipes/own.yaml")
+    hotfix = rows.pipeline(repo, {}, "hotfix", bundle)
+    assert hotfix.steps["spec"].enabled is False and hotfix.steps["review"].enabled is False
+    assert hotfix.description == "Hotfix, and one more step off."
+    assert rows.pipeline(repo, {}, None, bundle).name == "hotfix"  # the bundle's default_pipe
+
+    only_bundle = tmp_path / "plain"
+    assert rows.pipeline(only_bundle, {}, "shared", bundle).file == "bundles/acme/pipes/pipes.yaml"
+    assert rows.pipeline(only_bundle, {}, None, bundle).file == "bundles/acme/pipes/pipes.yaml"
+    with pytest.raises(PipeNotFoundError):
+        rows.pipeline(only_bundle, {}, "hotfix")  # a project in no bundle does not see it

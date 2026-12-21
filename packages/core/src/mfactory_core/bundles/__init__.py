@@ -2,5 +2,6 @@
 
 from mfactory_core.bundles.loader import FILE, FOLDER, PIPES, load_bundles
 from mfactory_core.bundles.model import Bundle, BundleError, BundleSet
+from mfactory_core.bundles.pipes import BundlePipes
 
-__all__ = ["FILE", "FOLDER", "PIPES", "Bundle", "BundleError", "BundleSet", "load_bundles"]
+__all__ = ["FILE", "FOLDER", "PIPES", "Bundle", "BundleError", "BundlePipes", "BundleSet", "load_bundles"]

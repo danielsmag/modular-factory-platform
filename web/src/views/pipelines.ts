@@ -11,7 +11,7 @@ import { isMarkdown, mdMode, mdModeBar, mdPreview, resolveRelPath } from "../lib
 type Edge = { outcome: string; to: string; max: number | null };
 type Step = { name: string; type: string; enabled?: boolean; skip?: string | null; who?: unknown; edges?: Edge[] };
 type Graph = { start: string; escalate_to: string; end_states: string[]; steps: Step[] };
-type Pipe = { name: string; description: string; file: string; extends: string | null; start: string; escalate_to: string; steps: number; yaml: string; graph: Graph | null };
+type Pipe = { name: string; description: string; file: string; extends: string | null; start: string; escalate_to: string; steps: number; yaml: string; graph: Graph | null; bundle?: string | null };
 type PipeFile = { path: string; format: string; names: string[]; errors: string[] };
 type Pipes = { folder: string; default: string | null; pipelines: Pipe[]; files: PipeFile[]; problems: string[] };
 type FileEntry = { path: string; size: number };
@@ -85,6 +85,11 @@ function statusPill(problems: number, text?: string): HTMLElement {
     ? el("span", { class: "pill st-failed" }, el("i", { class: "dot" }), text ?? plural(problems, "problem"))
     : el("span", { class: "pill st-success" }, el("i", { class: "dot" }), text ?? "valid");
 }
+/** A bundle pipe's file is in the home repository, which the project's file routes do not serve: it is shown, not linked. */
+function pipeFile(project: string, pipe: Pipe | null, path: string): HTMLElement {
+  if (pipe?.bundle) return el("span", { class: "dim mono", title: `In the bundle ${pipe.bundle}`, text: path });
+  return fileLink(project, path);
+}
 function fileLink(project: string, path: string): HTMLElement {
   if (!path || path === "built-in") return el("span", { class: "dim mono", text: path || "-" });
   return el("a", { class: "mono plink", href: fileHref(project, path), text: path });
@@ -145,9 +150,10 @@ function listView(projects: PipelineProject[], options: ViewOptions): HTMLElemen
       el("td", { class: "wrap" },
         pipe ? el("a", { class: "mono pname", href: pipeHref(project.id, row.name), text: row.name }) : el("span", { class: "mono pname", text: row.name }),
         pipe && project.pipelines?.default === pipe.name ? el("span", { class: "chip pchip", text: "default" }) : null,
+        pipe?.bundle ? el("span", { class: "chip pchip", title: `From the bundle ${pipe.bundle}`, text: "bundle" }) : null,
         el("div", { class: pipe ? "dim" : "mono bad-text", title: pipe ? null : row.problems.join("\n"), text: pipe ? pipe.description || "No description" : shortProblem(row) })),
       many ? el("td", { class: "mono", text: options.label(project) }) : null,
-      el("td", {}, fileLink(project.id, row.file)),
+      el("td", {}, pipeFile(project.id, pipe, row.file)),
       el("td", { class: "mono dim", text: pipe ? pipe.extends ?? "-" : "-" }),
       el("td", { class: "mono", text: pipe ? String(enabledSteps(pipe)) : "-" }),
       el("td", { class: "mono dim", text: pipe ? `${pipe.start} → ${pipe.escalate_to}` : "-" }),
@@ -203,7 +209,8 @@ function pipeView(project: PipelineProject, name: string, options: ViewOptions):
     el("dl", { class: "kv pipe-kv" },
       kv("Project", el("span", { class: "mono", text: label })),
       project.url ? kv("Repository", el("a", { class: "mono plink", href: project.url, target: "_blank", rel: "noopener noreferrer", text: project.repo ?? project.url })) : [],
-      kv("File", fileLink(project.id, pipe.file)),
+      kv("File", pipeFile(project.id, pipe, pipe.file)),
+      pipe.bundle ? kv("Bundle", el("span", { class: "mono", text: pipe.bundle })) : [],
       kv("Extends", el("span", { class: "mono", text: pipe.extends ?? "-" })),
       kv("Start", el("span", { class: "mono", text: pipe.start })),
       kv("Escalate to", el("span", { class: "mono", text: pipe.escalate_to })),
