@@ -2,11 +2,12 @@
 //
 // Read from /api/v1/bundles. The page has three places, told by the hash:
 //   #/bundles                      a table of every bundle
-//   #/bundles/<name>               one bundle's properties
+//   #/bundles/<name>               one bundle: its properties, projects, connections and pipes
+//   #/bundles/<name>/trackers      the same bundle's Trackers tab
 //   #/bundles/<name>/file/<path>   one file of the bundle's folder
 // Every table sits in a box with its bar on top, as in Lens: the title and count on the left, a search box and
-// filter dropdowns on the right. A bundle's page also has a Trackers box: only the trackers of its own projects,
-// with the open and queued jobs of that bundle (the dashboard hands it over as `options.trackers`).
+// filter dropdowns on the right. A bundle's page has two tabs at the top, Overview and Trackers; the Trackers tab is
+// the dashboard's board for that bundle's projects only (the dashboard hands it over as `options.trackers`).
 // The second sidebar shows each bundle's folder as a tree, so a file is one click away. A connection links to
 // Settings → Connections, and one that is not saved is shown as a problem: a job of the bundle's projects is
 // refused rather than run on another connection.
@@ -33,14 +34,17 @@ type Bundle = {
 };
 type Listing = { bundles: Bundle[]; problems: string[] };
 
+export type BundleTab = "overview" | "trackers";
+
 export type BundleRoute =
   | { kind: "list" }
-  | { kind: "bundle"; name: string }
+  | { kind: "bundle"; name: string; tab: BundleTab }
   | { kind: "file"; name: string; path: string };
 
 export type BundleOptions = {
   rerender: () => void;
-  /** The Trackers box for the bundle whose page is open: the dashboard's board, for that bundle's projects. */
+  /** The Trackers tab for the bundle whose page is open: the dashboard's board, for that bundle's projects.
+   * What follows its first node (an open issue or job's drawer) goes last. */
   trackers: () => HTMLElement[];
   /** Whether the files sidebar is closed, and how to open it. */
   filesClosed: boolean;
@@ -51,7 +55,7 @@ const state: { listing: Listing | null; loading: boolean; loadError: string } = 
 
 const enc = encodeURIComponent;
 const pathEnc = (path: string): string => path.split("/").map(enc).join("/");
-const bundleHref = (name: string): string => `#/bundles/${enc(name)}`;
+const bundleHref = (name: string, tab: BundleTab = "overview"): string => `#/bundles/${enc(name)}${tab === "trackers" ? "/trackers" : ""}`;
 const fileHref = (name: string, path: string): string => `#/bundles/${enc(name)}/file/${pathEnc(path)}`;
 const rawUrl = (name: string, path: string): string => `/api/v1/bundles/${enc(name)}/files/${pathEnc(path)}`;
 
@@ -62,7 +66,7 @@ export function bundleRoute(hash: string): BundleRoute {
   });
   if (parts[0] !== "bundles" || parts.length < 2) return { kind: "list" };
   if (parts[2] === "file" && parts.length > 3) return { kind: "file", name: parts[1], path: parts.slice(3).join("/") };
-  return { kind: "bundle", name: parts[1] };
+  return { kind: "bundle", name: parts[1], tab: parts[2] === "trackers" ? "trackers" : "overview" };
 }
 
 async function load(rerender: () => void): Promise<void> {
@@ -264,23 +268,27 @@ function problemsPanel(bundle: Bundle): HTMLElement | null {
     el("ul", { class: "problems" }, bundle.pipe_problems.map((m) => el("li", { class: "mono wrap", text: m }))));
 }
 
-function bundleView(bundle: Bundle, options: BundleOptions): HTMLElement[] {
-  // The first node is the Trackers box; what follows it (an open issue or job's drawer) goes last.
-  const [trackers, ...overlays] = options.trackers();
-  return [
+function tabBar(bundle: Bundle, active: BundleTab): HTMLElement {
+  const tab = (id: BundleTab, label: string): HTMLElement => el("button", {
+    type: "button", role: "tab", "aria-selected": String(active === id), "aria-pressed": String(active === id),
+    "data-focus": `bundletab:${id}`, onclick: () => { location.hash = bundleHref(bundle.name, id); },
+  }, label);
+  return el("div", { class: "tabs jobtabs", role: "tablist", "aria-label": "Bundle" }, tab("overview", "Overview"), tab("trackers", "Trackers"));
+}
+
+function bundleView(bundle: Bundle, tab: BundleTab, options: BundleOptions): HTMLElement[] {
+  const head = [
     el("div", { class: "crumbs" }, el("a", { href: "#/bundles", text: "Bundles" }), " / ", el("span", { class: "mono", text: bundle.name })),
     el("div", { class: "head" },
       el("div", {}, el("h1", { text: bundle.name }),
         bundle.description ? el("p", { class: "sub", text: bundle.description }) : null),
       el("div", { class: "pipe-actions" }, filesButton(options))),
-    problemsPanel(bundle),
-    propertiesPanel(bundle),
-    trackers,
-    projectsPanel(bundle, options),
-    connectionsPanel(bundle, options),
-    pipesPanel(bundle, options),
-    ...overlays,
-  ].filter((n): n is HTMLElement => n !== null);
+    tabBar(bundle, tab),
+  ];
+  const body = tab === "trackers"
+    ? options.trackers()
+    : [problemsPanel(bundle), propertiesPanel(bundle), projectsPanel(bundle, options), connectionsPanel(bundle, options), pipesPanel(bundle, options)];
+  return [...head, ...body].filter((n): n is HTMLElement => n !== null);
 }
 
 // ---- one file ----
@@ -342,7 +350,7 @@ export function bundlesView(route: BundleRoute, options: BundleOptions): HTMLEle
       return [el("div", { class: "crumbs" }, el("a", { href: "#/bundles", text: "Bundles" })),
         el("div", { class: "notice", text: `There is no bundle ${route.name}.` })];
     }
-    return route.kind === "bundle" ? bundleView(bundle, options) : fileView(bundle, route.path, options);
+    return route.kind === "bundle" ? bundleView(bundle, route.tab, options) : fileView(bundle, route.path, options);
   }
   const intro = [
     el("div", { class: "head" },

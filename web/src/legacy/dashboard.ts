@@ -224,7 +224,7 @@ function matches(job) {
 }
 function visibleProjects() {
   if (!state.workspace) return [];
-  // A bundle's own page shows that bundle whatever the bundle filter says: its Trackers are this bundle's.
+  // A bundle's own page shows that bundle whatever the bundle filter says: its Trackers tab is this bundle's.
   const own = bundlePage();
   if (own) return state.projects.filter((project) => project.bundle === own);
   return state.projects.filter((project) => inChoice(project));
@@ -235,9 +235,12 @@ function bundlePage() {
   const at = bundleRoute(location.hash);
   return at.kind === "bundle" ? at.name : "";
 }
-// Whether the page shows the Trackers board: its own view, or the Trackers box of a bundle's page.
+// Whether the page shows the Trackers board: its own view, or the Trackers tab of a bundle's page.
 function onBoard() {
-  return route().view === "board" || (route().view === "bundles" && bundlePage() !== "");
+  if (route().view === "board") return true;
+  if (route().view !== "bundles") return false;
+  const at = bundleRoute(location.hash);
+  return at.kind === "bundle" && at.tab === "trackers";
 }
 // The bundle filter: "all", a bundle's name, or NO_BUNDLE for the projects that no bundle declares.
 function inChoice(project) {
@@ -1573,27 +1576,25 @@ function board() {
   }
   return withDrawer([head(null), ...boardBlocks(all, shown)]);
 }
-// The Trackers box on a bundle's page: the same blocks, for that bundle's projects only, with its own search on
-// top. The search is the dashboard's filter, so the top bar and this one show one text.
+// The Trackers tab of a bundle's page: the same blocks, for that bundle's projects only, under a search box. The
+// search is the dashboard's filter, so the top bar and this one show one text.
 function bundleTrackers() {
   const all = jobs();
   const shown = all.filter(matches);
   const top = document.getElementById("search");
-  const bar = el("div", { class: "tbox-bar" },
-    el("h3", { class: "tbox-title" }, "Trackers", el("span", { class: "dim bundle-count", text: shown.length + " of " + all.length + " jobs" })),
-    el("div", { class: "tbox-tools" },
-      el("label", { class: "tbox-search" }, searchIcon(),
-        el("input", {
-          type: "search", class: "tbox-input", placeholder: "Search issues and jobs", value: state.query, "aria-label": "Search this bundle's trackers",
-          "data-focus": "bundle-trackers-search",
-          oninput: (event) => {
-            state.query = event.target.value;
-            if (top) top.value = state.query;
-            render();
-          },
-        }))));
-  return [el("section", { class: "panel flush tbox trackers-box", "aria-label": "Trackers" }, bar, el("div", { class: "trackers-body" }, boardBlocks(all, shown))), drawer()]
-    .filter((node) => node);
+  const bar = el("div", { class: "trackers-bar" },
+    el("label", { class: "tbox-search" }, searchIcon(),
+      el("input", {
+        type: "search", class: "tbox-input", placeholder: "Search issues and jobs", value: state.query, "aria-label": "Search this bundle's trackers",
+        "data-focus": "bundle-trackers-search",
+        oninput: (event) => {
+          state.query = event.target.value;
+          if (top) top.value = state.query;
+          render();
+        },
+      })),
+    el("span", { class: "dim bundle-count", text: shown.length + " of " + all.length + " jobs" }));
+  return [bar, ...boardBlocks(all, shown), drawer()].filter((node) => node);
 }
 function withDrawer(nodes) {
   const panel = drawer();
@@ -2628,7 +2629,7 @@ function pipeline() {
 // The second sidebar: the factory/ folder of each shown project on Pipelines, a job's files, or the bundles' folders. Closed with its button.
 const FILES_KEY = "mfactory.files.open";
 function filesOpen() {
-  return prefs.get(FILES_KEY, true) !== false;
+  return prefs.get(FILES_KEY, false) === true; // closed until a person opens it
 }
 function setFilesOpen(open) {
   prefs.set(FILES_KEY, open);
