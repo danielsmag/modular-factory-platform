@@ -656,6 +656,11 @@ def _explain(
     if status == 401:
         if token.source == "app":
             return f"{repo}: GitHub refused the App's installation token (401). Check the App's installation on GitHub"
+        if token.source == "connection":  # the environment and `gh` are not what this token came from
+            return (
+                f"{repo}: GitHub refused the token (401). It may have expired: update the GitHub connection "
+                "in Settings (the one this repository's bundle names, else github_default)"
+            )
         return f"{repo}: GitHub refused the token (401). It may have expired: {login}"
     if status in (403, 429) and headers.get("x-ratelimit-remaining") == "0":
         extra: str = "" if token.value else f". Without a token GitHub allows 60 requests an hour: {login}"
