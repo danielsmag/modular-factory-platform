@@ -920,7 +920,7 @@ button.kpi:hover { border-color: var(--accent); background: var(--hover); }
 .flow-step.on .flow-name { color: var(--text); }
 .flow-step.on .flow-n { color: var(--accent); }
 .flow-arrow { color: var(--muted); flex: none; align-self: center; }
-.hub-bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.hub-bottom { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .tracker-row, .tele-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .tracker-row:last-child, .tele-row:last-child { border-bottom: 0; }
 .tracker-main { min-width: 0; flex: 1; }
@@ -1089,6 +1089,28 @@ button.kpi:hover { border-color: var(--accent); background: var(--hover); }
 .bundle-count { margin-left: 8px; font: var(--fs-meta) var(--mono); }
 .kv.bundle-kv { font-size: var(--fs-body); gap: 8px 24px; }
 .proj-pill { margin-left: 6px; }
+/* A table in a box, its bar on top (as Lens): title and count left, search and filters right. */
+.tbox { margin-top: 14px; }
+.tbox:first-of-type { margin-top: 0; }
+.tbox-bar { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+.tbox-title { margin: 0; font: 600 var(--fs-body)/20px var(--sans); }
+.tbox-title { white-space: nowrap; }
+.tbox-tools { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; min-width: 0; }
+@media (max-width: 900px) { .tbox-bar, .tbox-tools { flex-wrap: wrap; } }
+.tbox-search { position: relative; display: inline-flex; align-items: center; }
+.tbox-icon { position: absolute; left: 8px; width: 14px; height: 14px; color: var(--text-2); pointer-events: none; }
+.tbox-input { font: var(--fs-body)/20px var(--sans); color: var(--text); background: var(--bg); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 4px 8px 4px 28px; height: 32px; width: 200px; max-width: 100%; }
+.tbox-input:focus, .tbox-select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.tbox-select { min-width: 0; font: var(--fs-body)/20px var(--sans); color: var(--text); background: var(--bg); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 4px 8px; height: 32px; max-width: min(17ch, 100%); }
+.tbox-clear { height: 32px; }
+.tbox-pad { padding: 12px 16px; }
+.trackers-body { padding: 12px 16px 4px; }
+.trackers-body > .block:first-child { margin-top: 0; }
+.tbox-note { margin: 0; padding: 14px 16px; }
+.tbox-after { margin: 8px 2px 0; }
+.tbox-gap { margin-left: 8px; font-weight: 600; }
+.tbox-pill { margin-left: 0; }
+.tbox .tracker-mark { display: inline-grid; vertical-align: middle; }
 .proj-note { font-size: var(--fs-floor); margin-top: 2px; }
 .proj-inline { margin: 0; }
 .proj-problems { margin-bottom: 16px; }
