@@ -3,10 +3,11 @@
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Response
 
 from mfactory_connections import ConnectionsError, ConnectionsState
 from mfactory_core.bundles import Bundle, BundlePipes, BundleSet, load_bundles
+from mfactory_core.bundles.files import list_files, read_file
 from mfactory_core.pipes import PipeSet
 from mfactory_core.pipes.model import BUILTIN_FILE_LABEL
 
@@ -26,6 +27,8 @@ def bundle_json(bundle: Bundle, pipes: PipeSet, state: ConnectionsState | None =
         "name": bundle.name,
         "description": bundle.description,
         "file": bundle.file,
+        "folder": bundle.file.rpartition("/")[0],
+        "files": [{"path": f.path, "size": f.size} for f in list_files(bundle)],
         "connections": [
             {"role": role, "conn_id": conn_id, "exists": connection_exists(state, conn_id)}
             for role, conn_id in bundle.connections.items()
@@ -54,5 +57,19 @@ def bundles_router(
             "bundles": [bundle_json(b, reader.load(b), state) for b in found.bundles.values()],
             "problems": list(found.problems),
         }
+
+    @router.get("/bundles/{name}/files/{path:path}")
+    def bundle_file(name: str, path: str) -> Response:
+        """A file of the bundle's folder as plain text, so the browser never runs it."""
+        found: BundleSet = load_bundles(home) if home is not None else BundleSet()
+        bundle: Bundle | None = found.bundles.get(name)
+        body: bytes | None = read_file(bundle, path) if bundle is not None else None
+        if body is None:
+            raise HTTPException(status_code=404, detail=f"bundle {name} has no file {path}")
+        return Response(
+            body,
+            media_type="text/plain; charset=utf-8",
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        )
 
     return router

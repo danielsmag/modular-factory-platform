@@ -722,6 +722,8 @@ pre.file.diff-view { padding: 8px 0; white-space: pre; overflow-wrap: normal; }
 .ftree-row:hover { background: var(--hover); }
 .ftree-row[aria-current="page"] { background: var(--nav-on); font-weight: 600; }
 .ftree-all { font-family: var(--sans); font-size: var(--fs-body); margin-bottom: 4px; }
+.ftree-bundle { font-weight: 600; margin-top: 6px; }
+.ftree-bundle + .ftree { margin: 0 0 6px 11px; padding-left: 8px; border-left: 1px solid var(--line-2); }
 .ftree-file { padding-left: 22px; color: var(--text-2); }
 .ftree-file[aria-current="page"], .ftree-file[aria-pressed="true"] { color: var(--text); background: var(--nav-on); font-weight: 600; }
 .ftree-file.bad { color: var(--st-failed); }
@@ -1082,6 +1084,10 @@ button.kpi:hover { border-color: var(--accent); background: var(--hover); }
 .proj-table td { vertical-align: top; }
 .proj-table .chip { margin: 0 4px 4px 0; }
 .proj-name { font-weight: 600; }
+.bundle-section { margin-top: 14px; }
+.bundle-section > .block-title { margin-top: 0; }
+.bundle-count { margin-left: 8px; font: var(--fs-meta) var(--mono); }
+.kv.bundle-kv { font-size: var(--fs-body); gap: 8px 24px; }
 .proj-pill { margin-left: 6px; }
 .proj-note { font-size: var(--fs-floor); margin-top: 2px; }
 .proj-inline { margin: 0; }

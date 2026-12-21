@@ -8,7 +8,7 @@ import { elapsed as elapsedClock } from "../lib/format";
 import { renderMarkdown, splitHeader } from "../lib/markdown";
 import { refresh as refreshAgentData } from "../views/agent-data";
 import { agentRoute, agentsView } from "../views/agents";
-import { bundlesView, refreshBundles } from "../views/bundles";
+import { bundleRoute, bundlesSidebar, bundlesView, refreshBundles } from "../views/bundles";
 import { connectionsView, isEditingConnection } from "../views/connections";
 import { evalRoute, evalsView } from "../views/evals";
 import { refresh as refreshJobData } from "../views/job-data";
@@ -2600,7 +2600,7 @@ function pipeline() {
     openFiles: () => setFilesOpen(true),
   });
 }
-// The Pipelines view's second sidebar: the factory/ folder of each shown project, closed with its button.
+// The second sidebar: the factory/ folder of each shown project on Pipelines, a job's files, or the bundles' folders. Closed with its button.
 const FILES_KEY = "mfactory.files.open";
 function filesOpen() {
   return prefs.get(FILES_KEY, true) !== false;
@@ -2617,7 +2617,8 @@ function paintFiles(view) {
   const job = view === "jobs" ? jobsRoute(location.hash) : null;
   const onJob = !!(job && job.kind === "job");
   const onPipe = view === "pipeline" && state.workspace;
-  const on = (onPipe || onJob) && filesOpen();
+  const onBundles = view === "bundles";
+  const on = (onPipe || onJob || onBundles) && filesOpen();
   document.documentElement.classList.toggle("side2-on", !!on);
   side.hidden = !on;
   if (!on) { side.replaceChildren(); return; }
@@ -2625,7 +2626,9 @@ function paintFiles(view) {
   const token = active && side.contains(active) ? focusToken(active) : "";
   const scroll = side.scrollTop;
   const close = () => setFilesOpen(false);
-  side.replaceChildren(...(onJob
+  side.replaceChildren(...(onBundles
+    ? bundlesSidebar(bundleRoute(location.hash), close)
+    : onJob
     ? jobFilesSidebar(job.id, close)
     : filesSidebar(visibleProjects(), pipelineRoute(location.hash), { label: projectLabel, close })));
   side.scrollTop = scroll;
@@ -3793,12 +3796,12 @@ function render() {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = workspaceFoot();
     document.title = "factory · " + workspaceTitle();
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "bundles" ? bundlesView(render) : view === "agents" ? agents() : view === "evals" ? evals() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "bundles" ? bundlesView(bundleRoute(location.hash), { rerender: render, filesClosed: !filesOpen(), openFiles: () => setFilesOpen(true) }) : view === "agents" ? agents() : view === "evals" ? evals() : board();
   } else {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = `factory ${state.index.version} · ${state.index.tools.join(", ")}`;
     document.title = `factory · ${state.index.repo}`;
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "bundles" ? bundlesView(render) : view === "agents" ? agents() : view === "evals" ? evals() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "bundles" ? bundlesView(bundleRoute(location.hash), { rerender: render, filesClosed: !filesOpen(), openFiles: () => setFilesOpen(true) }) : view === "agents" ? agents() : view === "evals" ? evals() : board();
   }
   const banners = ready ? [homeBanner(state.homeProblems, view), pipeBanner(view)].filter(Boolean) : [];
   if (banners.length) content = [...banners, ...content];
