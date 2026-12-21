@@ -91,5 +91,5 @@ export function bundlesView(rerender: () => void): HTMLElement[] {
   const body = listing.bundles.length
     ? el("div", { class: "panel" }, table(listing))
     : el("div", { class: "notice", text: "No bundles yet. Add a folder to bundles/ in the home repository." });
-  return [...intro, problems, body].filter((n): n is HTMLElement => n !== null);
+  return [...intro, problems, body].filter((n) => n !== null);
 }
