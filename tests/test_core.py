@@ -4,6 +4,8 @@ from dataclasses import asdict
 from pathlib import Path
 
 from mfactory_core import EmptyDashboardSource, Planner, Settings
+from mfactory_core.bundles import load_bundles
+from mfactory_core.bundles.files import list_files, read_file
 from mfactory_core.home import load_platform_settings
 from mfactory_core.init import run as run_init
 from mfactory_core.projects import load_projects
@@ -60,3 +62,19 @@ def test_a_bundle_declares_projects_next_to_the_ones_in_projects(tmp_path: Path)
         'bundles/acme/bundle.yaml: project "again" follows Acme/Solo, '
         'which project "solo" in projects/solo.yaml already follows',
     )
+
+
+def test_a_bundle_lists_its_files_and_serves_only_those(tmp_path: Path) -> None:
+    folder: Path = tmp_path / "bundles" / "acme"
+    (folder / "pipes").mkdir(parents=True)
+    (folder / "bundle.yaml").write_text("projects:\n  api:\n    repo: acme/api\n")
+    (folder / "pipes" / "hotfix.yaml").write_text("name: hotfix\n")
+    (folder / "pipes" / "__pycache__").mkdir()
+    (folder / "pipes" / "__pycache__" / "x.pyc").write_bytes(b"\0")
+    (tmp_path / "secret.txt").write_text("outside")
+    bundle = load_bundles(tmp_path).bundles["acme"]
+
+    assert [f.path for f in list_files(bundle)] == ["bundle.yaml", "pipes/hotfix.yaml"]
+    assert read_file(bundle, "pipes/hotfix.yaml") == b"name: hotfix\n"
+    assert read_file(bundle, "../../secret.txt") is None
+    assert read_file(bundle, "pipes/__pycache__/x.pyc") is None
