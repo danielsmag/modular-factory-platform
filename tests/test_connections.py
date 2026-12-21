@@ -24,13 +24,16 @@ from mfactory_connections import (
     ConnectionStore,
     GitHubAppTokens,
     GitHubConnection,
+    GitHubConnectionTokens,
     HttpResponse,
+    ModelKeys,
     ReadOnlyStoreError,
     SdkConnections,
     StoreContext,
     generate_key,
 )
 from mfactory_connections.stores import AwsSecretsManagerStore, EnvStore, PostgresStore
+from mfactory_core.github import GitHubError
 
 
 class MemoryStore(ConnectionStore):
@@ -99,6 +102,39 @@ def test_connections_are_looked_up_in_order_and_secrets_never_shown() -> None:
     assert service.test("github_default", http).ok
     [(url, headers)] = seen
     assert (url, headers["Authorization"]) == ("https://api.github.com/user", "Bearer from-env")
+
+
+def test_a_repository_in_a_bundle_reads_with_the_bundles_github_connection() -> None:
+    memory = MemoryStore()
+    service = Connections({"memory": memory}, default="memory")
+    service.save(GitHubConnection("github_default", {"token": "default-token"}))
+    service.save(GitHubConnection("github_acme", {"token": "acme-token"}))
+    bundles: dict[str, str] = {"acme/web": "github_acme", "acme/old": "github_gone"}
+    tokens = GitHubConnectionTokens(ConnectionsState(service), conn_id_for=bundles.get)
+
+    web, solo = tokens("acme/web"), tokens("solo/app")  # solo is in no bundle
+    assert (web and web.value, solo and solo.value) == ("acme-token", "default-token")
+    with pytest.raises(GitHubError, match='its bundle names the connection "github_gone", which does not exist'):
+        tokens("acme/old")  # refused, never read with github_default
+
+
+def test_a_model_key_comes_from_the_agent_then_the_bundle_then_the_default_then_the_environment() -> None:
+    service = Connections({"memory": MemoryStore()}, default="memory")
+    for conn_id in ("anthropic_default", "anthropic_acme", "anthropic_agent"):
+        service.save(Connection.from_record(conn_id, {"conn_type": "anthropic", "values": {"api_key": conn_id}}))
+    keys = ModelKeys(ConnectionsState(service), {"ANTHROPIC_API_KEY": "from-env"})
+
+    def key(agent: str | None, bundle: str | None) -> str | None:
+        found = keys.find("anthropic", agent, bundle)
+        return found.api_key if found else None
+
+    assert key("anthropic_agent", "anthropic_acme") == "anthropic_agent"
+    assert key(None, "anthropic_acme") == "anthropic_acme"
+    assert key(None, None) == "anthropic_default"
+    with pytest.raises(ConnectionsError, match='the bundle names the connection "anthropic_gone"'):
+        key(None, "anthropic_gone")  # refused, never run on anthropic_default
+    service.delete("anthropic_default")
+    assert key(None, None) == "from-env"
 
 
 def test_a_github_app_gets_one_installation_token_per_owner_and_asks_again_near_expiry() -> None:

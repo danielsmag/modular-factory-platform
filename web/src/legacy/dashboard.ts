@@ -8,6 +8,7 @@ import { elapsed as elapsedClock } from "../lib/format";
 import { renderMarkdown, splitHeader } from "../lib/markdown";
 import { refresh as refreshAgentData } from "../views/agent-data";
 import { agentRoute, agentsView } from "../views/agents";
+import { bundlesView, refreshBundles } from "../views/bundles";
 import { connectionsView, isEditingConnection } from "../views/connections";
 import { evalRoute, evalsView } from "../views/evals";
 import { refresh as refreshJobData } from "../views/job-data";
@@ -3506,7 +3507,7 @@ function configView() {
 // ---- shell ----
 function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter((part) => part.length);
-  const view = ["board", "pipeline", "jobs", "overview", "config", "planner", "projects", "agents", "evals"].includes(parts[0]) ? parts[0] : "overview";
+  const view = ["board", "pipeline", "jobs", "overview", "config", "planner", "projects", "bundles", "agents", "evals"].includes(parts[0]) ? parts[0] : "overview";
   if (view === "jobs" && state.workspace && parts.length >= 3) {
     return { view, project: decodeURIComponent(parts[1]), id: decodeURIComponent(parts[2]) };
   }
@@ -3792,12 +3793,12 @@ function render() {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = workspaceFoot();
     document.title = "factory · " + workspaceTitle();
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "bundles" ? bundlesView(render) : view === "agents" ? agents() : view === "evals" ? evals() : board();
   } else {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = `factory ${state.index.version} · ${state.index.tools.join(", ")}`;
     document.title = `factory · ${state.index.repo}`;
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "bundles" ? bundlesView(render) : view === "agents" ? agents() : view === "evals" ? evals() : board();
   }
   const banners = ready ? [homeBanner(state.homeProblems, view), pipeBanner(view)].filter(Boolean) : [];
   if (banners.length) content = [...banners, ...content];
@@ -4077,6 +4078,7 @@ export function start() {
     const view = route().view;
     if (view === "agents" || view === "evals") refreshAgentData();
     if (view === "jobs" || view === "overview") refreshJobData();
+    if (view === "bundles") refreshBundles(render);
   }, REFRESH_MS);
   setInterval(paintLive, 1000);
 }

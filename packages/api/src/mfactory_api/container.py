@@ -34,13 +34,24 @@ from mfactory_api.trace_hub import TraceHub
 from mfactory_api.version import package_version
 from mfactory_connections import ConnectionsState, GitHubConnectionTokens, JiraConnectionBoards, connections_state
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
+from mfactory_core.bundles.connections import GITHUB_ROLE, BundleConnections
 from mfactory_core.github import GitHubIssueFeed, HttpGitHubClient
 from mfactory_core.home import GitHubSettings, load_platform_settings
 from mfactory_core.home_source import build_home_source, github_tokens
 from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs import JobService, JobStoreState, job_store_state
+from mfactory_core.projects import build_project_loader
 from mfactory_core.trackers import TrackerFeeds
 from mfactory_mcp import build_mcp, http_app
+
+
+def github_connection_tokens(settings: Settings, connections: ConnectionsState) -> GitHubConnectionTokens:
+    """The GitHub token for a repository: from the connection its bundle names, else ``github_default``."""
+    home: Path | None = settings.home
+    if home is None:
+        return GitHubConnectionTokens(connections)
+    bundles = BundleConnections(home, build_project_loader(home))
+    return GitHubConnectionTokens(connections, conn_id_for=lambda repo: bundles.for_repo(repo, GITHUB_ROLE))
 
 
 def dashboard_source(settings: Settings, env: Mapping[str, str], github: GitHubConnectionTokens) -> DashboardSource:
@@ -78,7 +89,9 @@ class Container(containers.DeclarativeContainer):
     connections: Singleton[ConnectionsState] = providers.Singleton(
         connections_state, home=settings.provided.home, env=env
     )
-    github_connection: Singleton[GitHubConnectionTokens] = providers.Singleton(GitHubConnectionTokens, connections)
+    github_connection: Singleton[GitHubConnectionTokens] = providers.Singleton(
+        github_connection_tokens, settings=settings, connections=connections
+    )
     source: Singleton[DashboardSource] = providers.Singleton(
         dashboard_source, settings=settings, env=env, github=github_connection
     )
@@ -97,7 +110,9 @@ class Container(containers.DeclarativeContainer):
     agents_routes: Singleton[APIRouter] = providers.Singleton(
         agents_router, loader=agent_loader, home=settings.provided.home, state=agent_store, version=version
     )
-    bundles_routes: Singleton[APIRouter] = providers.Singleton(bundles_router, home=settings.provided.home)
+    bundles_routes: Singleton[APIRouter] = providers.Singleton(
+        bundles_router, home=settings.provided.home, state=connections
+    )
     jobs: Singleton[JobService] = providers.Singleton(JobService, source=source, state=job_store)
     trace_hub: Singleton[TraceHub] = providers.Singleton(trace_hub_for, env=env)
     jobs_routes: Singleton[APIRouter] = providers.Singleton(jobs_router, jobs=jobs, hub=trace_hub)

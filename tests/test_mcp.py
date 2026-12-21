@@ -101,6 +101,7 @@ def test_a_client_lists_the_tools_and_reads_a_project_through_them(tmp_path: Pat
                             "name": "demo",
                             "repo": "o/demo",
                             "branch": None,
+                            "bundle": None,
                             "description": "",
                             "default_pipe": "default",
                             "pipes": ["default"],
