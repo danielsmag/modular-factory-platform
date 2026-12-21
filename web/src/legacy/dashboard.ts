@@ -31,7 +31,9 @@ const BLOCKS_KEY = "mfactory.board.collapsed";
 const GH_FILTER_KEY = "mfactory.github.filter";
 const GH_FILTER_NAMES = ["all", "mine", "outside"];
 const RUNNING = new Set(["agent", "checks", "review", "merge", "verify"]);
-const CHOICE_KEY = "mfactory.workspace.selected";
+const CHOICE_KEY = "mfactory.workspace.bundle";
+// The choice for projects that are in no bundle. A bundle name cannot look like this.
+const NO_BUNDLE = "(none)";
 const READ_ONLY = "Read-only here. Copy a reply and run it in your coding tool, or comment on the issue.";
 const FALLBACK = [
   ["intake", ["intake", "ask-author"]],
@@ -42,16 +44,16 @@ const FALLBACK = [
   ["needs-you", ["spec-approval", "escalated"]],
   ["done", ["done", "rejected", "failed"]],
 ];
-function queryProject() {
+function queryBundle() {
   try {
     if (typeof location === "undefined") return "";
-    return new URLSearchParams(location.search).get("project") || "";
+    return new URLSearchParams(location.search).get("bundle") || "";
   } catch (error) {
     return "";
   }
 }
 function readChoice() {
-  const chosen = queryProject();
+  const chosen = queryBundle();
   if (chosen) return chosen;
   try {
     if (typeof localStorage === "undefined") return "all";
@@ -69,8 +71,8 @@ function writeChoice(id) {
 function projectHref(href, id) {
   try {
     const url = new URL(href);
-    if (id === "all") url.searchParams.delete("project");
-    else url.searchParams.set("project", id);
+    if (id === "all") url.searchParams.delete("bundle");
+    else url.searchParams.set("bundle", id);
     return url.pathname + url.search + url.hash;
   } catch (error) {
     return href;
@@ -84,7 +86,7 @@ function writeUrl(id) {
     if (next !== current) history.replaceState(history.state, "", next);
   } catch (error) {}
 }
-function chooseProject(id) {
+function chooseBundle(id) {
   state.selected = id;
   writeChoice(id);
   writeUrl(id);
@@ -145,7 +147,7 @@ const state = {
   planner: null, plannerNotify: prefs.get(PLANNER_NOTIFY_KEY, false) === true,
   hubStatus: "all", hubTracker: "all",
 };
-if (queryProject()) writeChoice(state.selected);
+if (queryBundle()) writeChoice(state.selected);
 
 // An issue as people write it: a GitHub number gets "#", a named key such as PROJ-123 is shown as it is.
 function issueRef(key) {
@@ -221,7 +223,14 @@ function matches(job) {
 }
 function visibleProjects() {
   if (!state.workspace) return [];
-  return state.projects.filter((project) => state.selected === "all" || state.selected === project.id);
+  return state.projects.filter((project) => inChoice(project));
+}
+// The bundle filter: "all", a bundle's name, or NO_BUNDLE for the projects that no bundle declares.
+function inChoice(project) {
+  return state.selected === "all" || (project.bundle || NO_BUNDLE) === state.selected;
+}
+function showsProjects() {
+  return state.workspace && visibleProjects().length > 1;
 }
 function projectLabel(project) {
   const name = project.name || project.id;
@@ -255,7 +264,7 @@ function jobs() {
 function platformJobs() {
   const shown = new Set(visibleProjects().map((project) => project.id));
   return overviewJobs(render)
-    .filter((job) => !state.workspace || state.selected === "all" || shown.has(job.project))
+    .filter((job) => !state.workspace || shown.has(job.project))
     .map((job) => ({
       id: job.project + " #" + job.number, href: "#/jobs/" + job.id, project: job.project, projectName: job.project,
       title: job.title, step: job.step, status: displayStatus(job), pipeline: job.pipe, reason: job.note,
@@ -560,7 +569,7 @@ function sameDrawer(job) {
 }
 function cardNum(job) {
   const num = jobNum(job.id);
-  if (state.workspace && state.selected === "all" && job.projectName) return job.projectName + " · " + num;
+  if (showsProjects() && job.projectName) return job.projectName + " · " + num;
   return num;
 }
 function cardClass(job) {
@@ -577,7 +586,7 @@ function jobCard(job) {
   const flag = flagOf(job);
   const hint = cardHint(job);
   const rounds = roundRows(job);
-  const label = (job.title || job.id) + (state.workspace && state.selected === "all" && job.projectName ? ", " + job.projectName : "");
+  const label = (job.title || job.id) + (showsProjects() && job.projectName ? ", " + job.projectName : "");
   return el("article", {
     class: cardClass(job), tabindex: 0, role: "button", "aria-label": label,
     "data-focus": "card:" + (job.project || "") + ":" + job.id,
@@ -1223,7 +1232,7 @@ function drawer() {
     el("div", { class: "scrim", onclick: closeDrawer }),
     el("aside", { class: "drawer", role: "dialog", "aria-modal": "true", "aria-labelledby": "d-title" },
       el("div", { class: "d-head" },
-        el("div", { class: "num", text: (state.workspace && state.selected === "all" && job.projectName ? job.projectName + " · " : "") + job.id + " · " + (job.step || "") + (job.round ? " · round " + job.round : "") }),
+        el("div", { class: "num", text: (showsProjects() && job.projectName ? job.projectName + " · " : "") + job.id + " · " + (job.step || "") + (job.round ? " · round " + job.round : "") }),
         el("h3", { id: "d-title", text: job.title || job.id }),
         el("div", { class: "links" },
           link(job.issue_url, "issue " + issueRef(job.issue)),
@@ -1275,8 +1284,8 @@ async function fetchIssue(drawer) {
   render();
 }
 function queueCard(row) {
-  const who = state.workspace && state.selected === "all" && row.projectName ? row.projectName + " · " : "";
-  const label = (row.title || row.note || "issue " + issueRef(row.issue)) + (state.workspace && state.selected === "all" && row.projectName ? ", " + row.projectName : "");
+  const who = showsProjects() && row.projectName ? row.projectName + " · " : "";
+  const label = (row.title || row.note || "issue " + issueRef(row.issue)) + (showsProjects() && row.projectName ? ", " + row.projectName : "");
   const opened = day(row.created_at);
   return el("article", {
     class: "kcard" + (sameIssue(row) ? " on" : ""), tabindex: 0, role: "button", "aria-label": label,
@@ -1398,7 +1407,7 @@ function nowAction(tool) {
   return node;
 }
 function nowRow(job, run) {
-  const who = state.workspace && state.selected === "all" && job.projectName
+  const who = showsProjects() && job.projectName
     ? job.projectName + " · " + job.id
     : job.id;
   const tool = lastTool(run);
@@ -1479,13 +1488,13 @@ function problemLines() {
   const lines = [];
   const notices = [];
   visibleProjects().forEach((project) => {
-    const who = state.selected === "all" ? (project.name || project.id) + ": " : "";
+    const who = showsProjects() ? (project.name || project.id) + ": " : "";
     if (project.error) lines.push(who + String(project.error));
     if (project.notice) notices.push(who + String(project.notice));
   });
   state.queueErrors.forEach((item) => {
     const text = String(item);
-    if (state.selected === "all" || text.indexOf(state.selected + ": ") === 0) lines.push(text);
+    if (visibleProjects().some((project) => text.indexOf(project.id + ": ") === 0)) lines.push(text);
   });
   return lines.map((text) => el("p", { class: "error", text }))
     .concat(notices.map((text) => el("p", { class: "stale", text })));
@@ -2164,7 +2173,7 @@ function jobTable(list) {
     onclick: () => { location.hash = jobHref(job); },
     onkeydown: (e) => { if (e.key === "Enter") location.hash = jobHref(job); },
   },
-    el("td", { class: "mono", text: state.workspace && state.selected === "all" && job.projectName ? job.projectName + " · " + job.id : job.id }),
+    el("td", { class: "mono", text: showsProjects() && job.projectName ? job.projectName + " · " + job.id : job.id }),
     el("td", { class: "wrap", text: job.title || "" }),
     el("td", {}, chip(job)),
     el("td", { class: "mono dim", text: job.round || "-" }),
@@ -2824,7 +2833,7 @@ function jobsTable(all) {
   const shown = sortJobs(all.filter(matches)
     .filter((job) => pick === "all" || (pick === "prs" ? openPr(job) : statusOf(job) === pick))
     .filter((job) => !state.jobPipe || state.jobPipe === "all" || (job.pipeline || "default") === state.jobPipe));
-  const many = state.workspace && state.selected === "all" && visibleProjects().length > 1;
+  const many = showsProjects();
   const open = (job) => { location.hash = jobHref(job); };
   const rows = shown.map((job) => el("tr", {
     class: "link", tabindex: 0, "data-focus": "jobrow:" + (job.project || "") + ":" + job.id,
@@ -3417,7 +3426,7 @@ function jobPage(job) {
   const times = jobTimes(job);
   const tab = state.jobTab || "graph";
   const body = tab === "gantt" ? jobGanttTab(job) : tab === "details" ? jobDetailsTab(job) : tab === "files" ? jobFilesTab(job) : tab === "logs" ? jobLogsTab(job) : tab === "activity" ? jobActivityTab(job) : jobGraphTab(job);
-  const many = state.workspace && state.selected === "all" && job.projectName;
+  const many = showsProjects() && job.projectName;
   return [
     el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, el("a", { href: "#/jobs", text: "Jobs" }), el("span", { class: "dim", text: " / " }),
       many ? el("span", { class: "dim", text: job.projectName + " / " }) : null, el("span", { class: "mono", text: job.id })),
@@ -3463,7 +3472,11 @@ function projects() {
     return [el("h1", { text: "Projects" }), el("div", { class: "notice", text: "This server shows one project. Projects come from a home repository: run the platform with docker compose up in one, or set MFACTORY_HOME." })];
   }
   return projectsView(state.projects, state.homeProblems, {
-    choose: (id) => { chooseProject(id); location.hash = "#/overview"; },
+    choose: (id) => {
+      const found = state.projects.find((project) => project.id === id);
+      chooseBundle(found && found.bundle ? found.bundle : NO_BUNDLE);
+      location.hash = "#/overview";
+    },
     rerender: render,
   });
 }
@@ -3515,7 +3528,7 @@ function route() {
 }
 function normalizeSelection() {
   if (!state.workspace || !state.projects.length) return;
-  if (state.selected !== "all" && !state.projects.some((project) => project.id === state.selected)) {
+  if (state.selected !== "all" && !state.projects.some((project) => (project.bundle || NO_BUNDLE) === state.selected)) {
     state.selected = "all";
     writeChoice("all");
     writeUrl("all");
@@ -3528,23 +3541,29 @@ function renderFilters() {
     box.replaceChildren();
     return;
   }
-  if (state.projects.length === 1) {
-    const project = state.projects[0];
-    box.replaceChildren(el("span", { class: "filters-one", text: "project: " + projectLabel(project) }));
+  // One choice per bundle, and one for the projects in no bundle. A home with no bundle has nothing to filter by.
+  const names = [...new Set(state.projects.map((project) => project.bundle).filter((name) => name))].sort();
+  const choices = state.projects.some((project) => !project.bundle) ? [...names, NO_BUNDLE] : names;
+  if (!names.length) {
+    box.replaceChildren();
+    return;
+  }
+  if (choices.length === 1) {
+    box.replaceChildren(el("span", { class: "filters-one", text: "bundle: " + choices[0] }));
     return;
   }
   const select = el("select", {
     class: "filters-select",
-    onchange: (event) => chooseProject(event.target.value),
+    onchange: (event) => chooseBundle(event.target.value),
   }, [
-    el("option", { value: "all", text: "all projects", selected: state.selected === "all" }),
-    ...state.projects.map((project) => el("option", {
-      value: project.id,
-      text: projectLabel(project),
-      selected: state.selected === project.id,
+    el("option", { value: "all", text: "all bundles", selected: state.selected === "all" }),
+    ...choices.map((name) => el("option", {
+      value: name,
+      text: name === NO_BUNDLE ? "no bundle" : name,
+      selected: state.selected === name,
     })),
   ]);
-  box.replaceChildren(el("label", { class: "filters-pick" }, "Project ", select));
+  box.replaceChildren(el("label", { class: "filters-pick" }, "Bundle ", select));
 }
 function connectionLabel() {
   const loaded = state.workspace ? state.projects.length > 0 : !!state.index;
@@ -3710,7 +3729,7 @@ function paintNowElapsed() {
 }
 function workspaceTitle() {
   const projects = visibleProjects();
-  if (state.selected !== "all" && projects[0]) return projects[0].name || projects[0].id;
+  if (state.selected !== "all") return state.selected;
   return "all";
 }
 function workspaceFoot() {

@@ -136,7 +136,7 @@ function table(rows: ProjectRow[], options: Options): HTMLElement {
       el("td", { class: "mono" }, (row.owners ?? []).join(", ") || "-"),
       el("td", {}, String(row.pipelines?.pipelines?.length ?? 0)),
       el("td", { class: "wrap" }, status(row)),
-      el("td", {}, el("button", { type: "button", class: "btn", text: "Open", title: "Show only this project on the other views", onclick: () => options.choose(row.id) })))))));
+      el("td", {}, el("button", { type: "button", class: "btn", text: "Open", title: "Show only this project's bundle on the other views", onclick: () => options.choose(row.id) })))))));
 }
 
 /** The Projects view: every followed project, filtered, and the home's own problems. */
