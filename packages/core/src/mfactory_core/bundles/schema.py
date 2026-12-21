@@ -18,7 +18,10 @@ def bundle_schema() -> dict[str, Any]:
     )
     # The file points at its sibling for editors; the validator reads local references only.
     sibling: str = files("mfactory_core").joinpath("projects/schema/projects.schema.json").read_text()
-    schema["$defs"]["project"] = json.loads(sibling)["$defs"]["project"]
+    siblings: dict[str, Any] = json.loads(sibling)["$defs"]
+    # The project points at `handle` (its owners), so that definition must come along.
+    schema["$defs"]["project"] = siblings["project"]
+    schema["$defs"]["handle"] = siblings["handle"]
     return schema
 
 
