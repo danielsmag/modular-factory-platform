@@ -1,14 +1,15 @@
 """A project subscription: a GitHub repository the platform follows, and who and what it is for.
 
-A subscription file, YAML or Python, produces a ``ProjectFile``: the projects it declares, as written.
-The loader turns each declaration into a ``Subscription``. A ``ProjectSet`` is every subscription of a
-home repository, the files read and the problems found.
+A subscription file, YAML or Python, or a bundle's ``bundle.yaml``, produces a ``ProjectFile``: the projects it
+declares, as written. The loader turns each declaration into a ``Subscription``. A ``ProjectSet`` is every
+subscription of a home repository, the files read and the problems found.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from mfactory_core.bundles.model import BundleSet
 from mfactory_core.errors import FactoryError
 
 type FileFormat = str  # "yaml" or "python"
@@ -41,6 +42,8 @@ class Subscription:
     """False: no issue of this repository becomes a job."""
     issue_label: str | None = None
     """The label an issue needs to become a job. None: the platform's ``[issues] label``."""
+    bundle: str | None = None
+    """The bundle that declares it. None: a file in ``projects/``."""
 
     @property
     def org(self) -> str:
@@ -60,6 +63,8 @@ class ProjectFile:
     format: FileFormat
     projects: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     errors: tuple[str, ...] = ()
+    bundle: str | None = None
+    """The bundle whose ``bundle.yaml`` this is. None: a file in ``projects/``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +72,8 @@ class ProjectSet:
     subscriptions: Mapping[str, Subscription]
     files: tuple[ProjectFile, ...] = ()
     problems: tuple[str, ...] = ()
+    bundles: BundleSet = field(default_factory=BundleSet)
+    """The bundles the home has. Their projects are in ``subscriptions``; their problems are in ``problems``."""
 
     def get(self, name: str) -> Subscription:
         try:

@@ -136,6 +136,7 @@ def _subscription_fields(subscription: Subscription) -> dict[str, Any]:
         "teams": list(subscription.teams),
         "owners": list(subscription.owners),
         "subscription": subscription.file,
+        "bundle": subscription.bundle,
     }
 
 

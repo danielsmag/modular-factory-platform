@@ -15,6 +15,8 @@ it costs.
   code runs in a sandbox service that holds no secret (B1, D7)
 - [0006-tracing.md](0006-tracing.md): a run's trace is kept in PostgreSQL, redacted, with LangSmith off; an optional
   OTLP export, metadata only unless asked, goes to any tracing backend
+- [0007-bundles.md](0007-bundles.md): a bundle is one folder in the home that binds projects, pipes and
+  connections
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

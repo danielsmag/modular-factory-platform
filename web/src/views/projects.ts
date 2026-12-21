@@ -18,14 +18,16 @@ export type ProjectRow = {
   teams?: string[];
   owners?: string[];
   subscription?: string;
+  bundle?: string | null;
   error?: string | null;
   notice?: string | null;
   pipelines?: Pipes;
 };
-type Kind = "tags" | "orgs" | "teams" | "owners";
+type Kind = "bundles" | "tags" | "orgs" | "teams" | "owners";
 type Options = { choose: (id: string) => void; rerender: () => void };
 
 const KINDS: { kind: Kind; label: string }[] = [
+  { kind: "bundles", label: "Bundle" },
   { kind: "tags", label: "Tag" },
   { kind: "orgs", label: "Org" },
   { kind: "teams", label: "Team" },
@@ -33,6 +35,7 @@ const KINDS: { kind: Kind; label: string }[] = [
 ];
 
 const filters: Record<Kind, Set<string>> & { query: string } = {
+  bundles: new Set(),
   tags: new Set(),
   orgs: new Set(),
   teams: new Set(),
@@ -42,6 +45,7 @@ const filters: Record<Kind, Set<string>> & { query: string } = {
 
 function valuesOf(row: ProjectRow, kind: Kind): string[] {
   if (kind === "orgs") return row.org ? [row.org] : [];
+  if (kind === "bundles") return row.bundle ? [row.bundle] : [];
   return row[kind] ?? [];
 }
 
@@ -123,7 +127,7 @@ function table(rows: ProjectRow[], options: Options): HTMLElement {
   return el("div", { class: "scroll" }, el("table", { class: "proj-table" },
     el("thead", {}, el("tr", {}, ["Project", "Repository", "Tags", "Teams", "Owners", "Pipes", "Status", ""].map((t) => el("th", { scope: "col", text: t })))),
     el("tbody", {}, rows.map((row) => el("tr", {},
-      el("td", {}, el("div", { class: "proj-name", text: row.name ?? row.id }), row.description ? el("div", { class: "dim", text: row.description }) : null),
+      el("td", {}, el("div", { class: "proj-name", text: row.name ?? row.id }), row.bundle ? el("div", { class: "dim mono", text: `bundle ${row.bundle}` }) : null, row.description ? el("div", { class: "dim", text: row.description }) : null),
       el("td", {},
         row.url ? el("a", { href: row.url, target: "_blank", rel: "noopener noreferrer", class: "mono", text: row.repo ?? row.url }) : el("span", { class: "dim", text: "-" }),
         row.branch ? el("div", { class: "dim mono", text: row.branch }) : null),

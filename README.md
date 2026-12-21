@@ -16,7 +16,9 @@ as Airflow does.
 
 The platform is an image, `ghcr.io/danielsmag/mfactory`, run by a compose file that each GitHub
 release attaches, as Airflow's is. The folder you run it in is the home repository: `platform.toml`
-and `projects/`, the GitHub repositories it follows. Keep it in git.
+and `projects/`, the GitHub repositories it follows. Keep it in git. A folder `bundles/<name>/` with a
+`bundle.yaml` groups projects under one name and says which connections they use
+([ADR 0007](docs/adr/0007-bundles.md)); the starter has a skipped `bundles/_example/`.
 
 ```bash
 mkdir my-home && cd my-home
@@ -27,7 +29,7 @@ echo "MFACTORY_SANDBOX_TOKEN=$(openssl rand -hex 32)" >> .env
 docker compose up -d        # http://127.0.0.1:4747
 ```
 
-The first `up` writes the starter `platform.toml`, `projects/` and `.gitignore` (the `mfactory-init`
+The first `up` writes the starter `platform.toml`, `projects/`, `bundles/_example/` and `.gitignore` (the `mfactory-init`
 service). `.env` holds the secrets, and git ignores it; the top of `docker-compose.yaml` lists what
 else it can set. To upgrade, download the newer release's compose file and run `docker compose up -d`.
 

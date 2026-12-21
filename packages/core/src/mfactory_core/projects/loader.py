@@ -9,6 +9,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final, Protocol
 
+from mfactory_core.bundles import load_bundles
+from mfactory_core.bundles.model import BundleSet
 from mfactory_core.pipes.loader import pipe_files
 from mfactory_core.pipes.yaml_format import YamlParseError, parse
 from mfactory_core.projects.model import ProjectFile, ProjectSet, Subscription
@@ -53,7 +55,7 @@ class PythonProjectReader:
         return check(result.document, label, "python")
 
 
-def _subscription(name: str, fields: Mapping[str, Any], file: str) -> Subscription:
+def _subscription(name: str, fields: Mapping[str, Any], file: str, bundle: str | None) -> Subscription:
     issues: Any = fields.get("issues", {})  # False, or {"label": ...}, checked by the schema
     return Subscription(
         name=name,
@@ -66,17 +68,19 @@ def _subscription(name: str, fields: Mapping[str, Any], file: str) -> Subscripti
         owners=tuple(fields.get("owners", ())),
         issues=issues is not False,
         issue_label=issues.get("label") if isinstance(issues, Mapping) else None,
+        bundle=bundle,
     )
 
 
-def resolve(files: Sequence[ProjectFile]) -> ProjectSet:
+def resolve(files: Sequence[ProjectFile], bundles: BundleSet | None = None) -> ProjectSet:
     """Every subscription the files declare. A name or a repository given twice keeps the first."""
-    problems: list[str] = [error for file in files for error in file.errors]
+    found_bundles: BundleSet = bundles or BundleSet()
+    problems: list[str] = [*found_bundles.problems, *(error for file in files for error in file.errors)]
     found: dict[str, Subscription] = {}
     by_repo: dict[str, Subscription] = {}
     for file in files:
         for name, fields in file.projects.items():
-            subscription: Subscription = _subscription(name, fields, file.path)
+            subscription: Subscription = _subscription(name, fields, file.path, file.bundle)
             if name in found:
                 problems.append(f'{file.path}: project "{name}" is also declared in {found[name].file}')
                 continue
@@ -89,11 +93,14 @@ def resolve(files: Sequence[ProjectFile]) -> ProjectSet:
                 )
                 continue
             found[name] = by_repo[repo] = subscription
-    return ProjectSet(subscriptions=found, files=tuple(files), problems=tuple(problems))
+    return ProjectSet(subscriptions=found, files=tuple(files), problems=tuple(problems), bundles=found_bundles)
 
 
 class ProjectLoader:
-    """Reads a ``projects/`` folder with one reader per suffix, then resolves every subscription."""
+    """Reads a ``projects/`` folder with one reader per suffix, and the home's bundles, then resolves each project.
+
+    Files in ``projects/`` come first, so a name or a repository they declare is the one a bundle is told it repeats.
+    """
 
     def __init__(self, readers: Mapping[str, ProjectReader]) -> None:
         self._readers = readers
@@ -103,7 +110,9 @@ class ProjectLoader:
         for path in pipe_files(folder, tuple(self._readers)):
             label: str = path.relative_to(home).as_posix() if path.is_relative_to(home) else str(path)
             read.append(self._readers[path.suffix].read(path, label))
-        return resolve(read)
+        bundles: BundleSet = load_bundles(home)
+        read.extend(ProjectFile(b.file, "yaml", projects=b.projects, bundle=b.name) for b in bundles.bundles.values())
+        return resolve(read, bundles)
 
 
 def build_project_loader(home: Path, *, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> ProjectLoader:
