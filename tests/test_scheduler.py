@@ -39,6 +39,8 @@ class FakeGitHub:
         self.closed: dict[tuple[str, int], str] = {}
         self.pulls: dict[tuple[str, int], PullState] = {}
         """Each pull request's state; one that is not here is open."""
+        self.pushers: set[str] = set()
+        """The logins that can push to every repository."""
         self._ids = 0
 
     def issues(self, repo: str, label: str) -> list[Issue]:
@@ -62,6 +64,9 @@ class FakeGitHub:
 
     def closed_by(self, repo: str, number: int) -> str | None:
         return self.closed.get((repo, number))
+
+    def can_push(self, repo: str, login: str) -> bool:
+        return login in self.pushers
 
     def pull_state(self, repo: str, number: int) -> PullState:
         return self.pulls.get((repo, number), PullState(open=True, merged=False))
@@ -147,7 +152,7 @@ def test_a_job_waiting_for_a_person_is_commented_on_its_issue_once(tmp_path: Pat
     [(repo, number, body)] = github.posted
     assert (repo, number) == ("acme/shop", 7)
     assert body.startswith("**shop #1: needs an answer from the author**")  # the step's `ask`
-    assert "> Which @\u200bmaintainer browser prints blank pages?" in body  # intake's words, quoted, mention made inert
+    assert "---\n\nWhich @\u200bmaintainer browser prints blank pages?\n\n---" in body  # intake's words, mention inert
     assert "[Open shop #1](http://127.0.0.1:4747/#/jobs/1)" in body
     assert body.endswith(f"<!-- mfactory job {job.id} v2 token1 -->") and jobs.get(job.id).note == ""
 
@@ -234,3 +239,34 @@ def test_a_job_whose_pr_was_closed_is_rejected_and_a_step_no_worker_runs_waits_f
     assert "Pull request #12 was closed by @noa without merging" in rejected.history[-1].reason
     scheduler.tick()  # the comment about the end says why
     assert "closed by @\u200bnoa without merging" in github.posted[-1][2]
+
+
+def test_a_maintainers_command_on_the_issue_answers_a_maintainer_step_with_the_whole_spec_shown(tmp_path: Path) -> None:
+    home: Path = tmp_path / "home"
+    (home / FOLDER).mkdir(parents=True)
+    (home / FOLDER / "followed.yaml").write_text("projects:\n  shop:\n    repo: acme/shop\n")
+    github = FakeGitHub({"acme/shop": [(issue("acme/shop", 7, "Add dark mode"), {"factory"})]})
+    github.pushers = {"noa"}
+    jobs = JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(MemoryJobStore()))
+    loader = build_project_loader(home)
+    scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), github, jobs, "factory")
+
+    [made] = scheduler.tick()
+    spec: str = "1. Add a theme switch.\n" + "x" * 5000 + "\nLast line."
+    jobs.report(made.id, "intake", "ACCEPT")
+    jobs.report(made.id, "spec", "DONE", spec)
+    scheduler.tick()  # writes the question
+    body: str = github.posted[-1][2]
+    assert "\nLast line.\n\n---" in body and "cut" not in body  # the whole spec, not a greyed quotation
+    assert "reply on this issue with `/approve`, `/changes`, `/reject` on the first line" in body
+
+    github.say("acme/shop", 7, "ana", "/approve")  # the author cannot push
+    github.say("acme/shop", 7, "noa", "Looks good to me.")  # no command
+    scheduler.tick()
+    assert jobs.get(made.id).step == "spec-approval"
+
+    github.say("acme/shop", 7, "noa", "/CHANGES\nName the setting `theme`.")
+    scheduler.tick()
+    moved = jobs.get(made.id)
+    assert (moved.step, moved.history[-1].outcome, moved.history[-1].by) == ("spec", "CHANGES", "github:noa")
+    assert jobs.file(made.id, "spec-approval.md").body == "Name the setting `theme`."

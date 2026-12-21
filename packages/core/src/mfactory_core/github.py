@@ -232,6 +232,10 @@ class GitHubIssues(Protocol):
         """The login of whoever closed issue ``number``, or None while it is open. "" when GitHub does not say who."""
         ...
 
+    def can_push(self, repo: str, login: str) -> bool:
+        """True when ``login`` can push to ``repo`` (write, maintain or admin): a maintainer, who may answer for one."""
+        ...
+
 
 class GitHubIssueFeed(Protocol):
     """What the dashboard's GitHub block reads of a repository. Apart from ``GitHubIssues``: it is not a job's."""
@@ -407,6 +411,15 @@ class HttpGitHubClient:
             f"/repos/{repo}/issues/{number}/comments", "application/vnd.github+json", repo, send={"body": body}
         )
         return int(json.loads(made or b"{}")["id"])
+
+    def can_push(self, repo: str, login: str) -> bool:
+        try:
+            found: Any = self._json(f"/repos/{repo}/collaborators/{urllib.parse.quote(login)}/permission", repo)
+        except GitHubError as e:
+            if e.status == 404:  # not a collaborator
+                return False
+            raise
+        return str(found.get("permission") or "") in ("admin", "write")  # GitHub says write for maintain
 
     def closed_by(self, repo: str, number: int) -> str | None:
         found: Any = self._json(f"/repos/{repo}/issues/{number}", repo)
