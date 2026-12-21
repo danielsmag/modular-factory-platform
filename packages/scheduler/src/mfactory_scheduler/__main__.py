@@ -9,6 +9,7 @@ from pathlib import Path
 from types import FrameType
 
 from mfactory_connections import GitHubConnectionTokens, connections_state
+from mfactory_core.bundles.connections import GITHUB_ROLE, BundleConnections
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import HttpGitHubClient
 from mfactory_core.home import PlatformSettings, find_home, load_platform_settings
@@ -32,9 +33,12 @@ def main() -> int:
     except FactoryError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
-    tokens = GitHubConnectionTokens(connections_state(home, os.environ))
-    github = HttpGitHubClient(settings.github.api_url, github_tokens(os.environ, settings.github.api_url, tokens))
     loader = build_project_loader(home)  # kept, so a Python project file is run again only when it changes
+    bundles = BundleConnections(home, loader)
+    tokens = GitHubConnectionTokens(
+        connections_state(home, os.environ), conn_id_for=lambda repo: bundles.for_repo(repo, GITHUB_ROLE)
+    )
+    github = HttpGitHubClient(settings.github.api_url, github_tokens(os.environ, settings.github.api_url, tokens))
     scheduler = Scheduler(
         lambda: loader.load(home / FOLDER, home),
         github,

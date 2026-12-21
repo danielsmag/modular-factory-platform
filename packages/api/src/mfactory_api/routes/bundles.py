@@ -5,17 +5,31 @@ from typing import Any
 
 from fastapi import APIRouter
 
+from mfactory_connections import ConnectionsError, ConnectionsState
 from mfactory_core.bundles import Bundle, BundlePipes, BundleSet, load_bundles
 from mfactory_core.pipes import PipeSet
 from mfactory_core.pipes.model import BUILTIN_FILE_LABEL
 
 
-def bundle_json(bundle: Bundle, pipes: PipeSet) -> dict[str, Any]:
+def connection_exists(state: ConnectionsState | None, conn_id: str) -> bool | None:
+    """Whether the connection is saved. None: it cannot be told, with no connections set up or a store that is down."""
+    if state is None or state.service is None:
+        return None
+    try:
+        return state.service.find(conn_id) is not None
+    except ConnectionsError:
+        return None
+
+
+def bundle_json(bundle: Bundle, pipes: PipeSet, state: ConnectionsState | None = None) -> dict[str, Any]:
     return {
         "name": bundle.name,
         "description": bundle.description,
         "file": bundle.file,
-        "connections": dict(bundle.connections),
+        "connections": [
+            {"role": role, "conn_id": conn_id, "exists": connection_exists(state, conn_id)}
+            for role, conn_id in bundle.connections.items()
+        ],
         "default_pipe": bundle.default_pipe,
         "projects": [{"name": name, "repo": fields["repo"]} for name, fields in bundle.projects.items()],
         "pipes": [
@@ -27,7 +41,9 @@ def bundle_json(bundle: Bundle, pipes: PipeSet) -> dict[str, Any]:
     }
 
 
-def bundles_router(home: Path | None, pipes: BundlePipes | None = None) -> APIRouter:
+def bundles_router(
+    home: Path | None, state: ConnectionsState | None = None, pipes: BundlePipes | None = None
+) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["bundles"])
     reader: BundlePipes = pipes or BundlePipes()
 
@@ -35,7 +51,7 @@ def bundles_router(home: Path | None, pipes: BundlePipes | None = None) -> APIRo
     def list_bundles() -> dict[str, Any]:
         found: BundleSet = load_bundles(home) if home is not None else BundleSet()
         return {
-            "bundles": [bundle_json(b, reader.load(b)) for b in found.bundles.values()],
+            "bundles": [bundle_json(b, reader.load(b), state) for b in found.bundles.values()],
             "problems": list(found.problems),
         }
 

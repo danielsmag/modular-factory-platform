@@ -16,6 +16,7 @@ function SidebarView() {
         <a href="#/board" data-view="board" title="Trackers"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M10 10v9"/></svg><span className="nav-label">Trackers</span></a>
         <div className="nav-group">Setup</div>
         <a href="#/projects" data-view="projects" title="Projects"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span className="nav-label">Projects</span></a>
+        <a href="#/bundles" data-view="bundles" title="Bundles"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/></svg><span className="nav-label">Bundles</span></a>
         <a href="#/pipeline" data-view="pipeline" title="Pipelines"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 7h6v4H4zM14 13h6v4h-6zM7 11v2h10"/></svg><span className="nav-label">Pipelines</span></a>
         {/* Hovering or focusing Agents opens a small flyout with Agents and Evals: plain CSS, see .nav-fly. */}
         <div className="nav-fly">

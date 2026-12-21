@@ -32,5 +32,8 @@ between repositories.
 - Several GitHub Apps and model keys can serve different sets of repositories.
 - A pipe is shared by putting it in `bundles/<name>/pipes/`; a repository's pipe of the same name still wins, and
   `extends: bundle:<name>` builds on the bundle's. A bundle's pipe problems are reported once, on the bundle.
-- The connections are built in a later step; until then `connections` is read and shown only.
+- A repository in a bundle is read, committed to and opened pull requests with the bundle's `github` connection, and a
+  model runs on the bundle's key for its provider unless the agent names one. The order for a model is the agent's `key:`,
+  the bundle's, `<provider>_default`, then the environment.
+- The `jira` role is not built: the Trackers page still reads `jira_default` for every project.
 - Moving a project between bundles changes the connections its next run uses, not the runs already finished.

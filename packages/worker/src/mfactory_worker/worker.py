@@ -17,7 +17,7 @@ worker drops its result.
 import logging
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
@@ -119,6 +119,7 @@ class Worker:
         settings: WorkerSettings | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         keys: ModelKeys | None = None,
+        bundle_key: Callable[[str, str], str | None] | None = None,
         workspaces: WorkspaceRuns | None = None,
         traces: TraceStore | None = None,
         prices: PriceBook | None = None,
@@ -131,6 +132,7 @@ class Worker:
         self._runner = runner
         self._env = env
         self._keys: ModelKeys = keys or ModelKeys(ConnectionsState(None), env)
+        self._bundle_key = bundle_key
         self._workspaces = workspaces
         self._traces = traces
         self._prices = prices
@@ -175,7 +177,7 @@ class Worker:
             return self._fail(job, f"the deployed {agent_name} agent cannot be loaded: {e}", trace)
         if agent is None:
             return self._park(job, f'no agent "{agent_name}": deploy one with that name, or report the outcome by hand')
-        problem: str | None = self._key_problem(agent) or self._workspace_problem(job, agent)
+        problem: str | None = self._key_problem(job, agent) or self._workspace_problem(job, agent)
         if problem:
             return self._park(job, f"{agent_name} {problem}")
 
@@ -218,6 +220,8 @@ class Worker:
         self, job: Job, agent: AgentSpec, pipeline: Pipeline, text: str, allowed: list[str], trace: TraceWriter | None
     ) -> Executed:
         """Run the agent: in a workspace of the job's repository when it has one, else on the text alone."""
+        # The runner finds the model's key from the agent alone, so the bundle's connection goes in as its `key`.
+        agent = replace(agent, key=agent.key or self._bundle_key_for(job, agent))
         if agent.workspace == "none":
             result = self._runner.run(agent, text, listener=trace)
             return Executed(result, job, result.outcome)
@@ -242,7 +246,7 @@ class Worker:
         except JobError as e:  # the trace is not the job: run the step without it
             log.warning("job %s: cannot start a trace: %s", job.id, e)
             return None
-        redactor: Redactor = self._redactor(agent)
+        redactor: Redactor = self._redactor(job, agent)
         listener: RunExport | None = None
         if self._export is not None:
             try:
@@ -251,14 +255,14 @@ class Worker:
                 log.warning("job %s: cannot start the OTLP export of this run: %s", job.id, e)
         return TraceWriter(self._traces, run, prices=self._prices, redactor=redactor, export=listener)
 
-    def _redactor(self, agent: AgentSpec | None) -> Redactor:
+    def _redactor(self, job: Job, agent: AgentSpec | None) -> Redactor:
         """What the trace must not keep: the worker's keys and tokens, and the key this agent's model uses.
 
         ``agent`` is None for a try whose agent could not be loaded: it has no model, so no key of its own.
         """
         secrets: list[str] = env_secrets(self._env)
         try:
-            found = self._keys.find(agent.provider, agent.key) if agent else None
+            found = self._keys.find(agent.provider, agent.key, self._bundle_key_for(job, agent)) if agent else None
         except ConnectionsError:  # the step is parked or failed for it elsewhere
             found = None
         if found is not None:
@@ -272,10 +276,14 @@ class Worker:
         if trace is not None:
             trace.finish(status, outcome=outcome, error=error)
 
-    def _key_problem(self, agent: AgentSpec) -> str | None:
+    def _bundle_key_for(self, job: Job, agent: AgentSpec) -> str | None:
+        """The connection the job's project's bundle names for the agent's provider, or None."""
+        return self._bundle_key(job.project, agent.provider) if self._bundle_key else None
+
+    def _key_problem(self, job: Job, agent: AgentSpec) -> str | None:
         """Why the agent's model has no key, with what to do about it, or None."""
         try:
-            found = self._keys.find(agent.provider, agent.key)
+            found = self._keys.find(agent.provider, agent.key, self._bundle_key_for(job, agent))
         except ConnectionsError as e:
             return f"cannot get its model key: {e}"
         if found is None and needs_key(agent.provider):
