@@ -1353,3 +1353,20 @@ button.sh-head:hover { background: var(--panel-2); }
 @media (max-width: 700px) {
   .side-panel, .side-panel.dock-left { inset: 0; width: auto; box-shadow: none; }
 }
+
+/* ---- sign-in, and the signed-in user's menu in the top bar ---- */
+.signin { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+.signin-box { width: min(360px, 100%); padding: 24px; display: grid; gap: 12px; }
+.signin-box h1 { margin: 0; font-size: 18px; }
+.user-menu { position: relative; }
+.user-menu .cta { cursor: pointer; }
+.user-menu .fly { left: auto; right: 0; top: 100%; padding: 6px 0 0; }
+.user-menu:hover .fly, .user-menu:focus-within .fly { display: block; }
+.user-who { padding: 6px 10px; font-size: var(--fs-floor); white-space: nowrap; }
+.user-menu .fly-panel button { font: var(--fs-body)/20px var(--sans); color: var(--text); text-align: left; background: none; border: 0; border-radius: var(--radius); padding: 6px 10px; cursor: pointer; }
+.user-menu .fly-panel button:hover { background: var(--hover); }
+@media (max-width: 900px) {
+  .user-menu .fly { display: none; position: absolute; }
+  .user-menu:hover .fly, .user-menu:focus-within .fly { display: block; }
+  .user-menu .fly-panel { flex-direction: column; min-width: 176px; padding: 4px; background: var(--panel-2); border: 1px solid var(--line-2); }
+}

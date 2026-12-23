@@ -1,7 +1,8 @@
 // Static markup only; see Sidebar for why it must not re-render.
 import { memo } from "react";
+import { signOut, type User } from "../lib/session";
 
-function TopbarView() {
+function TopbarView({ user }: { user: User | null }) {
   return (
     <header className="top">
       <button type="button" id="side-toggle" className="side-toggle" aria-controls="side" aria-expanded="true" aria-label="Close sidebar">
@@ -11,6 +12,17 @@ function TopbarView() {
       <div className="tools">
         <div className="live" id="live"><span className="live-k">Factory</span><span id="live-readout"><span id="live-status" role="status">connecting</span><span id="clock" aria-hidden="true"></span></span></div>
         <a className="cta" href="https://github.com/danielsmag/modular-factory-platform/tree/master/docs" target="_blank" rel="noopener noreferrer">Docs</a>
+        {user && (
+          <div className="user-menu">
+            <button type="button" className="cta" aria-haspopup="true">{user.name}</button>
+            <div className="fly">
+              <div className="fly-panel">
+                <span className="user-who muted">{user.username}{user.org_admin ? ", organization admin" : ""}</span>
+                <button type="button" onClick={() => void signOut()}>Sign out</button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </header>
   );

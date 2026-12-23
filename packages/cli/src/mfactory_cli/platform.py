@@ -1,7 +1,8 @@
 """Talking to the running platform's API: report an eval run, deploy an agent, read what is deployed.
 
 The address is ``MFACTORY_API_URL``, ``http://127.0.0.1:4747`` unless it is set: the port the compose file
-publishes. Writes carry the header ``X-Requested-By: mfactory`` the API requires.
+publishes. Writes carry the header ``X-Requested-By: mfactory`` the API requires. A platform with sign-in on takes the
+user ``MFACTORY_USERNAME`` and ``MFACTORY_PASSWORD``.
 """
 
 import json
@@ -9,6 +10,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass
+from http.cookiejar import CookieJar
 from typing import Any, Final, Protocol
 
 from mfactory_agents import EvalReport
@@ -17,6 +19,8 @@ from mfactory_core.errors import FactoryError
 
 URL_ENV: Final = "MFACTORY_API_URL"
 DEFAULT_URL: Final = "http://127.0.0.1:4747"
+USERNAME_ENV: Final = "MFACTORY_USERNAME"
+PASSWORD_ENV: Final = "MFACTORY_PASSWORD"
 UNRELEASED: Final = frozenset({"", "0.0.0", "dev"})
 """The versions of a checkout and of a local image: not a release, so there is nothing to compare."""
 _TIMEOUT_SECONDS: Final = 30
@@ -88,14 +92,21 @@ def _refusal(error: urllib.error.HTTPError) -> str:
 
 
 class HttpPlatformApi:
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, username: str = "", password: str = "") -> None:
         if not url.startswith(("http://", "https://")):
             raise PlatformError(f"{URL_ENV} must start with http:// or https://, not {url!r}")
         self._url: str = url.rstrip("/")
+        self._username: str = username
+        self._password: str = password
+        self._signed_in: bool = False
+        self._opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
 
     def _call(
         self, method: str, path: str, body: Mapping[str, Any] | None = None, timeout: float = _TIMEOUT_SECONDS
     ) -> Any:
+        if self._username and not self._signed_in and path != "/api/v1/health":
+            self._signed_in = True  # before the call, which would otherwise sign in first
+            self._call("POST", "/api/v1/auth/login", {"username": self._username, "password": self._password}, timeout)
         request = urllib.request.Request(  # noqa: S310 - the scheme was checked in __init__
             f"{self._url}{path}",
             data=None if body is None else json.dumps(body).encode(),
@@ -103,10 +114,11 @@ class HttpPlatformApi:
             headers={"X-Requested-By": "mfactory", "Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
+            with self._opener.open(request, timeout=timeout) as response:
                 return json.loads(response.read())
         except urllib.error.HTTPError as e:  # before URLError, which it extends
-            raise PlatformError(f"{method} {path}: {e.code} {_refusal(e)}") from None
+            hint: str = f". Set {USERNAME_ENV} and {PASSWORD_ENV}" if e.code == 401 and not self._username else ""
+            raise PlatformError(f"{method} {path}: {e.code} {_refusal(e)}{hint}") from None
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             reason: object = getattr(e, "reason", e)
             raise PlatformError(

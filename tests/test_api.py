@@ -7,13 +7,14 @@ from typing import Any
 
 import pytest
 from dependency_injector import providers
-from fakes import MemoryJobStore
+from fakes import MemoryJobStore, MemoryUserStore
 from fastapi.testclient import TestClient
 
 from mfactory_agents.store import AgentStoreState, Deployment
 from mfactory_api import Container, build_app
 from mfactory_core import DashboardSource, Planner, Projects, Queue
 from mfactory_core.jobs import JobStoreState
+from mfactory_core.users import UserStoreState, hash_password
 
 
 class FakeSource:
@@ -326,3 +327,24 @@ def test_jobs_are_created_and_moved_through_the_api(tmp_path: Path) -> None:
     assert TestClient(build_app({}), base_url="http://127.0.0.1").get("/api/v1/jobs").json()["error"] == (
         "jobs need the platform database: set MFACTORY_DATABASE_URL"
     )
+
+
+def test_with_users_every_page_of_data_needs_a_sign_in() -> None:
+    users = MemoryUserStore()
+    users.create("admin", "Administrator", hash_password("s3cret"), org_admin=True)
+    container = Container(env={})
+    container.user_store.override(providers.Object(UserStoreState(users)))
+    client = TestClient(container.app(), base_url="http://127.0.0.1", headers={"X-Requested-By": "mfactory"})
+
+    assert client.get("/projects.json").status_code == 401
+    assert client.get("/api/v1/health").status_code == 200
+    assert client.post("/api/v1/auth/login", json={"username": "admin", "password": "no"}).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"username": "Admin", "password": "s3cret"}).status_code == 200
+    assert client.get("/api/v1/auth/me").json()["user"] == {
+        "username": "admin",
+        "name": "Administrator",
+        "org_admin": True,
+    }
+    assert client.get("/projects.json").status_code == 200
+    assert client.post("/api/v1/auth/logout").status_code == 204
+    assert client.get("/projects.json").status_code == 401

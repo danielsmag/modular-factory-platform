@@ -114,10 +114,20 @@ class TraceSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class AuthSettings:
+    login: bool = True
+    """Whether the page and the API need a signed-in user. It takes the platform database: without one, nobody signs
+    in and everything is open, as on a checkout run without compose."""
+    session_days: int = 14
+    """How long a sign-in lasts."""
+
+
+@dataclass(frozen=True, slots=True)
 class PlatformSettings:
     """``platform.toml``, by section. A new section is a new field here."""
 
     server: ServerSettings = field(default_factory=ServerSettings)
+    auth: AuthSettings = field(default_factory=AuthSettings)
     github: GitHubSettings = field(default_factory=GitHubSettings)
     refresh: RefreshSettings = field(default_factory=RefreshSettings)
     connections: ConnectionsSettings = field(default_factory=ConnectionsSettings)

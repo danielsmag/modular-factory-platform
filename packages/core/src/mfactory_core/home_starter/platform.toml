@@ -17,6 +17,11 @@ schema = 1
 # host = "127.0.0.1"
 # port = 4747
 
+[auth]
+# login = true        # the page and the API need a user to sign in. The first one, admin, is made by mfactory-init, with
+#                     # the password MFACTORY_ADMIN_PASSWORD in .env
+# session_days = 14   # how long a sign-in lasts
+
 [github]
 # api_url = "https://api.github.com"   # GitHub Enterprise: https://HOST/api/v3
 

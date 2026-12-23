@@ -28,6 +28,7 @@ it works as a CI step. `agents list` exits 1 while there are problems. `eval --c
 | --- | --- |
 | `MFACTORY_HOME` | the nearest folder upward from the current one that has `platform.toml` |
 | `MFACTORY_API_URL` | `http://127.0.0.1:4747`, the port the compose file publishes. Set it when you changed `MFACTORY_PORT` |
+| `MFACTORY_USERNAME`, `MFACTORY_PASSWORD` | The user `deploy` and `eval` sign in as, when the platform has sign-in on (it has by default) |
 | `ANTHROPIC_API_KEY` | none. `eval` and `agents deploy` call the agent's model with it. Export it in your shell: the CLI does not read the home's `.env` |
 
 ## The platform
