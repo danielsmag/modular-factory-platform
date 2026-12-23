@@ -93,8 +93,11 @@ class JobService:
         """The pipe the job started with, not the project's pipe as it is now."""
         return pipeline_from_declaration(job.pipe, job.pipe_declaration, f"job {job.id}")
 
-    def report(self, job_id: int, step: str, outcome: str, text: str = "", by: str | None = None) -> Job:
+    def report(
+        self, job_id: int, step: str, outcome: str, text: str = "", by: str | None = None, by_name: str = ""
+    ) -> Job:
         """The job's ``step`` ended with ``outcome``. ``text`` is saved as ``<step>.md``, which later steps read.
+        ``by_name`` is the name to show for ``by``, when that is an id.
 
         Raises JobNotFoundError, JobConflictError (the job has moved on from ``step``, or was moved meanwhile) and
         OutcomeError (the step does not take that outcome).
@@ -102,7 +105,7 @@ class JobService:
         job: Job = self.get(job_id)
         if step != job.step:
             raise JobConflictError(f"job {job_id} has moved on: it is at {job.step} now")
-        moved: Job = move(job, self.pipeline(job), outcome.strip(), by=(by or "").strip() or None)
+        moved: Job = move(job, self.pipeline(job), outcome.strip(), by=(by or "").strip() or None, by_name=by_name)
         body: str = text.strip()
         written: list[JobFile] = [JobFile(f"{step}.md", step, body, datetime.now(UTC))] if body else []
         return self.store.save(moved, written)

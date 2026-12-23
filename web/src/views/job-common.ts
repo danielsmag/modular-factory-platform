@@ -86,11 +86,13 @@ export function whoText(who: JobDetail["who"]): string {
   return Array.isArray(who) ? who.join(", ") : who ?? "";
 }
 
-/** Who moved a job, as the history shows it. `github:ana` is what the scheduler records for a reply or a close on the issue. */
+/** Who moved a job, as the history shows it. `github:ana`, or `jira:<account id>` with a name, is what the
+ * scheduler records for a reply or a close on the issue. */
 export function byText(entry: HistoryEntry): string {
-  const login = entry.by?.startsWith("github:") ? entry.by.slice("github:".length) : null;
-  if (login === null) return entry.by ?? "";
-  return entry.outcome === "ANSWER" ? `answered on GitHub by @${login}` : `@${login} on GitHub`;
+  const [, tracker, id] = /^(github|jira):(.+)$/.exec(entry.by ?? "") ?? [];
+  if (!tracker) return entry.by ?? "";
+  const [who, where] = tracker === "jira" ? [entry.by_name || id, "Jira"] : [`@${id}`, "GitHub"];
+  return entry.outcome === "ANSWER" ? `answered on ${where} by ${who}` : `${who} on ${where}`;
 }
 
 /** The tokens a step's agent used, short (`12k`). */

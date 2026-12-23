@@ -174,6 +174,7 @@ def history_to_json(history: Sequence[HistoryEntry]) -> list[dict[str, Any]]:
             "at": entry.at.isoformat(),
             "reason": entry.reason,
             "by": entry.by,
+            "by_name": entry.by_name,
             "skipped": entry.skipped,
             "usage": None
             if entry.usage is None
@@ -192,6 +193,7 @@ def history_from_json(rows: Sequence[Mapping[str, Any]]) -> tuple[HistoryEntry, 
             at=datetime.fromisoformat(row["at"]),
             reason=row.get("reason", ""),
             by=row.get("by"),
+            by_name=row.get("by_name", ""),
             skipped=bool(row.get("skipped", False)),
             usage=TokenUsage(**row["usage"]) if row.get("usage") else None,
         )

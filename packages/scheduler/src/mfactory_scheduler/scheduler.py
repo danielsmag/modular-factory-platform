@@ -13,20 +13,18 @@ twice. A comment that fails (no permission to write, a rate limit) stays in the 
 ``note``, and the project's later comments on that tracker wait for it so an issue's comments stay in order; it is
 tried again on the next tick. One the tracker will never take (the issue is gone) is given up.
 
-No reply is read from a Jira ticket yet: the next two paragraphs are about GitHub issues.
-
 A job that waits at a step for the author answers from the issue. The first comment written after the platform's
-question (GitHub's ids only grow, so "after" is exact) by the author of the issue, and not by the platform itself, is
-the answer: the job takes ``ANSWER`` with its text, and the step's file is that text. Someone else's comment is not an
-answer, so ``who`` is enforced here, because GitHub knows who wrote a comment. When the author closes the issue, the
-job takes ``REJECT`` if the step takes it.
+question, by the author of the issue (in Jira, the ticket's reporter), and not by the platform itself, is the answer:
+the job takes ``ANSWER`` with its text, and the step's file is that text. Someone else's comment is not an answer, so
+``who`` is enforced here, because the tracker knows who wrote a comment. When the author closes the GitHub issue, or
+anyone moves the Jira ticket to a done status, the job takes ``REJECT`` if the step takes it.
 
 A job that waits for a maintainer answers from the issue too: a reply after the question that starts with
-``/mfactory``, by someone who can push to the repository, says in their own words what they want. A model reads which
-of the step's outcomes that is (``replies.py``), the job takes it, and the words are the step's file. The scheduler
-answers on the issue with how it read the reply, or with what it could not tell, in which case the job waits on. That
-answer names the reply it is about in a hidden marker, so a reply is read once. Such a reply from anyone else is
-ignored.
+``/mfactory`` says in their own words what they want. On GitHub it has to be by someone who can push to the repository;
+on Jira anyone who can comment on the ticket may. A model reads which of the step's outcomes that is (``replies.py``),
+the job takes it, and the words are the step's file. The scheduler answers on the issue with how it read the reply, or
+with what it could not tell, in which case the job waits on. That answer names the reply it is about in its marker, so
+a reply is read once. On GitHub, such a reply from anyone else is ignored.
 
 An issue also carries one label that says where its job is: ``mfactory: `` and the job's step, or how it ended
 (``mfactory: spec-approval``, ``mfactory: rejected``). The scheduler sets it on each tick and takes the one before it
@@ -46,7 +44,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Final, Protocol
 
 from mfactory_core.errors import FactoryError
-from mfactory_core.github import Comment, GitHubError, GitHubIssues, GitHubPullState
+from mfactory_core.github import GitHubIssues, GitHubPullState
 from mfactory_core.jira import JiraTickets
 from mfactory_core.jobs import Asked, IssueSource, Job, JobConflictError, JobService, Ticket, TraceStore, outcomes
 from mfactory_core.jobs.comments import (
@@ -64,7 +62,7 @@ from mfactory_core.jobs.comments import (
 from mfactory_core.projects import ProjectSet, Subscription
 from mfactory_scheduler.lock import AdvisoryLock
 from mfactory_scheduler.replies import Reading, ReplyReader
-from mfactory_scheduler.sources import CommentRefusedError, GitHubSource, JiraSource, TicketSource
+from mfactory_scheduler.sources import CommentRefusedError, Dropped, GitHubSource, JiraSource, Reply, TicketSource
 
 log = logging.getLogger("mfactory.scheduler")
 
@@ -114,8 +112,10 @@ class Scheduler:
         self._monotonic = monotonic
         self._next_prune: float = 0.0
         self._failing: dict[str, str] = {}  # project -> the last reason it was skipped, so a repeat is not logged again
-        self._refused: set[int] = set()  # replies by people who cannot push: asked once, not on every tick
-        self._unsent: dict[int, str] = {}  # what to say to a reply that was not clear, until it is on the issue
+        # By tracker and the reply's id there. Replies by people who may not command: asked once, not on every tick.
+        self._refused: set[tuple[IssueSource, int]] = set()
+        # What to say to a reply that was not clear, until it is on the issue.
+        self._unsent: dict[tuple[IssueSource, int], str] = {}
         self._labelled: dict[int, str] = {}  # job id -> the status its issue's label says
 
     def tick(self) -> list[Job]:
@@ -126,7 +126,8 @@ class Scheduler:
         """
         subscriptions: Mapping[str, Subscription] = self._projects().subscriptions
         created: list[Job] = []
-        still_open: dict[str, set[int]] = {}  # project -> the numbers of its open labelled GitHub issues, when read
+        # The keys of each project's open labelled issues, by tracker, when they were read.
+        still_open: dict[tuple[str, IssueSource], set[str]] = {}
         for subscription in subscriptions.values():
             for source in self._sources.values():
                 if not source.follows(subscription):
@@ -135,8 +136,7 @@ class Scheduler:
                 try:
                     tickets: list[Ticket] = source.tickets(subscription)
                     created += self._make(subscription, tickets)
-                    if source.name == "github":
-                        still_open[subscription.name] = {t.ref.number for t in tickets if t.ref.number is not None}
+                    still_open[subscription.name, source.name] = {ticket.ref.key for ticket in tickets}
                     self._failing.pop(key, None)
                 except FactoryError as e:
                     if self._failing.get(key) != str(e):
@@ -232,7 +232,11 @@ class Scheduler:
                 self._failing.pop(key, None)
                 log.info("%s: commented on %s", name_of(entry.project, entry.number), issue)
 
-    def _read_answers(self, subscriptions: Mapping[str, Subscription], still_open: Mapping[str, set[int]]) -> None:
+    def _read_answers(
+        self,
+        subscriptions: Mapping[str, Subscription],
+        still_open: Mapping[tuple[str, IssueSource], set[str]],
+    ) -> None:
         for subscription in subscriptions.values():
             try:
                 waiting: list[Job] = self._jobs.jobs(subscription.name, "waiting", 500)
@@ -240,11 +244,11 @@ class Scheduler:
                 log.warning("%s: %s", subscription.name, e)
                 continue
             for job in waiting:
-                if job.issue is None or job.issue.number is None:
+                if job.issue is None:
                     continue
                 key: str = f"{name_of(job.project, job.number)} reply"
                 try:
-                    self._answer(subscription, job, still_open.get(subscription.name))
+                    self._answer(subscription, job, still_open.get((subscription.name, job.issue.source)))
                     self._failing.pop(key, None)
                 except JobConflictError:
                     pass  # a person moved the job on the page meanwhile: nothing to answer
@@ -289,102 +293,103 @@ class Scheduler:
         self._jobs.pr_closed(job.id, job.step, f"Pull request #{job.pr_number} was closed{who} without merging.", by)
         log.info("%s: pull request #%d closed: rejected", name_of(job.project, job.number), job.pr_number)
 
-    def _answer(self, subscription: Subscription, job: Job, still_open: set[int] | None) -> None:
-        """Move a job that waits for the author if the author has answered, or closed the issue, and a job that waits
-        for a maintainer if one has answered with a ``/mfactory`` reply.
+    def _answer(self, subscription: Subscription, job: Job, still_open: set[str] | None) -> None:
+        """Move a job that waits for the author if the author has answered, or the issue was closed, and a job that
+        waits for a maintainer if one has answered with a ``/mfactory`` reply.
 
-        ``still_open`` is the project's open labelled issues as read this tick, or None when they could not be read.
+        ``still_open`` is the keys of the tracker's open labelled issues as read this tick, or None when they could not
+        be read.
         """
-        assert job.issue is not None and job.issue.number is not None
+        assert job.issue is not None
         pipeline = self._jobs.pipeline(job)
         step = pipeline.steps.get(job.step)
         asked: Asked | None = self._jobs.store.asked(job)
         if step is None or asked is None:  # asked is None: the question is not there yet
             return
-        repo: str = subscription.repo
         if waits_for_maintainer(step) and not waits_for_author(step):
             ask: str = str(step.options.get("ask") or f"a person to do {job.step}")
-            self._maintainer(repo, job, asked, ask, choices(job, pipeline))
+            self._maintainer(subscription, job, asked, ask, choices(job, pipeline))
             return
         if not waits_for_author(step):
             return
+        source: TicketSource = self._sources[job.issue.source]
         takes: list[str] = outcomes(job, pipeline)
-        author: str = job.issue.author.lower()
-        if "ANSWER" in takes:
-            for comment in self._github.comments(repo, job.issue.number, asked.at):
-                if self._is_answer(comment, asked, author):
-                    self._jobs.report(job.id, job.step, "ANSWER", comment.body, f"github:{comment.author}")
-                    log.info("%s: answered by @%s on issue #%d", name_of(job.project, job.number), comment.author,
-                             job.issue.number)
+        author: str = job.issue.author.lower()  # GitHub's logins ignore case
+        if "ANSWER" in takes and author:
+            for reply in _after(source.replies(subscription, job.issue.key, asked), asked):
+                if reply.author.lower() == author and reply.body.strip() and not is_ours(reply.body):
+                    self._report(job, "ANSWER", reply.body, reply)
                     return
-        if "REJECT" in takes and still_open is not None and job.issue.number not in still_open:
-            # Absent from the list of open labelled issues: closed, or only unlabelled. GitHub says which.
-            closer: str | None = self._github.closed_by(repo, job.issue.number)
-            if closer is not None and closer.lower() == author:
-                self._jobs.report(
-                    job.id, job.step, "REJECT", "The issue's author closed it on GitHub, so the job was rejected.",
-                    f"github:{closer}",
-                )
-                label: str = name_of(job.project, job.number)
-                log.info("%s: @%s closed issue #%d: rejected", label, closer, job.issue.number)
+        if "REJECT" in takes and still_open is not None and job.issue.key not in still_open:
+            # Absent from the list of open labelled issues: closed, or only unlabelled. The tracker says which.
+            dropped: Dropped | None = source.dropped(subscription, job.issue)
+            if dropped is not None:
+                by: str | None = f"{job.issue.source}:{dropped.by}" if dropped.by else None
+                self._jobs.report(job.id, job.step, "REJECT", dropped.reason, by)
+                log.info("%s: rejected: %s", name_of(job.project, job.number), dropped.reason)
 
-    def _maintainer(self, repo: str, job: Job, asked: Asked, ask: str, takes: Mapping[str, str]) -> None:
-        """Give the job the outcome of the first clear ``/mfactory`` reply after the question, by someone who can push
-        to ``repo``, and say on the issue how each one was read."""
-        assert job.issue is not None and job.issue.number is not None
-        comments: list[Comment] = self._github.comments(repo, job.issue.number, asked.at)
-        # Only the platform's own answers count as such: anyone can write a marker.
-        us: str | None = next((c.author for c in comments if c.id == asked.comment_id), None)
-        done: set[int | None] = {was_read(c.body) for c in comments if c.author == us}
-        for comment in comments:
-            if (asked.comment_id is not None and comment.id <= asked.comment_id) or is_ours(comment.body):
+    def _maintainer(
+        self, subscription: Subscription, job: Job, asked: Asked, ask: str, takes: Mapping[str, str]
+    ) -> None:
+        """Give the job the outcome of the first clear ``/mfactory`` reply after the question, by someone the tracker's
+        source lets answer, and say on the issue how each one was read."""
+        assert job.issue is not None
+        source: TicketSource = self._sources[job.issue.source]
+        replies: list[Reply] = source.replies(subscription, job.issue.key, asked)
+        # Only the platform's own answers count as such: anyone can write a marker. When the question itself was deleted
+        # nothing says who the platform is, and any marker counts, or it would answer one reply on every tick.
+        us: str | None = next((r.author for r in replies if r.id == asked.comment_id), None)
+        done: set[int | None] = {was_read(r.body) for r in replies if us is None or r.author == us}
+        for reply in _after(replies, asked):
+            text: str | None = None if is_ours(reply.body) else addressed(reply.body)
+            key: tuple[IssueSource, int] = (source.name, reply.id)
+            if text is None or key in self._refused or reply.id in done:
                 continue
-            text: str | None = addressed(comment.body)
-            if text is None or comment.id in self._refused or comment.id in done:
+            if not source.may_command(subscription, reply.author):
+                self._refused.add(key)
                 continue
-            if not self._github.can_push(repo, comment.author):
-                self._refused.add(comment.id)
-                continue
-            if comment.id not in self._unsent:
+            if key not in self._unsent:
                 named: str | None = outcome_named(text, takes)
                 reading: Reading = self._read(job, ask, takes, text) if named is None else Reading(named)
                 if reading.outcome is not None:
-                    self._take(repo, job, comment, reading.outcome, takes, text, tell=named is None)
+                    self._report(job, reading.outcome, text, reply)
+                    if named is None:  # a model can read it wrong, so say how it did
+                        self._tell(subscription, job, reply, reading.outcome, takes[reading.outcome])
                     return
-                self._unsent[comment.id] = (
+                self._unsent[key] = (
                     f"{reading.said or 'It is not clear what you want.'}\n\nThe job still waits. Reply with "
                     f"`/mfactory` and what you want; it can take: {', '.join(o.lower() for o in takes)}."
                 )
-            self._github.comment(repo, job.issue.number, reply_to(comment.id, self._unsent[comment.id]))
-            del self._unsent[comment.id]
+            source.reply(subscription, job.issue.key, reply_to(reply.id, self._unsent[key]))
+            del self._unsent[key]
 
     def _read(self, job: Job, ask: str, takes: Mapping[str, str], text: str) -> Reading:
         if not text:
             return Reading(None, "There is nothing after `/mfactory`.")
         return self._reader.read(job.project, ask, takes, text)
 
-    def _take(
-        self, repo: str, job: Job, comment: Comment, outcome: str, takes: Mapping[str, str], text: str, *, tell: bool
-    ) -> None:
-        """Move the job by a maintainer's reply. ``tell`` says how it was read, as a model can read it wrong."""
-        assert job.issue is not None and job.issue.number is not None
-        self._jobs.report(job.id, job.step, outcome, text, f"github:{comment.author}")
+    def _report(self, job: Job, outcome: str, text: str, reply: Reply) -> None:
+        """Move the job by a reply on its issue."""
+        assert job.issue is not None
+        by: str = f"{job.issue.source}:{reply.author}"
+        self._jobs.report(job.id, job.step, outcome, text, by, reply.author_name)
+        log.info("%s: %s by %s on issue %s", name_of(job.project, job.number), outcome, by, job.issue.key)
+
+    def _tell(self, subscription: Subscription, job: Job, reply: Reply, outcome: str, to: str) -> None:
+        """Say on the issue how a maintainer's reply was read."""
+        assert job.issue is not None
         label: str = name_of(job.project, job.number)
-        log.info("%s: @%s gave %s on issue #%d", label, comment.author, outcome, job.issue.number)
-        if not tell:
-            return
-        said: str = f"Read as **{outcome.lower()}**: {label} goes on to `{takes[outcome]}`."
+        said: str = f"Read as **{outcome.lower()}**: {label} goes on to `{to}`."
         try:
-            self._github.comment(repo, job.issue.number, reply_to(comment.id, said))
-        except GitHubError as e:  # the job has moved, which is what matters
+            self._sources[job.issue.source].reply(subscription, job.issue.key, reply_to(reply.id, said))
+        except FactoryError as e:  # the job has moved, which is what matters
             log.warning("%s: cannot say how a reply was read: %s", label, e)
 
-    @staticmethod
-    def _is_answer(comment: Comment, asked: Asked, author: str) -> bool:
-        """After the question, by the issue's author (GitHub logins ignore case), and not one the platform wrote."""
-        return (
-            (asked.comment_id is None or comment.id > asked.comment_id)
-            and comment.author.lower() == author
-            and not is_ours(comment.body)
-            and bool(comment.body.strip())
-        )
+
+def _after(replies: list[Reply], asked: Asked) -> list[Reply]:
+    """The replies written after the question. Their order says so: only GitHub promises that ids grow, which is what is
+    left to go by when the question was deleted."""
+    if asked.comment_id is None:
+        return replies
+    at: int | None = next((i for i, reply in enumerate(replies) if reply.id == asked.comment_id), None)
+    return [reply for reply in replies if reply.id > asked.comment_id] if at is None else replies[at + 1 :]

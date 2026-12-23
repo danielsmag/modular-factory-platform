@@ -1,6 +1,6 @@
 // The box that answers a person's step, or reports how another step ended. It lives on a step's Answer tab.
 import { el } from "../lib/dom";
-import { byPerson, failure, field, sentence, whoText } from "./job-common";
+import { byPerson, failure, field, issueAuthor, sentence, whoText } from "./job-common";
 import * as data from "./job-data";
 import type { JobDetail } from "./job-data";
 
@@ -11,6 +11,7 @@ export function replyPanel(job: JobDetail): HTMLElement | null {
   const key = `report:${job.id}`;
   const sending = data.pendingOf(key)?.state === "sending";
   const person = byPerson(job); // so is a step no worker runs: the pipe says manual, or its executor is not built
+  const jira = job.issue?.source === "jira";
   const send = async (outcome: string): Promise<void> => {
     if (await data.report(job, outcome, reply.text, data.drafts.by.trim())) reply.text = "";
   };
@@ -19,14 +20,15 @@ export function replyPanel(job: JobDetail): HTMLElement | null {
     person ? el("p", { class: "sub", text: job.ask ? sentence(job.ask)
       : job.manual ? `No worker runs the ${job.step} step, so a person does it. Do it, then answer here.`
         : `Answer the ${job.step} step.` }) : null,
-    person && job.issue?.source === "github" && whoText(job.who).split(", ").includes("author")
+    person && job.issue && whoText(job.who).split(", ").includes("author")
       ? el("p", { class: "sub" },
-        `Replies come from the issue: the first reply by @${job.issue.author} after the question answers this step`,
-        job.outcomes.includes("REJECT") ? ", and closing the issue rejects the job" : "", ". You can still answer here.")
-      : person && job.issue?.source === "github" && whoText(job.who).split(", ").includes("maintainer")
+        `Replies come from the ${jira ? "ticket" : "issue"}: the first reply by ${issueAuthor(job.issue) || "its reporter"} after the question answers this step`,
+        !job.outcomes.includes("REJECT") ? "" : jira ? ", and moving the ticket to a done status rejects the job" : ", and closing the issue rejects the job",
+        ". You can still answer here.")
+      : person && job.issue && whoText(job.who).split(", ").includes("maintainer")
         ? el("p", { class: "sub" },
-          "Or answer on the issue: a reply that starts with ", el("code", { text: "/mfactory" }),
-          " and says what you want in your own words, by someone who can push to the repository, moves the job.")
+          `Or answer on the ${jira ? "ticket" : "issue"}: a reply that starts with `, el("code", { text: "/mfactory" }),
+          ` and says what you want in your own words, by ${jira ? "anyone who can comment on it" : "someone who can push to the repository"}, moves the job.`)
         : null,
     person ? null : el("p", { class: "sub" }, "A worker runs this step when an agent named ", el("code", { text: job.step_type === "review" ? "reviewer" : job.step }),
       " is deployed. To do the step another way, report the outcome here: it moves the job on."),

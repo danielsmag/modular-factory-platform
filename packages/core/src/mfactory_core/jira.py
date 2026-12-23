@@ -134,6 +134,10 @@ class JiraTickets(Protocol):
 
     def labels(self, key: str) -> list[str]: ...
 
+    def done(self, key: str) -> str | None:
+        """The ticket's status when it is one of Jira's Done category, else None."""
+        ...
+
     def change_labels(self, key: str, add: Sequence[str], remove: Sequence[str]) -> None:
         """Add and take off labels in one edit, so the ticket's watchers are told once."""
         ...
@@ -368,6 +372,10 @@ class HttpJiraTickets(_HttpJira):
     def labels(self, key: str) -> list[str]:
         found: Any = self._get(f"/rest/api/3/issue/{key}", fields="labels")
         return [str(label) for label in found["fields"].get("labels") or []]
+
+    def done(self, key: str) -> str | None:
+        status: dict[str, Any] = self._get(f"/rest/api/3/issue/{key}", fields="status")["fields"]["status"]
+        return str(status["name"]) if status["statusCategory"]["key"] == "done" else None
 
     def change_labels(self, key: str, add: Sequence[str], remove: Sequence[str]) -> None:
         changes: list[dict[str, str]] = [{"add": label} for label in add] + [{"remove": label} for label in remove]

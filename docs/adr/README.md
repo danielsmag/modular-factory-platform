@@ -21,6 +21,8 @@ it costs.
   text, and a model says which outcome it means
 - [0009-jira-jobs.md](0009-jira-jobs.md): a project's labelled Jira tickets become jobs, as its GitHub issues do
 - [0010-jira-comments.md](0010-jira-comments.md): a job writes its comments and its status label on its Jira ticket
+- [0011-jira-answers.md](0011-jira-answers.md): the reporter's reply on the ticket answers the job, and anyone who can
+  comment answers a maintainer's step with `/mfactory`
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

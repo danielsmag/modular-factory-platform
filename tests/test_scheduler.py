@@ -15,7 +15,7 @@ from fakes import MemoryJobStore
 
 from mfactory_agents import AgentLoader, AgentResult, AgentSpec
 from mfactory_connections import ConnectionsState, ModelKeys
-from mfactory_core.adf import to_text
+from mfactory_core.adf import from_markdown, to_text
 from mfactory_core.github import Comment, GitHubError, Issue, PullState
 from mfactory_core.jira import HttpJiraTickets, JiraAccess
 from mfactory_core.jobs import JobService, JobStoreState, input_text
@@ -173,6 +173,8 @@ class FakeJira:
         self.queries: list[str] = []
         self.thread: dict[str, list[dict[str, Any]]] = {}
         self.labels: dict[str, list[str]] = {}
+        self.done: dict[str, str] = {}
+        """The status of each ticket that is done."""
         self.edits = 0
         self.refuse: int | None = None
         """When set, writing a comment is answered with this status."""
@@ -189,6 +191,9 @@ class FakeJira:
             assert asked["orderBy"] == "-created"
             found = self.thread.get(key, [])[::-1]
             return {"comments": found[int(asked["startAt"]) :], "total": len(found)}
+        if asked["fields"] == "status":
+            category: str = "done" if key in self.done else "new"
+            return {"fields": {"status": {"name": self.done.get(key, "Doing"), "statusCategory": {"key": category}}}}
         return {"fields": {"labels": self.labels.get(key, [])}}
 
     def write(self, method: str, path: str, sent: dict[str, Any]) -> dict[str, Any]:
@@ -203,10 +208,10 @@ class FakeJira:
         return self.say(key, "bot", sent["body"])
 
     def say(self, key: str, author: str, body: dict[str, Any]) -> dict[str, Any]:
-        """Someone writes a comment on the ticket."""
+        """Someone writes a comment on the ticket. Ids go down, as Jira does not promise that they grow."""
         thread = self.thread.setdefault(key, [])
         who = {"accountId": author, "displayName": author.title()}
-        thread.append({"id": str(100 + len(thread)), "author": who, "body": body,
+        thread.append({"id": str(900 - len(thread)), "author": who, "body": body,
                        "created": f"2026-12-23T10:{len(thread):02}:00.000+0000"})
         return thread[-1]
 
@@ -315,13 +320,71 @@ def test_a_jira_ticket_gets_the_jobs_comment_and_status_label_once(tmp_path: Pat
         assert kinds == ["paragraph", "rule", "bulletList", "rule", "paragraph", "paragraph", "paragraph"]
         text: str = to_text(written["body"])
         assert text.startswith("shop #1: needs an answer from the author") and "- Is it page 2?" in text
-        assert "Answer on the job's page.\n\n[Open shop #1](http://127.0.0.1:4747/#/jobs/1)" in text
+        assert "to a done status rejects the job.\n\n[Open shop #1](http://127.0.0.1:4747/#/jobs/1)" in text
         assert text.endswith(f"\n\nmfactory job {job.id} v2 token1") and jobs.get(job.id).note == ""
 
         store.written_comments.clear()  # as if the platform stopped before it could mark the comment sent
         edits: int = jira.edits
         scheduler.tick()
         assert len(jira.thread["ABC-12"]) == 1 and jira.edits == edits and store.outbox() == []
+
+
+def test_a_jira_ticket_answers_its_job(tmp_path: Path) -> None:
+    home: Path = tmp_path / "home"
+    (home / FOLDER).mkdir(parents=True)
+    (home / FOLDER / "followed.yaml").write_text("projects:\n  shop:\n    repo: acme/shop\n    jira: {project: ABC}\n")
+    dana = {"accountId": "dana", "displayName": "Dana"}
+    jira = FakeJira([
+        {"key": key, "fields": {"summary": "Printing fails", "reporter": dana}} for key in ("ABC-14", "ABC-12")
+    ])
+    jobs = JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(MemoryJobStore()))
+    loader = build_project_loader(home)
+    unclear = Reading(None, "I can only pass on a decision.")
+    reader = Reader({"And the cost?": unclear, "sieht gut aus": Reading("APPROVE")})
+    with jira_site(jira) as site:
+        tickets = HttpJiraTickets(JiraAccess(site, "bot@acme.test", "secret"))
+        scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), FakeGitHub({}), jobs, reader, "factory",
+                              jira=lambda: tickets)
+        first, second = scheduler.tick()  # shop #1 from ABC-12, shop #2 from ABC-14
+        jira.say("ABC-12", "dana", from_markdown("Written before the question."))
+        for job in (first, second):
+            jobs.report(job.id, "intake", "NEEDS-INFO", "Which browser?")
+        scheduler.tick()
+        jira.say("ABC-12", "ben", from_markdown("It happens to me too: Safari."))  # not the reporter
+        scheduler.tick()
+        assert jobs.get(first.id).step == "ask-author"
+
+        jira.say("ABC-12", "dana", from_markdown("Chrome 120.\n\n- on macOS"))
+        scheduler.tick()
+        answered = jobs.get(first.id)
+        last = answered.history[-1]
+        assert (answered.step, last.outcome, last.by, last.by_name) == ("intake", "ANSWER", "jira:dana", "Dana")
+        given: str = jobs.input_for(answered)
+        assert "Written on Jira by Dana" in given and "```text\nChrome 120.\n\n- on macOS\n```" in given  # as data
+
+        # A maintainer's step takes a /mfactory reply from anyone who can comment, and says once how it read it.
+        jobs.report(first.id, "intake", "ACCEPT")
+        jobs.report(first.id, "spec", "DONE", "The spec.")
+        scheduler.tick()
+        assert "Anyone who can comment on this ticket" in to_text(jira.thread["ABC-12"][-1]["body"])
+        jira.say("ABC-12", "ben", from_markdown("/mfactory And the cost?"))
+        scheduler.tick()
+        scheduler.tick()
+        assert reader.asked == ["And the cost?"] and jobs.get(first.id).step == "spec-approval"
+        assert to_text(jira.thread["ABC-12"][-1]["body"]).startswith("I can only pass on a decision.")
+        jira.say("ABC-12", "ben", from_markdown("/mfactory sieht gut aus"))
+        scheduler.tick()
+        assert jobs.get(first.id).step == "build" and jobs.get(first.id).history[-1].by == "jira:ben"
+        assert to_text(jira.thread["ABC-12"][-1]["body"]).startswith("Read as approve: shop #1 goes on to build.")
+
+        # A ticket that left the search is still open until Jira says it is done.
+        jira.tickets = jira.tickets[1:]
+        scheduler.tick()
+        assert jobs.get(second.id).step == "ask-author"
+        jira.done["ABC-14"] = "Won't do"
+        scheduler.tick()
+        assert jobs.get(second.id).status == "rejected"
+        assert "moved to Won't do in Jira" in jobs.file(second.id, "ask-author.md").body
 
 
 def test_a_job_waiting_for_a_person_is_commented_on_its_issue_once(tmp_path: Path) -> None:

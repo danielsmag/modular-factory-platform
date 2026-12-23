@@ -14,9 +14,9 @@ Every `[refresh] seconds` (60 by default) it:
    project's own `issues: {label: ...}` says otherwise. A project with `issues: false` is not asked. Pull requests are
    left out. The list is asked with its ETag, so a list that has not changed costs no rate limit. A project with a
    `jira:` key also gives the labelled tickets of its Jira project, read with the `jira_default` connection
-   ([ADR 0009](../../docs/adr/0009-jira-jobs.md)). The comments and the status label below
-   go on tickets too ([ADR 0010](../../docs/adr/0010-jira-comments.md)); replies are read from GitHub issues only, and a
-   job from Jira is answered on the page;
+   ([ADR 0009](../../docs/adr/0009-jira-jobs.md)). The comments, the status label and the
+   answers below work on tickets too ([ADR 0010](../../docs/adr/0010-jira-comments.md),
+   [ADR 0011](../../docs/adr/0011-jira-answers.md));
 4. **makes the jobs that are missing**, on the project's default pipe: `JobService.create_from_issue`, which numbers
    the job within its project (`hello-world #3`) and keeps the issue's number, link and author;
 5. **writes the comments that are due**, oldest first. When a job from an issue reaches a human step, or ends, the store
@@ -35,7 +35,9 @@ Every `[refresh] seconds` (60 by default) it:
    job takes it with the text as the step's file, and a comment says how it was read. When the words do not say (a
    question, two meanings), the comment asks, and the job waits. A reply that is just an outcome's name needs no model
    ([ADR 0008](../../docs/adr/0008-free-text-replies.md)). Steps for anyone else are answered on the page.
-   An answer written on GitHub reaches an agent inside a fence, marked as data.
+   On a Jira ticket the author is the ticket's reporter, moving the ticket to a done status is what closing the issue is,
+   and **anyone who can comment on the ticket** may answer a maintainer's step with `/mfactory`.
+   An answer written on GitHub or Jira reaches an agent inside a fence, marked as data.
 
 An issue gives one job, ever, so a second poll, a second copy, or a label taken off and put on again makes nothing.
 The job's title and text are copied from the issue when it is made, and an agent is given them inside a fence marked
@@ -55,7 +57,7 @@ the image). It has no health check and no port.
 | File | What |
 | --- | --- |
 | `scheduler.py` | `Scheduler`: one `tick` (the jobs that are missing, the comments that are due, then the answers), and the loop that ticks while the lock is held |
-| `sources.py` | `TicketSource`: reads a tracker's open labelled issues, and writes a job's comments and status label on them. `GitHubSource` and `JiraSource` |
+| `sources.py` | `TicketSource`: a tracker's open labelled issues, the replies on them, and the comments and status label a job writes there. `GitHubSource` and `JiraSource` |
 | `replies.py` | `AgentReplyReader`: asks the `read-reply` agent what a maintainer's reply means |
 | `lock.py` | `AdvisoryLock`: the session-level lock, taken again if the connection is lost |
 | `__main__.py` | `mfactory-scheduler`: builds the above from the home, the environment and the database |
