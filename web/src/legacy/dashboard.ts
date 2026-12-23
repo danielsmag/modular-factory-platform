@@ -1576,12 +1576,10 @@ function board() {
   }
   return withDrawer([head(null), ...boardBlocks(all, shown)]);
 }
-// The Trackers tab of a bundle's page: the same blocks, for that bundle's projects only, under a search box. The
-// search is the dashboard's filter, so the top bar and this one show one text.
+// The Trackers tab of a bundle's page: the same blocks, for that bundle's projects only, under a search box.
 function bundleTrackers() {
   const all = jobs();
   const shown = all.filter(matches);
-  const top = document.getElementById("search");
   const bar = el("div", { class: "trackers-bar" },
     el("label", { class: "tbox-search" }, searchIcon(),
       el("input", {
@@ -1589,7 +1587,6 @@ function bundleTrackers() {
         "data-focus": "bundle-trackers-search",
         oninput: (event) => {
           state.query = event.target.value;
-          if (top) top.value = state.query;
           render();
         },
       })),
@@ -3482,7 +3479,7 @@ function jobsView(id, projectId) {
   const waiting = all.filter((job) => statusOf(job) === "waiting").length;
   return [
     el("div", { class: "head" },
-      el("div", {}, el("h1", { text: "Jobs" }), el("p", { class: "sub", text: `${all.length} jobs · ${running} running · ${waiting} waiting for a person` + (state.query ? " · filtered by the search" : "") }))),
+      el("div", {}, el("h1", { text: "Jobs" }), el("p", { class: "sub", text: `${all.length} jobs · ${running} running · ${waiting} waiting for a person` }))),
     ...jobsTable(all),
   ];
 }
@@ -3778,13 +3775,6 @@ function paintSide() {
   need.hidden = waiting === 0;
   need.textContent = String(waiting);
 }
-function paintSearch() {
-  const input = document.getElementById("search");
-  if (!input) return;
-  const view = route().view;
-  const text = view === "pipeline" ? "Filter pipelines" : view === "agents" ? "Filter agents" : view === "evals" ? "Filter runs" : view === "jobs" ? "Filter jobs" : "Filter";
-  if (input.placeholder !== text) input.placeholder = text;
-}
 function loadingSkeleton() {
   const block = (cls) => el("div", { class: "skel " + cls });
   return [el("div", { class: "skeleton", "aria-busy": "true", "aria-label": "Loading" },
@@ -3811,7 +3801,6 @@ function render() {
     if (current) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
   paintLive();
-  paintSearch();
   const target = document.getElementById("view");
   const active = document.activeElement;
   const inside = !!(active && target.contains(active));
@@ -4088,21 +4077,13 @@ export function start() {
     prefs.set(SIDE_KEY, !sideOpen());
     applySide();
   });
-  const search = document.getElementById("search");
-  if (/Mac|iPhone|iPad/.test(navigator.platform)) document.getElementById("hotkey").textContent = "⌘ K";
-  let searchTimer = 0;
-  search.addEventListener("input", () => {
-    state.query = search.value;
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(render, 150);
-  });
   document.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); search.focus(); search.select(); }
-    else if (e.key === "Escape" && state.jiraPicker) { e.preventDefault(); closePicker(); }
-    else if (e.key === "Escape" && document.activeElement === search) { search.value = ""; state.query = ""; search.blur(); render(); }
+    if (e.key === "Escape" && state.jiraPicker) { e.preventDefault(); closePicker(); }
     else if (e.key === "Escape" && state.drawer && onBoard()) closeDrawer();
   });
-  window.addEventListener("hashchange", () => {
+  window.addEventListener("hashchange", (e) => {
+    // A page's search box filters that page only: leaving the page clears it.
+    if (new URL(e.oldURL).hash.split("/")[1] !== location.hash.split("/")[1]) state.query = "";
     if (route().view === "config") refresh();
     if (state.jiraPicker && !onBoard()) { state.jiraPicker = null; renderPicker(); }
     render();
