@@ -36,6 +36,7 @@ class FakeGitHub:
         self.repos = repos
         self.asked: list[tuple[str, str]] = []
         self.posted: list[tuple[str, int, str]] = []
+        self.tags: dict[tuple[str, int], list[str]] = {}
         self.refuse: GitHubError | None = None
         """When set, writing a comment fails with it, as GitHub does without permission."""
         self.thread: dict[tuple[str, int], list[Comment]] = {}
@@ -59,6 +60,15 @@ class FakeGitHub:
             raise self.refuse
         self.posted.append((repo, number, body))
         return self.say(repo, number, "mfactory[bot]", body)
+
+    def labels(self, repo: str, number: int) -> list[str]:
+        return list(self.tags.get((repo, number), []))
+
+    def add_label(self, repo: str, number: int, label: str) -> None:
+        self.tags.setdefault((repo, number), []).append(label)
+
+    def remove_label(self, repo: str, number: int, label: str) -> None:
+        self.tags[(repo, number)].remove(label)
 
     def say(self, repo: str, number: int, author: str, body: str) -> int:
         """Someone writes a comment on the issue."""
@@ -195,7 +205,9 @@ def test_the_authors_reply_answers_the_job_and_nobody_elses_does(tmp_path: Path)
     loader = build_project_loader(home)
     scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), github, jobs, Reader(), "factory")
 
+    github.tags[("acme/shop", 9)] = ["ui"]  # someone's own label
     first, second = scheduler.tick()  # shop #1 from issue 7, shop #2 from issue 9
+    assert github.tags[("acme/shop", 9)] == ["ui", "mfactory: intake"]
     for job in (first, second):
         jobs.report(job.id, "intake", "NEEDS-INFO", "Which browser prints blank pages?")  # intake asks the author
     scheduler.tick()  # writes both questions
@@ -224,6 +236,7 @@ def test_the_authors_reply_answers_the_job_and_nobody_elses_does(tmp_path: Path)
     scheduler.tick()
     rejected = jobs.get(second.id)
     assert (rejected.status, rejected.history[-1].by) == ("rejected", "github:ana")
+    assert github.tags[("acme/shop", 9)] == ["ui", "mfactory: rejected"]  # the label before it is gone
     scheduler.tick()  # the comment about the end says why
     assert "closed it on GitHub" in github.posted[-1][2] and github.posted[-1][1] == 9
 
