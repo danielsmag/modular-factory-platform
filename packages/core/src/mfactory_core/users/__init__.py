@@ -1,16 +1,39 @@
 """The platform's organization, users and sign-ins."""
 
+from mfactory_core.users.access import Access
 from mfactory_core.users.auth import Auth, SignInError, TooManyTriesError
-from mfactory_core.users.model import User, UserStoreError
+from mfactory_core.users.model import PROVIDERS, Member, Team, User, UserStoreError
 from mfactory_core.users.passwords import hash_password, verify_password
+from mfactory_core.users.people import (
+    NotAllowedError,
+    People,
+    PeopleError,
+    Profile,
+    TakenError,
+    TeamMembers,
+    UnknownError,
+    UserChange,
+)
 from mfactory_core.users.store import PostgresUserStore, UserStore, UserStoreState, user_store_state
 
 __all__ = [
+    "PROVIDERS",
+    "Access",
     "Auth",
+    "Member",
+    "NotAllowedError",
+    "People",
+    "PeopleError",
     "PostgresUserStore",
+    "Profile",
     "SignInError",
+    "TakenError",
+    "Team",
+    "TeamMembers",
     "TooManyTriesError",
+    "UnknownError",
     "User",
+    "UserChange",
     "UserStore",
     "UserStoreError",
     "UserStoreState",

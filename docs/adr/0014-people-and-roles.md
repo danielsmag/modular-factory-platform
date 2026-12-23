@@ -10,7 +10,12 @@
   it writes to `.env` when it is not set.
 - `[auth] login` (on by default) turns sign-in on. With it off, or with no database, anyone who reaches the API may
   do everything, as before.
-- The roles are organization admin, team admin and user. Teams, and what each role may do, come next.
+- The roles are organization admin, team admin and user. An organization admin makes users and teams, disables a
+  user and resets a password; a team admin adds and removes its members; every user keeps their own name, password
+  and tracker accounts. There is no role for managing people alone.
+- A tracker account (GitHub username, Jira account id, Slack member id) belongs to one user. The user types it and
+  nothing proves it is theirs: an organization admin can correct it.
+- `mfactory_core.users.Access` holds the rules. What a user sees, and who may answer a job, will ask it too.
 
 ## Why
 

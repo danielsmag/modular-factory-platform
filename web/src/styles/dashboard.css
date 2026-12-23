@@ -1364,9 +1364,16 @@ button.sh-head:hover { background: var(--panel-2); }
 .user-menu:hover .fly, .user-menu:focus-within .fly { display: block; }
 .user-who { padding: 6px 10px; font-size: var(--fs-floor); white-space: nowrap; }
 .user-menu .fly-panel button { font: var(--fs-body)/20px var(--sans); color: var(--text); text-align: left; background: none; border: 0; border-radius: var(--radius); padding: 6px 10px; cursor: pointer; }
-.user-menu .fly-panel button:hover { background: var(--hover); }
+.user-menu .fly-panel a { color: var(--text); text-decoration: none; padding: 6px 10px; border-radius: var(--radius); }
+.user-menu .fly-panel button:hover, .user-menu .fly-panel a:hover { background: var(--hover); }
 @media (max-width: 900px) {
   .user-menu .fly { display: none; position: absolute; }
   .user-menu:hover .fly, .user-menu:focus-within .fly { display: block; }
   .user-menu .fly-panel { flex-direction: column; min-width: 176px; padding: 4px; background: var(--panel-2); border: 1px solid var(--line-2); }
 }
+
+/* ---- Settings: users, teams and the account page ---- */
+.check-field { display: flex; align-items: center; gap: 6px; font: var(--fs-body)/20px var(--sans); }
+.team-add { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 16px; padding: 12px 16px; border-top: 1px solid var(--row-line); }
+.team-add .conn-field { min-width: 240px; }
+.team-add .check-field { height: 30px; }

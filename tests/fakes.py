@@ -21,7 +21,7 @@ from mfactory_core.jobs import (
 )
 from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
 from mfactory_core.usage import TokenUsage
-from mfactory_core.users import User
+from mfactory_core.users import Member, Team, User
 
 
 class MemoryJobStore:
@@ -243,28 +243,81 @@ class MemoryUserStore:
     """``UserStore`` in a dictionary."""
 
     def __init__(self) -> None:
-        self.users: dict[str, tuple[User, str]] = {}
+        self.users_by_name: dict[str, tuple[User, str]] = {}
         self.sessions: dict[str, tuple[int, datetime]] = {}
+        self.team_rows: list[Team] = []
+        self.member_rows: dict[tuple[int, int], bool] = {}
+        self.account_rows: dict[tuple[int, str], str] = {}
 
     def count(self) -> int:
-        return len(self.users)
+        return len(self.users_by_name)
 
     def create(self, username: str, name: str, password_hash: str, *, org_admin: bool = False) -> User | None:
-        if username in self.users:
+        if username in self.users_by_name:
             return None
-        user = User(len(self.users) + 1, username, name, org_admin)
-        self.users[username] = (user, password_hash)
+        user = User(len(self.users_by_name) + 1, username, name, org_admin)
+        self.users_by_name[username] = (user, password_hash)
         return user
 
     def credentials(self, username: str) -> tuple[User, str] | None:
-        return self.users.get(username)
+        return self.users_by_name.get(username)
 
     def add_session(self, token_hash: str, user_id: int, expires_at: datetime) -> None:
         self.sessions[token_hash] = (user_id, expires_at)
 
     def session_user(self, token_hash: str, now: datetime) -> User | None:
         user_id, expires_at = self.sessions.get(token_hash, (0, now))
-        return next((u for u, _ in self.users.values() if u.id == user_id and expires_at > now), None)
+        return next((u for u, _ in self.users_by_name.values() if u.id == user_id and expires_at > now), None)
 
     def drop_session(self, token_hash: str) -> None:
         self.sessions.pop(token_hash, None)
+
+    def end_sessions(self, user_id: int, keep: str | None = None) -> None:
+        self.sessions = {k: v for k, v in self.sessions.items() if v[0] != user_id or k == keep}
+
+    def users(self) -> list[User]:
+        return sorted((u for u, _ in self.users_by_name.values()), key=lambda u: u.username)
+
+    def update_user(self, user: User) -> None:
+        self.users_by_name[user.username] = (user, self.users_by_name[user.username][1])
+
+    def set_password(self, user_id: int, password_hash: str) -> None:
+        user = next(u for u in self.users() if u.id == user_id)
+        self.users_by_name[user.username] = (user, password_hash)
+
+    def teams(self) -> list[Team]:
+        return sorted(self.team_rows, key=lambda t: t.slug)
+
+    def create_team(self, slug: str, name: str) -> Team | None:
+        if any(t.slug == slug for t in self.team_rows):
+            return None
+        self.team_rows.append(Team(len(self.team_rows) + 1, slug, name))
+        return self.team_rows[-1]
+
+    def delete_team(self, team_id: int) -> None:
+        self.team_rows = [t for t in self.team_rows if t.id != team_id]
+
+    def members(self, team_id: int) -> list[Member]:
+        return [Member(u, self.member_rows[team_id, u.id]) for u in self.users() if (team_id, u.id) in self.member_rows]
+
+    def memberships(self, user_id: int) -> dict[str, bool]:
+        rows = self.member_rows
+        return {t.slug: rows[t.id, user_id] for t in self.teams() if (t.id, user_id) in rows}
+
+    def set_member(self, team_id: int, user_id: int, *, admin: bool) -> None:
+        self.member_rows[team_id, user_id] = admin
+
+    def remove_member(self, team_id: int, user_id: int) -> None:
+        self.member_rows.pop((team_id, user_id), None)
+
+    def accounts(self, user_id: int) -> dict[str, str]:
+        return {provider: account for (owner, provider), account in self.account_rows.items() if owner == user_id}
+
+    def set_account(self, user_id: int, provider: str, account: str) -> bool:
+        if not account:
+            self.account_rows.pop((user_id, provider), None)
+            return True
+        if any(a == account and p == provider and o != user_id for (o, p), a in self.account_rows.items()):
+            return False
+        self.account_rows[user_id, provider] = account
+        return True

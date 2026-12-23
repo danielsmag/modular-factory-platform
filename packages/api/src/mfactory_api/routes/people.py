@@ -1,0 +1,170 @@
+"""``/api/v1/users``, ``/api/v1/teams`` and ``/api/v1/account``: the platform's people.
+
+Who may do what is ``mfactory_core.users.People``'s to say. These routes need a signed-in user, so with sign-in off
+they answer 409. Writes need the header ``X-Requested-By: mfactory`` (see ``guards.py``).
+"""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel, Field
+
+from mfactory_api.routes.guards import require_write_header, session_cookie
+from mfactory_core.users import (
+    NotAllowedError,
+    People,
+    PeopleError,
+    Profile,
+    TakenError,
+    TeamMembers,
+    UnknownError,
+    User,
+    UserChange,
+    UserStoreError,
+)
+
+
+class NewUser(BaseModel):
+    username: str
+    name: str = ""
+    password: str
+    org_admin: bool = False
+
+
+class UserEdit(BaseModel):
+    name: str | None = None
+    org_admin: bool | None = None
+    active: bool | None = None
+    password: str | None = None
+    accounts: dict[str, str] | None = None
+
+
+class NewTeam(BaseModel):
+    slug: str
+    name: str = ""
+
+
+class Membership(BaseModel):
+    admin: bool = False
+
+
+class AccountEdit(BaseModel):
+    name: str | None = None
+    accounts: dict[str, str] = Field(default_factory=dict)
+
+
+class NewPassword(BaseModel):
+    current: str
+    new: str
+
+
+_STATUS: tuple[tuple[type[Exception], int], ...] = (
+    (NotAllowedError, status.HTTP_403_FORBIDDEN),
+    (UnknownError, status.HTTP_404_NOT_FOUND),
+    (TakenError, status.HTTP_409_CONFLICT),
+    (PeopleError, status.HTTP_400_BAD_REQUEST),
+    (UserStoreError, status.HTTP_503_SERVICE_UNAVAILABLE),
+)
+
+
+@contextmanager
+def answered() -> Iterator[None]:
+    """A people error as the status it means."""
+    try:
+        yield
+    except (PeopleError, UserStoreError) as e:
+        code: int = next(code for kind, code in _STATUS if isinstance(e, kind))
+        raise HTTPException(code, str(e)) from None
+
+
+def _user(user: User) -> dict[str, Any]:
+    return {"username": user.username, "name": user.name, "org_admin": user.org_admin, "active": user.active}
+
+
+def _profile(profile: Profile) -> dict[str, Any]:
+    return _user(profile.user) | {"teams": dict(profile.teams), "accounts": dict(profile.accounts)}
+
+
+def _team(found: TeamMembers) -> dict[str, Any]:
+    members: list[dict[str, Any]] = [
+        {"username": m.user.username, "name": m.user.name, "admin": m.admin} for m in found.members
+    ]
+    return {"slug": found.team.slug, "name": found.team.name, "manage": found.manage, "members": members}
+
+
+def people_router(people: People | None) -> APIRouter:
+    router = APIRouter(prefix="/api/v1", tags=["people"])
+    write = [Depends(require_write_header)]
+
+    def asking(request: Request) -> tuple[People, User]:
+        user: User | None = getattr(request.state, "user", None)
+        if people is None or user is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "there are no users: sign-in is off")
+        return people, user
+
+    @router.get("/users")
+    def list_users(response: Response, a: tuple[People, User] = Depends(asking)) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        with answered():
+            return {"users": [_profile(p) for p in a[0].users(a[1])]}
+
+    @router.post("/users", status_code=status.HTTP_201_CREATED, dependencies=write)
+    def add_user(body: NewUser, a: tuple[People, User] = Depends(asking)) -> dict[str, Any]:
+        with answered():
+            made = a[0].add_user(a[1], body.username, body.name, body.password, org_admin=body.org_admin)
+            return _profile(made)
+
+    @router.patch("/users/{username}", dependencies=write)
+    def change_user(username: str, body: UserEdit, a: tuple[People, User] = Depends(asking)) -> dict[str, Any]:
+        with answered():
+            return _profile(a[0].change_user(a[1], username, UserChange(**body.model_dump())))
+
+    @router.get("/teams")
+    def list_teams(response: Response, a: tuple[People, User] = Depends(asking)) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        with answered():
+            return {
+                "teams": [_team(t) for t in a[0].teams(a[1])],
+                "people": [{"username": u.username, "name": u.name} for u in a[0].directory(a[1])],
+            }
+
+    @router.post("/teams", status_code=status.HTTP_201_CREATED, dependencies=write)
+    def add_team(body: NewTeam, a: tuple[People, User] = Depends(asking)) -> dict[str, Any]:
+        with answered():
+            team = a[0].add_team(a[1], body.slug, body.name)
+        return {"slug": team.slug, "name": team.name}
+
+    @router.delete("/teams/{slug}", status_code=status.HTTP_204_NO_CONTENT, dependencies=write)
+    def remove_team(slug: str, a: tuple[People, User] = Depends(asking)) -> None:
+        with answered():
+            a[0].remove_team(a[1], slug)
+
+    @router.put("/teams/{slug}/members/{username}", status_code=status.HTTP_204_NO_CONTENT, dependencies=write)
+    def set_member(slug: str, username: str, body: Membership, a: tuple[People, User] = Depends(asking)) -> None:
+        with answered():
+            a[0].set_member(a[1], slug, username, admin=body.admin)
+
+    @router.delete("/teams/{slug}/members/{username}", status_code=status.HTTP_204_NO_CONTENT, dependencies=write)
+    def remove_member(slug: str, username: str, a: tuple[People, User] = Depends(asking)) -> None:
+        with answered():
+            a[0].remove_member(a[1], slug, username)
+
+    @router.get("/account")
+    def account(response: Response, a: tuple[People, User] = Depends(asking)) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        with answered():
+            return _profile(a[0].profile(a[1]))
+
+    @router.put("/account", dependencies=write)
+    def change_account(body: AccountEdit, a: tuple[People, User] = Depends(asking)) -> dict[str, Any]:
+        with answered():
+            return _profile(a[0].change_account(a[1], body.name, body.accounts))
+
+    @router.post("/account/password", status_code=status.HTTP_204_NO_CONTENT, dependencies=write)
+    def change_password(body: NewPassword, request: Request, a: tuple[People, User] = Depends(asking)) -> None:
+        with answered():
+            a[0].change_password(a[1], body.current, body.new, request.cookies.get(session_cookie(request), ""))
+
+    return router

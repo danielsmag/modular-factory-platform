@@ -348,3 +348,32 @@ def test_with_users_every_page_of_data_needs_a_sign_in() -> None:
     assert client.get("/projects.json").status_code == 200
     assert client.post("/api/v1/auth/logout").status_code == 204
     assert client.get("/projects.json").status_code == 401
+
+
+def test_a_team_admin_manages_their_own_team_and_no_other() -> None:
+    users = MemoryUserStore()
+    users.create("admin", "Administrator", hash_password("s3cret-pw"), org_admin=True)
+    container = Container(env={})
+    container.user_store.override(providers.Object(UserStoreState(users)))
+
+    def signed_in(username: str, password: str) -> TestClient:
+        client = TestClient(container.app(), base_url="http://127.0.0.1", headers={"X-Requested-By": "mfactory"})
+        assert client.post("/api/v1/auth/login", json={"username": username, "password": password}).status_code == 200
+        return client
+
+    admin = signed_in("admin", "s3cret-pw")
+    for name in ("dana", "noa"):
+        assert admin.post("/api/v1/users", json={"username": name, "password": "s3cret-pw"}).status_code == 201
+    for slug in ("web", "pay"):
+        assert admin.post("/api/v1/teams", json={"slug": slug}).status_code == 201
+    assert admin.put("/api/v1/teams/web/members/dana", json={"admin": True}).status_code == 204
+
+    dana = signed_in("dana", "s3cret-pw")
+    assert dana.put("/api/v1/teams/web/members/noa", json={}).status_code == 204
+    assert dana.put("/api/v1/teams/pay/members/noa", json={}).status_code == 403
+    assert dana.get("/api/v1/users").status_code == 403
+    [team] = dana.get("/api/v1/teams").json()["teams"]
+    assert (team["slug"], [m["username"] for m in team["members"]]) == ("web", ["dana", "noa"])
+    assert dana.put("/api/v1/account", json={"accounts": {"github": "@Dana"}}).json()["accounts"] == {"github": "dana"}
+    taken = signed_in("noa", "s3cret-pw").put("/api/v1/account", json={"accounts": {"github": "dana"}})
+    assert taken.status_code == 409

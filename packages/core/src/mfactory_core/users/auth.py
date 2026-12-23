@@ -30,7 +30,8 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _digest(token: str) -> str:
+def token_digest(token: str) -> str:
+    """What a session is kept under."""
     return hashlib.sha256(token.encode()).hexdigest()
 
 
@@ -65,11 +66,11 @@ class Auth:
         with self._guard:
             self._failures.pop(name, None)
         token: str = secrets.token_urlsafe(32)
-        self._store.add_session(_digest(token), found[0].id, now + self._lifetime)
+        self._store.add_session(token_digest(token), found[0].id, now + self._lifetime)
         return token, found[0]
 
     def user_of(self, token: str) -> User | None:
-        return self._store.session_user(_digest(token), self._clock())
+        return self._store.session_user(token_digest(token), self._clock())
 
     def sign_out(self, token: str) -> None:
-        self._store.drop_session(_digest(token))
+        self._store.drop_session(token_digest(token))
