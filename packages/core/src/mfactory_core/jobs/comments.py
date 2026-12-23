@@ -14,8 +14,9 @@ Jira has no comment that hides a line, so on a ticket the marker is a last line 
 ``hidden_marker``).
 
 A step for the author is answered by the author's reply. A step for a maintainer is answered by a reply that starts
-with ``/mfactory`` and goes on in their own words (``addressed``), from someone who can push to the repository, or on
-a Jira ticket from anyone who can comment on it.
+with ``/mfactory`` and goes on in their own words (``addressed``). With sign-in on, the scheduler answers only members
+of the project's team, and says so in the question (``answered_by``). Without it, the writer has to be someone who can
+push to the repository, or on a Jira ticket anyone who can comment on it.
 """
 
 import re
@@ -47,6 +48,11 @@ _HIDDEN_LINE: Final = re.compile(r"<!-- (mfactory (?:(?:job|read) .*|which-proje
 _SHOWN_LINE: Final = re.compile(r"^(mfactory (?:job \d+ v\d+ \w+|read \d+|which-project))\s*\Z", re.MULTILINE)
 WHICH_PROJECT: Final = "<!-- mfactory which-project -->"
 """The marker of the comment that asks which project a Jira ticket is for, before it has a job."""
+
+
+def answered_by(body: str, source: IssueSource, who: str) -> str:
+    """A question with ``who`` in the place of the sentence that says who the tracker lets answer."""
+    return body.replace(_WHO_ANSWERS[source], who)
 
 
 def name_of(project: str, number: int) -> str:

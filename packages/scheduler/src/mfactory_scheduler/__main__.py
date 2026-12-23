@@ -21,6 +21,7 @@ from mfactory_core.home_source import build_home_source, github_tokens
 from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs import JobService, job_store_state
 from mfactory_core.projects import FOLDER, build_project_loader
+from mfactory_core.users import People, user_store_state
 from mfactory_scheduler.lock import AdvisoryLock
 from mfactory_scheduler.replies import AgentReplyReader
 from mfactory_scheduler.scheduler import Scheduler
@@ -57,6 +58,7 @@ def main() -> int:
         keys,
         bundles.for_project,
     )
+    users = user_store_state(os.environ).store if settings.auth.login else None
     scheduler = Scheduler(
         lambda: loader.load(home / FOLDER, home),
         github,
@@ -68,6 +70,7 @@ def main() -> int:
         keep_days=settings.trace.keep_days,
         jira=JiraConnectionTickets(connections),
         jira_settings=settings.jira,
+        people=None if users is None else People(users),
     )
     stop = threading.Event()
 

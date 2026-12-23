@@ -44,7 +44,7 @@ export function replyPanel(job: JobDetail): HTMLElement | null {
       : person && job.issue && whoText(job.who).split(", ").includes("maintainer")
         ? el("p", { class: "sub" },
           `Or answer on the ${jira ? "ticket" : "issue"}: a reply that starts with `, el("code", { text: "/mfactory" }),
-          ` and says what you want in your own words, by ${jira ? "anyone who can comment on it" : "someone who can push to the repository"}, moves the job.`)
+          ` and says what you want in your own words, from ${job.team ? `a member of the team ${job.team}` : "someone who may answer it"}, moves the job.`)
         : null,
     person ? null : el("p", { class: "sub" }, "A worker runs this step when an agent named ", el("code", { text: job.step_type === "review" ? "reviewer" : job.step }),
       " is deployed. To do the step another way, report the outcome here: it moves the job on."),

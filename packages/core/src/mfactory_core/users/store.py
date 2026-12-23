@@ -74,6 +74,10 @@ class UserStore(Protocol):
 
     def accounts(self, user_id: int) -> dict[Provider, str]: ...
 
+    def account_user(self, provider: Provider, account: str) -> User | None:
+        """The active user who linked this tracker account, or None."""
+        ...
+
     def set_account(self, user_id: int, provider: Provider, account: str) -> bool:
         """Link the account, or with "" unlink it. False when another user has that account."""
         ...
@@ -246,6 +250,17 @@ class PostgresUserStore:
                 "SELECT provider, account FROM mfactory_user_accounts WHERE user_id = %s", (user_id,)
             ).fetchall()
         return {provider: account for provider, account in rows}
+
+    def account_user(self, provider: Provider, account: str) -> User | None:
+        with self._db() as db:
+            row = db.execute(
+                f"""
+                SELECT {_USER} FROM mfactory_user_accounts a JOIN mfactory_users u ON u.id = a.user_id
+                WHERE a.provider = %s AND a.account = %s AND u.active
+                """,
+                (provider, account),
+            ).fetchone()
+        return None if row is None else User(*row)
 
     def set_account(self, user_id: int, provider: Provider, account: str) -> bool:
         with self._db() as db:

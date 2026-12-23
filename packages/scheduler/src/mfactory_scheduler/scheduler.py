@@ -20,11 +20,13 @@ the job takes ``ANSWER`` with its text, and the step's file is that text. Someon
 anyone moves the Jira ticket to a done status, the job takes ``REJECT`` if the step takes it.
 
 A job that waits for a maintainer answers from the issue too: a reply after the question that starts with
-``/mfactory`` says in their own words what they want. On GitHub it has to be by someone who can push to the repository;
-on Jira anyone who can comment on the ticket may. A model reads which of the step's outcomes that is (``replies.py``),
-the job takes it, and the words are the step's file. The scheduler answers on the issue with how it read the reply, or
-with what it could not tell, in which case the job waits on. That answer names the reply it is about in its marker, so
-a reply is read once. On GitHub, such a reply from anyone else is ignored.
+``/mfactory`` says in their own words what they want. With sign-in on, the writer's account has to be linked to a user
+who may answer for the project (a member of its team, or the organization's admin), and anyone else is told so once.
+With sign-in off, on GitHub it has to be by someone who can push to the repository, and such a reply from anyone else
+is ignored; on Jira anyone who can comment on the ticket may. A model reads which of the step's outcomes that is
+(``replies.py``), the job takes it, and the words are the step's file. The scheduler answers on the issue with how it
+read the reply, or with what it could not tell, in which case the job waits on. That answer names the reply it is
+about in its marker, so a reply is read once.
 
 An issue also carries one label that says where its job is: ``mfactory: `` and the job's step, or how it ended
 (``mfactory: spec-approval``, ``mfactory: rejected``). The scheduler sets it on each tick and takes the one before it
@@ -48,6 +50,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Final, Protocol
 
@@ -59,6 +62,7 @@ from mfactory_core.jobs import Asked, IssueSource, Job, JobConflictError, JobSer
 from mfactory_core.jobs.comments import (
     TRACKERS,
     addressed,
+    answered_by,
     choices,
     is_ours,
     name_of,
@@ -71,6 +75,7 @@ from mfactory_core.jobs.comments import (
 from mfactory_core.jobs.engine import MERGED_BY_HAND
 from mfactory_core.pipes.graph import END_STATES
 from mfactory_core.projects import ProjectSet, Subscription
+from mfactory_core.users import Access, People
 from mfactory_scheduler.lock import AdvisoryLock
 from mfactory_scheduler.replies import Reading, ReplyReader
 from mfactory_scheduler.routing import TicketRouter
@@ -109,6 +114,7 @@ class Scheduler:
         monotonic: Callable[[], float] = time.monotonic,
         jira: Callable[[], JiraTickets | None] = lambda: None,
         jira_settings: JiraSettings | None = None,
+        people: People | None = None,
     ) -> None:
         """``projects`` is asked on every tick, so a project added to the home is followed at once.
 
@@ -118,11 +124,13 @@ class Scheduler:
         ``traces`` and ``keep_days`` (``[trace] keep_days``; 0 keeps for good) say what to prune, and how old.
         ``jira`` gives the reader of Jira's tickets, or None while Jira is not connected. ``jira_settings`` is the
         platform's ``[jira]``: which of them become jobs, and where they move.
+        ``people`` says which user a tracker's account is. None: sign-in is off, and the tracker says who may answer.
         """
         self._projects = projects
         self._github = github
         self._jobs = jobs
         self._reader = reader
+        self._people = people
         jira_settings = jira_settings or JiraSettings()
         self._moves: Mapping[str, str] = jira_settings.move
         self._jira = JiraSource(jira, label, jira_settings)
@@ -314,6 +322,9 @@ class Scheduler:
             key: str = f"{entry.project} {entry.issue_source} comments"
             issue: str = f"{TRACKERS[entry.issue_source]} issue {entry.issue_key}"
             try:
+                if self._people is not None:
+                    who: str = f"Only {_answerers(subscription)} answers this way."
+                    entry = replace(entry, body=answered_by(entry.body, entry.issue_source, who))
                 comment_id: int = self._sources[entry.issue_source].write(subscription, entry, self._public_url)
             except FactoryError as e:
                 final: bool = isinstance(e, CommentRefusedError)
@@ -457,7 +468,9 @@ class Scheduler:
             key: tuple[IssueSource, int] = (source.name, reply.id)
             if text is None or key in self._refused or reply.id in done:
                 continue
-            if not source.may_command(subscription, reply.author):
+            if not self._may_command(subscription, source, reply.author):
+                if self._people is not None:  # say why, once: the marker names the reply
+                    source.reply(subscription, job.issue.key, reply_to(reply.id, self._refusal(subscription, source)))
                 self._refused.add(key)
                 continue
             if key not in self._unsent:
@@ -475,6 +488,19 @@ class Scheduler:
             source.reply(subscription, job.issue.key, reply_to(reply.id, self._unsent[key]))
             del self._unsent[key]
 
+    def _may_command(self, subscription: Subscription, source: TicketSource, author: str) -> bool:
+        """Whether ``author`` may answer a maintainer's step with a ``/mfactory`` reply."""
+        if self._people is None:
+            return source.may_command(subscription, author)
+        access: Access | None = self._people.access_of_account(source.name, author)
+        return access is not None and access.may_answer(("maintainer",), subscription.team, author=False)
+
+    def _refusal(self, subscription: Subscription, source: TicketSource) -> str:
+        return (
+            f"Only {_answerers(subscription)} answers this way, and this {TRACKERS[source.name]} account is not "
+            "linked to one. Link it on the platform's Account page, or ask them. The job still waits."
+        )
+
     def _read(self, job: Job, ask: str, takes: Mapping[str, str], text: str) -> Reading:
         if not text:
             return Reading(None, "There is nothing after `/mfactory`.")
@@ -484,7 +510,11 @@ class Scheduler:
         """Move the job by a reply on its issue."""
         assert job.issue is not None
         by: str = f"{job.issue.source}:{reply.author}"
-        self._jobs.report(job.id, job.step, outcome, text, by, reply.author_name)
+        name: str = reply.author_name
+        if self._people is not None:
+            access: Access | None = self._people.access_of_account(job.issue.source, reply.author)
+            name = access.user.name if access is not None else name
+        self._jobs.report(job.id, job.step, outcome, text, by, name)
         log.info("%s: %s by %s on issue %s", name_of(job.project, job.number), outcome, by, job.issue.key)
 
     def _tell(self, subscription: Subscription, job: Job, reply: Reply, outcome: str, to: str) -> None:
@@ -496,6 +526,11 @@ class Scheduler:
             self._sources[job.issue.source].reply(subscription, job.issue.key, reply_to(reply.id, said))
         except FactoryError as e:  # the job has moved, which is what matters
             log.warning("%s: cannot say how a reply was read: %s", label, e)
+
+
+def _answerers(subscription: Subscription) -> str:
+    """Who may answer a maintainer's step of the project, as a comment names them."""
+    return f"a member of team `{subscription.team}`" if subscription.team else "a user of the platform"
 
 
 def _after(replies: list[Reply], asked: Asked) -> list[Reply]:

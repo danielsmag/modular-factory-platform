@@ -72,6 +72,11 @@ class People:
     def profile(self, user: User) -> Profile:
         return Profile(user, self._store.memberships(user.id), self._store.accounts(user.id))
 
+    def access_of_account(self, provider: Provider, account: str) -> Access | None:
+        """What the user who linked this tracker account may do. None when no active user has it."""
+        user: User | None = self._store.account_user(provider, _account(provider, account)) if account else None
+        return None if user is None else self.access(user)
+
     def team_slugs(self) -> set[str]:
         """Every team's id, for checking the ones projects name."""
         return {team.slug for team in self._store.teams()}

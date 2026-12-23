@@ -13,7 +13,8 @@ learn the pipe's words, and to put the right one first. They want to write what 
 
 1. **`/mfactory` and free text.** A reply that starts with `/mfactory` is for the platform; the rest is in the writer's
    own words and language. Any other reply is conversation, and is not read.
-2. **Only someone who can push** to the repository is answered, checked before a model sees the text.
+2. **Only someone who can push** to the repository is answered, checked before a model sees the text. (With sign-in
+   on, [0015](0015-people-on-trackers.md) asks the platform's teams instead.)
 3. **A model names the outcome, and does nothing else.** The default agent `read-reply`, which a home can extend, is given
    what the step asks, the outcomes it takes with where each leads, and the reply. It has no tools. The engine still
    refuses an outcome the step does not take. It is not given the spec or the issue: an outsider wrote part of those.
