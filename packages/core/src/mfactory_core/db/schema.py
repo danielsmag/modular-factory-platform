@@ -5,6 +5,7 @@ Revision scripts live in ``migrations/`` and ship inside the core wheel.
 """
 
 from pathlib import Path
+from threading import Lock
 from typing import Final
 
 from alembic import command
@@ -15,6 +16,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from mfactory_core.errors import DatabaseError
 
 _URL_ENV: Final = "MFACTORY_DATABASE_URL"
+# Alembic keeps the running migration in module globals, so one process upgrades one at a time.
+_UPGRADE_LOCK: Final = Lock()
 
 
 def script_location() -> str:
@@ -47,6 +50,7 @@ class DatabaseSchema:
         # ConfigParser treats % as interpolation. Passwords may contain it.
         config.set_main_option("sqlalchemy.url", sqlalchemy_url(self._url).replace("%", "%%"))
         try:
-            command.upgrade(config, "head")
+            with _UPGRADE_LOCK:
+                command.upgrade(config, "head")
         except (CommandError, SQLAlchemyError) as e:
             raise DatabaseError(f"cannot apply the database schema: {e}") from e

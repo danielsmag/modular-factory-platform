@@ -1,11 +1,18 @@
 """The core library: settings, the dashboard's read models, and mfactory-init."""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
+from threading import Lock
+from time import sleep
+
+import pytest
+from alembic import command
 
 from mfactory_core import EmptyDashboardSource, Planner, Settings
 from mfactory_core.bundles import load_bundles
 from mfactory_core.bundles.files import list_files, read_file
+from mfactory_core.db.schema import DatabaseSchema
 from mfactory_core.home import load_platform_settings
 from mfactory_core.init import run as run_init
 from mfactory_core.projects import load_projects
@@ -93,3 +100,20 @@ def test_a_bundle_lists_its_files_and_serves_only_those(tmp_path: Path) -> None:
     assert read_file(bundle, "pipes/hotfix.yaml") == b"name: hotfix\n"
     assert read_file(bundle, "../../secret.txt") is None
     assert read_file(bundle, "pipes/__pycache__/x.pyc") is None
+
+
+def test_one_process_upgrades_the_schema_one_thread_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    running = Lock()
+    overlaps: list[bool] = []
+
+    def upgrade(*_: object) -> None:
+        alone = running.acquire(blocking=False)
+        overlaps.append(not alone)
+        sleep(0.01)
+        if alone:
+            running.release()
+
+    monkeypatch.setattr(command, "upgrade", upgrade)
+    with ThreadPoolExecutor(4) as threads:
+        list(threads.map(lambda _: DatabaseSchema("postgresql://db/mfactory").upgrade(), range(4)))
+    assert overlaps == [False] * 4
