@@ -14,8 +14,9 @@ Every `[refresh] seconds` (60 by default) it:
    project's own `issues: {label: ...}` says otherwise. A project with `issues: false` is not asked. Pull requests are
    left out. The list is asked with its ETag, so a list that has not changed costs no rate limit. A project with a
    `jira:` key also gives the labelled tickets of its Jira project, read with the `jira_default` connection
-   ([ADR 0009](../../docs/adr/0009-jira-jobs.md)). Nothing is written on a ticket yet, and its job is answered on the
-   page, so the steps below are for GitHub issues;
+   ([ADR 0009](../../docs/adr/0009-jira-jobs.md)). The comments and the status label below
+   go on tickets too ([ADR 0010](../../docs/adr/0010-jira-comments.md)); replies are read from GitHub issues only, and a
+   job from Jira is answered on the page;
 4. **makes the jobs that are missing**, on the project's default pipe: `JobService.create_from_issue`, which numbers
    the job within its project (`hello-world #3`) and keeps the issue's number, link and author;
 5. **writes the comments that are due**, oldest first. When a job from an issue reaches a human step, or ends, the store
@@ -54,7 +55,7 @@ the image). It has no health check and no port.
 | File | What |
 | --- | --- |
 | `scheduler.py` | `Scheduler`: one `tick` (the jobs that are missing, the comments that are due, then the answers), and the loop that ticks while the lock is held |
-| `sources.py` | `TicketSource`: a tracker's open labelled issues. `GitHubSource` and `JiraSource` |
+| `sources.py` | `TicketSource`: reads a tracker's open labelled issues, and writes a job's comments and status label on them. `GitHubSource` and `JiraSource` |
 | `replies.py` | `AgentReplyReader`: asks the `read-reply` agent what a maintainer's reply means |
 | `lock.py` | `AdvisoryLock`: the session-level lock, taken again if the connection is lost |
 | `__main__.py` | `mfactory-scheduler`: builds the above from the home, the environment and the database |

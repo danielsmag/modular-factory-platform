@@ -1,4 +1,4 @@
-"""The comments the platform writes on a job's GitHub issue: when the job waits for a person, and when it ends.
+"""The comments the platform writes on a job's issue or ticket: when the job waits for a person, and when it ends.
 
 ``due`` decides, from the job a save stores and the job's files, whether a comment is owed and what it says. The
 store keeps it in the outbox in the same transaction as the move, so a move is never saved without its comment and
@@ -10,29 +10,36 @@ The text is built from a pipe's ``ask`` and a step's file, which an agent wrote 
 and not as a quotation (GitHub greys those out), so it can be read and answered on the issue; only a file near
 GitHub's limit for a comment is cut.
 
+Jira has no comment that hides a line, so on a ticket the marker is a last line people can see (``shown_marker``,
+``hidden_marker``). No reply is read from a ticket yet, so its comments say to answer on the job's page.
+
 A step for the author is answered by the author's reply. A step for a maintainer is answered by a reply that starts
 with ``/mfactory`` and goes on in their own words (``addressed``), from someone who can push to the repository.
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Final
 
 from mfactory_core.jobs.engine import outcomes
 from mfactory_core.jobs.inputs import latest_files
-from mfactory_core.jobs.model import HistoryEntry, Job, JobFile, Outgoing
+from mfactory_core.jobs.model import HistoryEntry, IssueRef, IssueSource, Job, JobFile, Outgoing
 from mfactory_core.pipes.model import Pipeline, Step
 from mfactory_core.pipes.resolve import pipeline_from_declaration
 
-NOTE_PREFIX: Final = "could not comment on GitHub: "
-"""Starts the job's ``note`` while its comment cannot be written, so the page says why."""
-MAX_SHOWN: Final = 60_000
-"""GitHub allows 65,536 characters in a comment; a step's file is cut only past this, leaving room for the rest."""
+NOTE_PREFIX: Final = "could not comment on "
+"""Starts the job's ``note`` while its comment cannot be written, so the page says why. The tracker comes next."""
+TRACKERS: Final[Mapping[IssueSource, str]] = {"github": "GitHub", "jira": "Jira"}
+MAX_SHOWN: Final[Mapping[IssueSource, int]] = {"github": 60_000, "jira": 30_000}
+"""GitHub allows 65,536 characters in a comment and Jira usually 32,767; a step's file is cut only past this, leaving
+room for the rest."""
 _MENTION: Final = re.compile(r"@(?=[A-Za-z0-9])")
 _ADDRESSED: Final = re.compile(r"/mfactory(?![\w/-])[\s:,]*", re.IGNORECASE)
 _ENDED: Final[dict[str, str]] = {"done": "is done", "rejected": "was rejected", "failed": "failed"}
 _MARKER: Final = re.compile(r"<!-- mfactory (?:job \d+ v\d+ [0-9a-f]+|read \d+) -->")
 _READ: Final = re.compile(r"<!-- mfactory read (\d+) -->")
+_HIDDEN_LINE: Final = re.compile(r"<!-- (mfactory (?:job|read) .*) -->\s*\Z")
+_SHOWN_LINE: Final = re.compile(r"^(mfactory (?:job \d+ v\d+ \w+|read \d+))\s*\Z", re.MULTILINE)
 
 
 def name_of(project: str, number: int) -> str:
@@ -91,19 +98,19 @@ def was_read(body: str) -> int | None:
 def due(job: Job, files: Iterable[JobFile]) -> tuple[str, str] | None:
     """The ``(kind, text)`` of the comment this job owes its issue now, or None.
 
-    A job made from a GitHub issue owes one when it is at a human step (``ask``) and when it has ended. ``files`` are
+    A job made from an issue owes one when it is at a human step (``ask``) and when it has ended. ``files`` are
     every file of the job, the ones written by this move included.
     """
-    if job.issue is None or job.issue.source != "github":  # nothing writes on a Jira ticket yet
+    if job.issue is None:
         return None
     if job.status == "waiting":
-        return "ask", _waiting(job, list(files))
+        return "ask", _waiting(job, job.issue, list(files))
     if not job.open:
-        return job.status, _ended(job, list(files))
+        return job.status, _ended(job, job.issue, list(files))
     return None
 
 
-def _waiting(job: Job, files: list[JobFile]) -> str:
+def _waiting(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
     pipeline: Pipeline = pipeline_from_declaration(job.pipe, job.pipe_declaration, f"job {job.id}")
     step: Step | None = pipeline.steps.get(job.step)
     options = step.options if step is not None else {}
@@ -114,8 +121,10 @@ def _waiting(job: Job, files: list[JobFile]) -> str:
         parts.append(f"Why: {inert(last.reason)}")
     shown: JobFile | None = next((f for f in latest_files(files) if f.name == options.get("shows")), None)
     if shown is not None and shown.body.strip():
-        parts.append(_shown(shown.body))
-    if step is not None and waits_for_author(step):
+        parts.append(_shown(shown.body, issue.source))
+    if issue.source == "jira":
+        parts.append("Answer on the job's page.")
+    elif step is not None and waits_for_author(step):
         closing: str = " Closing the issue rejects the job." if "REJECT" in step.on else ""
         parts.append(f"Reply on this issue to answer.{closing}")
     elif step is not None and waits_for_maintainer(step):
@@ -129,7 +138,7 @@ def _waiting(job: Job, files: list[JobFile]) -> str:
     return "\n\n".join(parts)
 
 
-def _ended(job: Job, files: list[JobFile]) -> str:
+def _ended(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
     parts: list[str] = [f"**{name_of(job.project, job.number)} {_ENDED[job.status]}.**"]
     last: HistoryEntry | None = next((h for h in reversed(job.history) if not h.skipped), None)
     if last is not None:
@@ -137,7 +146,7 @@ def _ended(job: Job, files: list[JobFile]) -> str:
             parts.append(f"Why: {inert(last.reason)}")
         written: JobFile | None = next((f for f in latest_files(files) if f.name == f"{last.step}.md"), None)
         if written is not None and written.body.strip():
-            parts.append(_shown(written.body))
+            parts.append(_shown(written.body, issue.source))
     return "\n\n".join(parts)
 
 
@@ -146,17 +155,28 @@ def inert(text: str) -> str:
     return _MENTION.sub("@​", text)
 
 
-def _shown(text: str) -> str:
-    """``text`` between two rules, its mentions inert, cut only if it is near GitHub's limit."""
+def _shown(text: str, source: IssueSource) -> str:
+    """``text`` between two rules, its mentions inert, cut only if it is near the tracker's limit."""
+    most: int = MAX_SHOWN[source]
     body: str = text.strip()
-    cut: str = "\n\n… (cut: the whole text is on the job's page)" if len(body) > MAX_SHOWN else ""
-    return f"---\n\n{inert(body[:MAX_SHOWN].rstrip())}{cut}\n\n---"
+    cut: str = "\n\n… (cut: the whole text is on the job's page)" if len(body) > most else ""
+    return f"---\n\n{inert(body[:most].rstrip())}{cut}\n\n---"
 
 
 def marker(entry: Outgoing) -> str:
     """The hidden line that says this comment was written, so a crash between writing and marking it sent does not
     write it twice. Its token is known only to the platform: nobody else can write a comment that passes for it."""
     return f"<!-- mfactory job {entry.job_id} v{entry.version} {entry.token} -->"
+
+
+def shown_marker(body: str) -> str:
+    """``body`` with its marker, when it has one, as a last line that can be read: for a tracker that hides nothing."""
+    return _HIDDEN_LINE.sub(r"\1", body)
+
+
+def hidden_marker(body: str) -> str:
+    """The way back from ``shown_marker``, so the rest of this module reads one kind of comment."""
+    return _SHOWN_LINE.sub(r"<!-- \1 -->", body)
 
 
 def is_ours(body: str) -> bool:

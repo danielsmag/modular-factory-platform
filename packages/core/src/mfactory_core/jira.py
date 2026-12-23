@@ -11,11 +11,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Final, Protocol
 
-from mfactory_core.adf import to_text
+from mfactory_core.adf import from_markdown, to_text
 from mfactory_core.errors import FactoryError
 
 PAGE: Final = 100
@@ -24,6 +25,8 @@ TIMEOUT_SECONDS: Final = 30.0
 MAX_WAIT_SECONDS: Final = 20.0
 MAX_TICKETS: Final = 1000
 """The most tickets read of one project at a time: the newest."""
+MAX_COMMENTS: Final = 1000
+"""The most comments read of one ticket: the newest."""
 CARD_FIELDS: Final = "summary,status,assignee,priority,issuetype,labels,updated"
 
 
@@ -100,13 +103,39 @@ class JiraTicket:
     reporter_name: str
 
 
+@dataclass(frozen=True, slots=True)
+class JiraComment:
+    """A comment on a ticket. Anyone who can comment can write one: it is data."""
+
+    id: int
+    author: str
+    """The account id of who wrote it. Empty when Jira gives none."""
+    author_name: str
+    body: str
+    created_at: datetime
+
+
 class JiraTickets(Protocol):
-    """What the scheduler reads tickets with."""
+    """What the scheduler reads and writes tickets with."""
 
     def tickets(
         self, project: str, label: str, *, open_sprint: bool = False, statuses: Sequence[str] = ()
     ) -> list[JiraTicket]:
         """The project's tickets that have the label and are not done, oldest first."""
+        ...
+
+    def comments(self, key: str) -> list[JiraComment]:
+        """The ticket's comments, in the order they were written."""
+        ...
+
+    def comment(self, key: str, markdown: str) -> int:
+        """Write a comment, and return Jira's id for it."""
+        ...
+
+    def labels(self, key: str) -> list[str]: ...
+
+    def change_labels(self, key: str, add: Sequence[str], remove: Sequence[str]) -> None:
+        """Add and take off labels in one edit, so the ticket's watchers are told once."""
         ...
 
 
@@ -152,15 +181,39 @@ class _HttpJira:
     def site(self) -> str:
         return self._site
 
+    def _pages(self, path: str, key: str, limit: int, **params: str) -> tuple[list[Any], int | None]:
+        """Items of a paged list, ``PAGE`` at a time until ``limit`` are in hand, and the ``total`` Jira gave."""
+        out: list[Any] = []
+        whole: int | None = None
+        while len(out) < limit:
+            found: Any = self._get(path, startAt=str(len(out)), maxResults=str(PAGE), **params)
+            page: Any = found.get(key) if isinstance(found, dict) else None
+            total: Any = found.get("total") if isinstance(found, dict) else None
+            if isinstance(total, int) and not isinstance(total, bool):
+                whole = total
+            if not isinstance(page, list) or not page:
+                break
+            out += page
+            if (isinstance(found, dict) and found.get("isLast") is True) or (
+                isinstance(total, int) and len(out) >= total
+            ):
+                break
+        return out, whole
+
     def _get(self, path: str, **params: str) -> Any:
+        return self._send("GET", path, params)
+
+    def _send(self, method: str, path: str, params: Mapping[str, str], body: Any = None) -> Any:
         query: str = urllib.parse.urlencode(params)
         url: str = f"{self._site}{urllib.parse.quote(path)}" + (f"?{query}" if query else "")
+        data: bytes | None = None if body is None else json.dumps(body).encode()
+        headers: dict[str, str] = self._headers | ({"Content-Type": "application/json"} if data else {})
         for attempt in (1, 2):
-            request = urllib.request.Request(url, headers=self._headers)  # noqa: S310 - the configured site
+            request = urllib.request.Request(url, data, headers, method=method)  # noqa: S310 - the configured site
             try:
                 with self._opener.open(request, timeout=self._timeout) as response:
-                    body: bytes = response.read()
-                    return json.loads(body) if body.strip() else None
+                    answer: bytes = response.read()
+                    return json.loads(answer) if answer.strip() else None
             except urllib.error.HTTPError as e:
                 if e.code == 429 and attempt == 1:
                     try:
@@ -183,6 +236,8 @@ class _HttpJira:
     def _explain(self, status: int, path: str) -> str:
         if status == 401:
             return "Jira refused the account: check the email and API token of the jira_default connection"
+        if status == 403:
+            return f"Jira does not let the account of the jira_default connection do this: {path} (403)"
         if 300 <= status < 400:
             return f"Jira redirected {path}: check the site URL of the jira_default connection"
         if status == 404:
@@ -272,25 +327,6 @@ class HttpJiraBoards(_HttpJira):
             updated_at=fields.get("updated"),
         )
 
-    def _pages(self, path: str, key: str, limit: int, **params: str) -> tuple[list[Any], int | None]:
-        """Items of a paged list, ``PAGE`` at a time until ``limit`` are in hand, and the ``total`` Jira gave."""
-        out: list[Any] = []
-        whole: int | None = None
-        while len(out) < limit:
-            found: Any = self._get(path, startAt=str(len(out)), maxResults=str(PAGE), **params)
-            page: Any = found.get(key) if isinstance(found, dict) else None
-            total: Any = found.get("total") if isinstance(found, dict) else None
-            if isinstance(total, int) and not isinstance(total, bool):
-                whole = total
-            if not isinstance(page, list) or not page:
-                break
-            out += page
-            if (isinstance(found, dict) and found.get("isLast") is True) or (
-                isinstance(total, int) and len(out) >= total
-            ):
-                break
-        return out, whole
-
 
 class HttpJiraTickets(_HttpJira):
     """``JiraTickets`` over ``urllib``."""
@@ -320,6 +356,23 @@ class HttpJiraTickets(_HttpJira):
             params["nextPageToken"] = str(token)
         return found[::-1]
 
+    def comments(self, key: str) -> list[JiraComment]:
+        # Newest first, so that past MAX_COMMENTS it is the old ones that are not read.
+        rows, _ = self._pages(f"/rest/api/3/issue/{key}/comment", "comments", MAX_COMMENTS, orderBy="-created")
+        return [_comment(row) for row in reversed(rows)]
+
+    def comment(self, key: str, markdown: str) -> int:
+        body: dict[str, Any] = {"body": from_markdown(markdown)}
+        return int(self._send("POST", f"/rest/api/3/issue/{key}/comment", {}, body)["id"])
+
+    def labels(self, key: str) -> list[str]:
+        found: Any = self._get(f"/rest/api/3/issue/{key}", fields="labels")
+        return [str(label) for label in found["fields"].get("labels") or []]
+
+    def change_labels(self, key: str, add: Sequence[str], remove: Sequence[str]) -> None:
+        changes: list[dict[str, str]] = [{"add": label} for label in add] + [{"remove": label} for label in remove]
+        self._send("PUT", f"/rest/api/3/issue/{key}", {}, {"update": {"labels": changes}})
+
     def _ticket(self, row: dict[str, Any]) -> JiraTicket:
         fields: dict[str, Any] = row.get("fields") or {}
         reporter: dict[str, Any] = fields.get("reporter") or {}
@@ -334,6 +387,17 @@ class HttpJiraTickets(_HttpJira):
         )
 
 
+def _comment(row: dict[str, Any]) -> JiraComment:
+    author: dict[str, Any] = row.get("author") or {}
+    return JiraComment(
+        id=int(row["id"]),
+        author=str(author.get("accountId") or ""),
+        author_name=str(author.get("displayName") or ""),
+        body=to_text(row.get("body")),
+        created_at=datetime.fromisoformat(row["created"]),
+    )
+
+
 def _quoted(value: str) -> str:
     """``value`` as a JQL string, which it cannot close."""
     escaped: str = value.replace("\\", "\\\\").replace('"', '\\"')
@@ -343,7 +407,10 @@ def _quoted(value: str) -> str:
 def _reasons(error: urllib.error.HTTPError) -> str:
     """What Jira says is wrong with a request it answered 400, such as a project or a status it does not have."""
     try:
-        messages: Any = json.loads(error.read(MAX_ERROR_BYTES)).get("errorMessages")
-    except (OSError, ValueError, AttributeError):
+        found: Any = json.loads(error.read(MAX_ERROR_BYTES))
+    except (OSError, ValueError):
         return ""
-    return " ".join(str(message) for message in messages)[:300] if isinstance(messages, list) else ""
+    general, by_field = (found.get("errorMessages"), found.get("errors")) if isinstance(found, dict) else (None, None)
+    reasons: list[Any] = [*(general if isinstance(general, list) else [])]
+    reasons += by_field.values() if isinstance(by_field, dict) else []
+    return " ".join(str(reason) for reason in reasons)[:300]

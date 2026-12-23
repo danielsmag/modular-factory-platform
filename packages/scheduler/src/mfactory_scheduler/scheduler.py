@@ -4,31 +4,34 @@ It only reads and writes the trackers and calls ``JobService``: a job is made by
 engine's rules apply as they do to a job made by hand. An issue gives one job, ever: the store refuses a second job
 for the same issue, so a second poll, a second copy of the scheduler, or a label taken off and put on again makes
 nothing. A project with a ``jira:`` key takes the labelled tickets of its Jira project the same way (``sources.py``).
-Nothing is written on a Jira ticket or read back from it yet: what follows is about GitHub issues. A project that
-cannot be read (not found, rate limit, its pipe broken) is logged and skipped; the others go on.
+A project that cannot be read (not found, rate limit, its pipe broken) is logged and skipped; the others go on.
 
-A job from an issue that waits for a person, or ends, owes its issue a comment. The store keeps it in the outbox
-with the move that made it; the scheduler writes the outbox oldest first, once. A comment carries a hidden marker, and
-the scheduler looks for it on the issue before writing, so a crash between writing and marking it sent writes nothing
+A job from an issue that waits for a person, or ends, owes its issue a comment. The store keeps it in the outbox with
+the move that made it; the scheduler writes the outbox oldest first, once. A comment carries a hidden marker, and the
+scheduler looks for it on the issue before writing, so a crash between writing and marking it sent writes nothing
 twice. A comment that fails (no permission to write, a rate limit) stays in the outbox with the reason on the job's
-``note``, and the project's later comments wait for it so an issue's comments stay in order; it is tried again on the
-next tick.
+``note``, and the project's later comments on that tracker wait for it so an issue's comments stay in order; it is
+tried again on the next tick. One the tracker will never take (the issue is gone) is given up.
+
+No reply is read from a Jira ticket yet: the next two paragraphs are about GitHub issues.
 
 A job that waits at a step for the author answers from the issue. The first comment written after the platform's
-question (GitHub's ids only grow, so "after" is exact) by the author of the issue, and not by the platform itself,
-is the answer: the job takes ``ANSWER`` with its text, and the step's file is that text. Someone else's comment is
-not an answer, so ``who`` is enforced here, because GitHub knows who wrote a comment. When the author closes the
-issue, the job takes ``REJECT`` if the step takes it.
+question (GitHub's ids only grow, so "after" is exact) by the author of the issue, and not by the platform itself, is
+the answer: the job takes ``ANSWER`` with its text, and the step's file is that text. Someone else's comment is not an
+answer, so ``who`` is enforced here, because GitHub knows who wrote a comment. When the author closes the issue, the
+job takes ``REJECT`` if the step takes it.
 
-A job that waits for a maintainer answers from the issue too: a reply after the question that starts with ``/mfactory``,
-by someone who can push to the repository, says in their own words what they want. A model reads which of the step's
-outcomes that is (``replies.py``), the job takes it, and the words are the step's file. The scheduler answers on the
-issue with how it read the reply, or with what it could not tell, in which case the job waits on. That answer names the
-reply it is about in a hidden marker, so a reply is read once. Such a reply from anyone else is ignored.
+A job that waits for a maintainer answers from the issue too: a reply after the question that starts with
+``/mfactory``, by someone who can push to the repository, says in their own words what they want. A model reads which
+of the step's outcomes that is (``replies.py``), the job takes it, and the words are the step's file. The scheduler
+answers on the issue with how it read the reply, or with what it could not tell, in which case the job waits on. That
+answer names the reply it is about in a hidden marker, so a reply is read once. Such a reply from anyone else is
+ignored.
 
 An issue also carries one label that says where its job is: ``mfactory: `` and the job's step, or how it ended
 (``mfactory: spec-approval``, ``mfactory: rejected``). The scheduler sets it on each tick and takes the one before it
-off; other labels are left alone. It keeps what it has set in memory, so a restart reads each issue's labels once.
+off; other labels are left alone. A Jira label has no space: ``mfactory:spec-approval``. It keeps what it has set in
+memory, so a restart reads each issue's labels once.
 
 The scheduler also keeps the trace tidy: on start and then once a day it removes the events of the runs that ended
 more than ``[trace] keep_days`` ago (the run itself stays, with its tokens and cost). It is the one copy that holds
@@ -45,15 +48,14 @@ from typing import Final, Protocol
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import Comment, GitHubError, GitHubIssues, GitHubPullState
 from mfactory_core.jira import JiraTickets
-from mfactory_core.jobs import Asked, Job, JobConflictError, JobService, Outgoing, Ticket, TraceStore, outcomes
+from mfactory_core.jobs import Asked, IssueSource, Job, JobConflictError, JobService, Ticket, TraceStore, outcomes
 from mfactory_core.jobs.comments import (
+    TRACKERS,
     addressed,
     choices,
     is_ours,
-    marker,
     name_of,
     outcome_named,
-    render,
     reply_to,
     waits_for_author,
     waits_for_maintainer,
@@ -62,16 +64,12 @@ from mfactory_core.jobs.comments import (
 from mfactory_core.projects import ProjectSet, Subscription
 from mfactory_scheduler.lock import AdvisoryLock
 from mfactory_scheduler.replies import Reading, ReplyReader
-from mfactory_scheduler.sources import GitHubSource, JiraSource, TicketSource
+from mfactory_scheduler.sources import CommentRefusedError, GitHubSource, JiraSource, TicketSource
 
 log = logging.getLogger("mfactory.scheduler")
 
 PRUNE_SECONDS: Final = 24 * 60 * 60
 """How often the trace is pruned."""
-STATUS_PREFIX: Final = "mfactory: "
-"""Starts the one label that says where an issue's job is. Labels that start with it belong to the platform."""
-LABEL_MAX: Final = 50
-"""The longest label name GitHub takes."""
 
 
 class SchedulerGitHub(GitHubIssues, GitHubPullState, Protocol):
@@ -105,7 +103,10 @@ class Scheduler:
         self._github = github
         self._jobs = jobs
         self._reader = reader
-        self._sources: tuple[TicketSource, ...] = (GitHubSource(github, label), JiraSource(jira, label))
+        self._sources: dict[IssueSource, TicketSource] = {
+            "github": GitHubSource(github, label),
+            "jira": JiraSource(jira, label),
+        }
         self._public_url = public_url
         self._traces = traces
         self._keep_days = keep_days
@@ -115,7 +116,7 @@ class Scheduler:
         self._failing: dict[str, str] = {}  # project -> the last reason it was skipped, so a repeat is not logged again
         self._refused: set[int] = set()  # replies by people who cannot push: asked once, not on every tick
         self._unsent: dict[int, str] = {}  # what to say to a reply that was not clear, until it is on the issue
-        self._labelled: dict[int, str] = {}  # job id -> the status label its issue has
+        self._labelled: dict[int, str] = {}  # job id -> the status its issue's label says
 
     def tick(self) -> list[Job]:
         """Make the jobs that are missing, in every project that takes issues, write the comments that are due, then
@@ -127,7 +128,7 @@ class Scheduler:
         created: list[Job] = []
         still_open: dict[str, set[int]] = {}  # project -> the numbers of its open labelled GitHub issues, when read
         for subscription in subscriptions.values():
-            for source in self._sources:
+            for source in self._sources.values():
                 if not source.follows(subscription):
                     continue
                 key: str = f"{subscription.name} {source.name}"
@@ -139,7 +140,7 @@ class Scheduler:
                     self._failing.pop(key, None)
                 except FactoryError as e:
                     if self._failing.get(key) != str(e):
-                        log.warning("%s: its %s issues are skipped: %s", subscription.name, source.name, e)
+                        log.warning("%s: its %s issues are skipped: %s", subscription.name, TRACKERS[source.name], e)
                     self._failing[key] = str(e)
         self._write_comments(subscriptions)
         self._read_answers(subscriptions, still_open)
@@ -186,65 +187,50 @@ class Scheduler:
 
     def _label_issues(self, subscriptions: Mapping[str, Subscription]) -> None:
         for subscription in subscriptions.values():
-            key: str = f"{subscription.name} labels"
             try:
-                for job in self._jobs.jobs(subscription.name, None, 500):
-                    if job.issue is None or job.issue.number is None:
-                        continue
-                    wanted: str = f"{STATUS_PREFIX}{job.step if job.open else job.status}"[:LABEL_MAX]
-                    if self._labelled.get(job.id) != wanted:
-                        self._label_issue(subscription.repo, job.issue.number, wanted)
-                        self._labelled[job.id] = wanted
-                self._failing.pop(key, None)
-            except FactoryError as e:  # no permission, a rate limit, the database: the next tick tries again
-                if self._failing.get(key) != str(e):
-                    log.warning("%s: cannot label its issues: %s", subscription.name, e)
-                self._failing[key] = str(e)
-
-    def _label_issue(self, repo: str, number: int, wanted: str) -> None:
-        try:
-            found: list[str] = self._github.labels(repo, number)
-            if wanted not in found:
-                self._github.add_label(repo, number, wanted)
-            for label in found:
-                if label.startswith(STATUS_PREFIX) and label != wanted:
-                    self._github.remove_label(repo, number, label)
-        except GitHubError as e:
-            if e.status != 410:  # the issue is gone: there is nothing left to label
-                raise
+                jobs: list[Job] = self._jobs.jobs(subscription.name, None, 500)
+            except FactoryError as e:  # the database is down: the next tick tries again
+                log.warning("%s: %s", subscription.name, e)
+                continue
+            for name, source in self._sources.items():
+                key: str = f"{subscription.name} {name} labels"
+                try:
+                    for job in jobs:
+                        status: str = job.step if job.open else job.status
+                        if job.issue is None or job.issue.source != name or self._labelled.get(job.id) == status:
+                            continue
+                        source.show_status(subscription, job.issue.key, status)
+                        self._labelled[job.id] = status
+                    self._failing.pop(key, None)
+                except FactoryError as e:  # no permission, a rate limit: the next tick tries again
+                    if self._failing.get(key) != str(e):
+                        log.warning("%s: cannot label its %s issues: %s", subscription.name, TRACKERS[name], e)
+                    self._failing[key] = str(e)
 
     def _write_comments(self, subscriptions: Mapping[str, Subscription]) -> None:
-        waiting: set[str] = set()  # projects with a comment that failed this tick: their later comments wait for it
+        # Where a comment failed this tick: the later ones there wait for it, and the other tracker's go on.
+        waiting: set[tuple[str, IssueSource]] = set()
         for entry in self._jobs.store.outbox():
             subscription: Subscription | None = subscriptions.get(entry.project)
-            if subscription is None or entry.project in waiting:
+            if subscription is None or (entry.project, entry.issue_source) in waiting:
                 continue
-            key: str = f"{entry.project} comments"
+            key: str = f"{entry.project} {entry.issue_source} comments"
+            issue: str = f"{TRACKERS[entry.issue_source]} issue {entry.issue_key}"
             try:
-                comment_id: int = self._write(subscription.repo, entry)
-            except GitHubError as e:
-                final: bool = e.status == 410  # the issue is gone: no later try can write it
+                comment_id: int = self._sources[entry.issue_source].write(subscription, entry, self._public_url)
+            except FactoryError as e:
+                final: bool = isinstance(e, CommentRefusedError)
                 self._jobs.store.failed(entry.id, str(e), final=final)
                 if not final:
-                    waiting.add(entry.project)
+                    waiting.add((entry.project, entry.issue_source))
                 if self._failing.get(key) != str(e):
                     what: str = "gave up on a comment" if final else "a comment waits"
-                    log.warning("%s: %s on issue #%d: %s", entry.project, what, entry.issue_number, e)
+                    log.warning("%s: %s on %s: %s", entry.project, what, issue, e)
                 self._failing[key] = str(e)
             else:
                 self._jobs.store.sent(entry.id, comment_id)
                 self._failing.pop(key, None)
-                log.info("%s: commented on issue #%d", name_of(entry.project, entry.number), entry.issue_number)
-
-    def _write(self, repo: str, entry: Outgoing) -> int:
-        """Write the comment, unless the issue already has it: a try that wrote it and then failed to say so.
-
-        Returns GitHub's id for the comment.
-        """
-        for comment in self._github.comments(repo, entry.issue_number, entry.created_at):
-            if marker(entry) in comment.body:
-                return comment.id
-        return self._github.comment(repo, entry.issue_number, render(entry, self._public_url))
+                log.info("%s: commented on %s", name_of(entry.project, entry.number), issue)
 
     def _read_answers(self, subscriptions: Mapping[str, Subscription], still_open: Mapping[str, set[int]]) -> None:
         for subscription in subscriptions.values():

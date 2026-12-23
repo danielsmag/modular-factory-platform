@@ -9,9 +9,9 @@ A save names the version it read. When another save came first, it fails with Jo
 nothing, so a person's answer and a worker's result can never both move one job. A step's files are saved
 in the same transaction as the move they belong to.
 
-A move of a job that came from a GitHub issue also writes its outbox row, in the same transaction, when the job is now
-at a human step or has ended: the comment the scheduler writes on the issue. A comment that cannot be written stays in
-the outbox, with the reason on the job's ``note``.
+A move of a job that came from an issue or a ticket also writes its outbox row, in the same transaction, when the job
+is now at a human step or has ended: the comment the scheduler writes on the issue. A comment that cannot be written
+stays in the outbox, with the reason on the job's ``note``.
 
 A worker claims a running job at a step it can run with ``claim``: a lease it renews while it works. A claim is
 not a move, so it does not change ``version``; the move that follows saves against the version the claim read,
@@ -32,7 +32,7 @@ from psycopg.types.json import Json, Jsonb
 from mfactory_core.db import DatabaseSchema
 from mfactory_core.errors import DatabaseError
 from mfactory_core.init import DATABASE_ENV
-from mfactory_core.jobs.comments import NOTE_PREFIX, due
+from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
 from mfactory_core.jobs.model import (
     Asked,
     HistoryEntry,
@@ -132,8 +132,8 @@ class JobStore(Protocol):
         ...
 
     def sent(self, outgoing_id: int, comment_id: int | None = None) -> None:
-        """The comment was written, as GitHub's comment ``comment_id``. Clears the job's ``note`` if it was only saying
-        the comment failed."""
+        """The comment was written, as the tracker's comment ``comment_id``. Clears the job's ``note`` if it was
+        only saying the comment failed."""
         ...
 
     def failed(self, outgoing_id: int, error: str, *, final: bool = False) -> None:
@@ -425,8 +425,8 @@ class PostgresJobStore:
     def outbox(self, limit: int = 50) -> list[Outgoing]:
         with self._db() as db:
             rows = db.execute(
-                f"""SELECT o.id, o.job_id, o.version, o.kind, o.body, o.token, j.project, j.number, j.issue_number,
-                o.created_at FROM {OUTBOX_TABLE} o JOIN {JOBS_TABLE} j ON j.id = o.job_id
+                f"""SELECT o.id, o.job_id, o.version, o.kind, o.body, o.token, j.project, j.number, j.issue_source,
+                j.issue_key, o.created_at FROM {OUTBOX_TABLE} o JOIN {JOBS_TABLE} j ON j.id = o.job_id
                 WHERE o.sent_at IS NULL ORDER BY o.id LIMIT %s""",
                 (limit,),
             ).fetchall()
@@ -449,13 +449,13 @@ class PostgresJobStore:
         with self._db() as db:
             row = db.execute(
                 f"""UPDATE {OUTBOX_TABLE} SET error = %s, sent_at = CASE WHEN %s THEN now() END WHERE id = %s
-                RETURNING job_id, version""",
+                RETURNING job_id, version, (SELECT issue_source FROM {JOBS_TABLE} WHERE id = job_id)""",
                 (error, final, outgoing_id),
             ).fetchone()
             if row is not None and not final:  # only while the job is still at the move the comment is about
                 db.execute(
                     f"UPDATE {JOBS_TABLE} SET note = %s WHERE id = %s AND version = %s",
-                    (NOTE_PREFIX + error, row[0], row[1]),
+                    (f"{NOTE_PREFIX}{TRACKERS[row[2]]}: {error}", row[0], row[1]),
                 )
 
     def asked(self, job: Job) -> Asked | None:
