@@ -7,6 +7,8 @@
 import { el } from "../lib/dom";
 import { ago, plural, when } from "../lib/format";
 import { noPanel } from "../lib/side-panel";
+import { tableBox } from "../lib/table-box";
+import type { Choice } from "../lib/table-box";
 import { keepTraces } from "../lib/trace-view";
 import { BLOCKED, STATUS, displayStatus, failure, field, issueLink, jobLabel, look, notice, prLink, statusPill } from "./job-common";
 import type { Shown } from "./job-common";
@@ -118,13 +120,10 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
   const blocked = count("blocked");
   const waiting = count("waiting");
   const pick = options.filter;
-  const shown = jobs
-    .filter((job) => pick === "all" || (pick === "prs" ? openPr(job) : displayStatus(job) === pick))
-    .filter((job) => rowMatches(job, options.query));
   const open = (id: number): void => {
     location.hash = jobHref(id);
   };
-  const body = shown.map((job) => el("tr", {
+  const rows = (shown: Job[]): HTMLElement[] => shown.map((job) => el("tr", {
     class: "link", tabindex: 0, "data-focus": `jobrow:${job.id}`,
     onclick: (ev: Event) => {
       if (!(ev.target as HTMLElement).closest("a")) open(job.id);
@@ -142,11 +141,25 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
     el("td", { class: "mono", text: job.step }),
     el("td", {}, statusPill(job)),
     el("td", { class: "dim", title: when(job.created_at), text: ago(job.created_at) })));
-  const table = shown.length
-    ? el("div", { class: "scroll" }, el("table", { class: "jobs jobs-table" },
+  const table = tableBox<Job>({
+    id: "jobs",
+    title: "Jobs",
+    items: jobs,
+    text: (job) => `${jobLabel(job)} ${job.issue ? `issue #${job.issue.number}` : ""} ${job.title} ${job.note ?? ""}`,
+    picks: [
+      { key: "project", label: "Project", all: "all projects", values: (job) => [job.project] },
+      { key: "pipe", label: "Pipe", all: "all pipes", values: (job) => [job.pipe] },
+      { key: "step", label: "Step", all: "all steps", values: (job) => [job.step] },
+    ],
+    choice: statusChoice(jobs, options),
+    paged: true,
+    keep: (job) => (pick === "all" || (pick === "prs" ? openPr(job) : displayStatus(job) === pick)) && rowMatches(job, options.query),
+    empty: slot.data.jobs.length ? "No job in this bundle." : "No jobs yet. Make one with New job.",
+    table: (shown) => el("div", { class: "scroll" }, el("table", { class: "jobs jobs-table" },
       el("thead", {}, el("tr", {}, ["Job", "Project", "Pipe", "Step", "Status", "Made"].map((t) => el("th", { scope: "col", text: t })))),
-      el("tbody", {}, body)))
-    : el("div", { class: "empty", text: jobs.length ? "No job matches." : slot.data.jobs.length ? "No job in this bundle." : "No jobs yet. Make one with New job." });
+      el("tbody", {}, rows(shown)))),
+    rerender: options.rerender,
+  });
   const form_ = form.open ? projectsForm(options) : null;
   return [
     head(`${plural(jobs.length, "job")} · ${running} running${blocked ? ` · ${blocked} blocked` : ""} · ${waiting} waiting for a person`),
@@ -154,22 +167,21 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
       el("div", {}, el("strong", { text: "Jobs are not available" }), el("span", { text: ". They are kept in the platform database." })),
       el("div", { class: "mono wrap dim", text: error })) : null,
     form_,
-    jobs.length ? statusChips(jobs, options) : null,
-    el("div", { class: "panel flush" }, table),
+    table,
   ].filter((node) => node !== null);
 }
 
-/** One chip per status that has jobs, with its count, and Open PRs: the filter the Overview cards open the page with. */
-function statusChips(jobs: Job[], options: Options): HTMLElement {
+/** The statuses that have jobs, with their counts, and Open PRs: the filter the Overview cards open the page with. */
+function statusChoice(jobs: Job[], options: Options): Choice {
+  const value = options.filter === "all" ? "" : options.filter;
   const prs = jobs.filter(openPr).length;
-  const chip = (id: string, label: string, n: number): HTMLElement => el("button", {
-    type: "button", class: `fchip${id !== "all" && id !== "prs" ? ` ${id === "blocked" ? BLOCKED.cls : STATUS[id as Status].cls}` : ""}`, "aria-pressed": String(options.filter === id), "data-focus": `jobfilter:${id}`,
-    onclick: () => options.setFilter(id),
-  }, id !== "all" && id !== "prs" ? el("i", { class: "dot", "aria-hidden": "true" }) : null, label, el("b", { text: String(n) }));
-  return el("div", { class: "fchips jobs-filter", role: "group", "aria-label": "Status" },
-    chip("all", "All", jobs.length),
-    ORDER.map((id) => ({ id, n: jobs.filter((j) => displayStatus(j) === id).length })).filter((c) => c.n || c.id === options.filter).map((c) => chip(c.id, c.id === "blocked" ? BLOCKED.text : STATUS[c.id as Status].text, c.n)),
-    prs || options.filter === "prs" ? chip("prs", "Open PRs", prs) : null);
+  const found = ORDER.map((id) => ({ value: id as string, label: id === "blocked" ? BLOCKED.text : STATUS[id as Status].text, n: jobs.filter((j) => displayStatus(j) === id).length }))
+    .concat({ value: "prs", label: "Open PRs", n: prs })
+    .filter((c) => c.n || c.value === value);
+  return {
+    label: "Status", all: "all statuses", value, set: (next) => options.setFilter(next || "all"),
+    options: found.map((c) => ({ value: c.value, text: `${c.label} (${c.n})` })),
+  };
 }
 
 /** The New job form, once the projects it offers have arrived. */
