@@ -20,6 +20,7 @@ type Deps = { redraw: () => void };
 type StepPanel = Extract<Panel, { kind: "step" }>;
 
 export const VISIT_CLASS: Record<VisitState, string> = {
+  rejected: "st-rejected",
   running: "st-running",
   waiting: "st-waiting",
   success: "st-success",

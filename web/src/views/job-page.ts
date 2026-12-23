@@ -16,7 +16,7 @@ import { secondsAt, visitsOf } from "./job-visits";
 import type { Visit } from "./job-visits";
 import { jobPanel, liveSince, stepPanel, visitPill } from "./step-panel";
 
-type NodeState = { state: "success" | "running" | "waiting" | "skipped" | "failed" | "none" | "disabled"; visits: string[]; seconds: number };
+type NodeState = { state: "success" | "running" | "waiting" | "skipped" | "rejected" | "failed" | "none" | "disabled"; visits: string[]; seconds: number };
 
 /** What the pipe's graph shows of the job: each step coloured by what happened in it, and each edge by how often. */
 function graphOf(job: JobDetail, visits: Visit[]): { states: Record<string, NodeState>; taken: Record<string, number> } {
@@ -26,7 +26,7 @@ function graphOf(job: JobDetail, visits: Visit[]): { states: Record<string, Node
   for (const step of graph.steps) states[step.name] = { state: step.enabled ? "none" : "disabled", visits: [], seconds: 0 };
   for (const entry of job.history) {
     states[entry.step] ??= { state: "none", visits: [], seconds: 0 };
-    states[entry.step].state = entry.skipped ? "skipped" : "success";
+    states[entry.step].state = entry.skipped ? "skipped" : entry.to === "rejected" ? "rejected" : "success";
     states[entry.step].visits.push(entry.at);
     if (entry.outcome) taken[`${entry.step}.${entry.outcome}`] = (taken[`${entry.step}.${entry.outcome}`] ?? 0) + 1;
   }
@@ -35,7 +35,7 @@ function graphOf(job: JobDetail, visits: Visit[]): { states: Record<string, Node
   if (job.status === "running" || job.status === "waiting") {
     states[job.step] = { ...(states[job.step] ?? { visits: [], seconds: 0 }), state: job.status === "waiting" ? "waiting" : "running" };
   } else {
-    states[job.step] = { state: job.status === "done" ? "success" : "failed", visits: [job.finished_at ?? job.created_at], seconds: 0 };
+    states[job.step] = { state: job.status === "done" ? "success" : job.status, visits: [job.finished_at ?? job.created_at], seconds: 0 };
   }
   return { states, taken };
 }
