@@ -775,7 +775,6 @@ h1.mono { font: 600 20px/1.25 var(--mono); }
 /* ---- jobs table ---- */
 .jobs-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .fchips { display: flex; gap: 6px; flex-wrap: wrap; }
-.jobs-filter { margin-bottom: 10px; }
 .fchip { display: inline-flex; align-items: center; gap: 6px; font: 500 12px/20px var(--sans); border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 10px; color: var(--text); background: transparent; }
 .fchip:hover { background: var(--hover); }
 .fchip b { color: var(--text-2); font-weight: 500; }
@@ -1119,6 +1118,7 @@ button.kpi:hover { border-color: var(--accent); background: var(--hover); }
 .trackers-bar { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
 .tbox-note { margin: 0; padding: 14px 16px; }
 .tbox-after { margin: 8px 2px 0; }
+.tbox-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 8px 12px; border-top: 1px solid var(--panel-line); }
 .tbox-gap { margin-left: 8px; font-weight: 600; }
 .tbox-pill { margin-left: 0; }
 .tbox .tracker-mark { display: inline-grid; vertical-align: middle; }
