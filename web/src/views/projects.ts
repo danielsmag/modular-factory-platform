@@ -16,6 +16,7 @@ export type ProjectRow = {
   commit?: string;
   tags?: string[];
   teams?: string[];
+  team?: string;
   owners?: string[];
   subscription?: string;
   bundle?: string | null;
@@ -23,19 +24,21 @@ export type ProjectRow = {
   notice?: string | null;
   pipelines?: Pipes;
 };
-type Kind = "bundles" | "tags" | "orgs" | "teams" | "owners";
+type Kind = "bundles" | "team" | "tags" | "orgs" | "teams" | "owners";
 type Options = { choose: (id: string) => void; rerender: () => void };
 
 const KINDS: { kind: Kind; label: string }[] = [
   { kind: "bundles", label: "Bundle" },
+  { kind: "team", label: "Team" },
   { kind: "tags", label: "Tag" },
   { kind: "orgs", label: "Org" },
-  { kind: "teams", label: "Team" },
+  { kind: "teams", label: "GitHub team" },
   { kind: "owners", label: "Owner" },
 ];
 
 const filters: Record<Kind, Set<string>> & { query: string } = {
   bundles: new Set(),
+  team: new Set(),
   tags: new Set(),
   orgs: new Set(),
   teams: new Set(),
@@ -46,6 +49,7 @@ const filters: Record<Kind, Set<string>> & { query: string } = {
 function valuesOf(row: ProjectRow, kind: Kind): string[] {
   if (kind === "orgs") return row.org ? [row.org] : [];
   if (kind === "bundles") return row.bundle ? [row.bundle] : [];
+  if (kind === "team") return row.team ? [row.team] : [];
   return row[kind] ?? [];
 }
 
@@ -125,12 +129,13 @@ function status(row: ProjectRow): HTMLElement {
 
 function table(rows: ProjectRow[], options: Options): HTMLElement {
   return el("div", { class: "scroll" }, el("table", { class: "proj-table" },
-    el("thead", {}, el("tr", {}, ["Project", "Repository", "Tags", "Teams", "Owners", "Pipes", "Status", ""].map((t) => el("th", { scope: "col", text: t })))),
+    el("thead", {}, el("tr", {}, ["Project", "Repository", "Team", "Tags", "GitHub teams", "Owners", "Pipes", "Status", ""].map((t) => el("th", { scope: "col", text: t })))),
     el("tbody", {}, rows.map((row) => el("tr", {},
       el("td", {}, el("div", { class: "proj-name", text: row.name ?? row.id }), row.bundle ? el("div", { class: "dim mono", text: `bundle ${row.bundle}` }) : null, row.description ? el("div", { class: "dim", text: row.description }) : null),
       el("td", {},
         row.url ? el("a", { href: row.url, target: "_blank", rel: "noopener noreferrer", class: "mono", text: row.repo ?? row.url }) : el("span", { class: "dim", text: "-" }),
         row.branch ? el("div", { class: "dim mono", text: row.branch }) : null),
+      el("td", { class: "mono" }, row.team || "-"),
       el("td", {}, (row.tags ?? []).map((t) => chip(t))),
       el("td", { class: "mono" }, (row.teams ?? []).join(", ") || "-"),
       el("td", { class: "mono" }, (row.owners ?? []).join(", ") || "-"),

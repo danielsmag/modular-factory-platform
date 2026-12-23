@@ -3551,7 +3551,7 @@ function configView() {
   const content = page === "users" ? usersView(render)
     : page === "teams" ? teamsView(render, !!currentUser?.org_admin)
     : page === "account" ? accountView(render)
-    : connectionsView(render);
+    : connectionsView(render, !currentUser || !!currentUser.org_admin);
   return [el("h1", { text: "Settings" }), ...content];
 }
 

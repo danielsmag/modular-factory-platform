@@ -65,6 +65,7 @@ def _subscription(name: str, fields: Mapping[str, Any], file: str, bundle: str |
         branch=fields.get("branch"),
         tags=tuple(fields.get("tags", ())),
         teams=tuple(fields.get("teams", ())),
+        team=fields.get("team", ""),
         owners=tuple(fields.get("owners", ())),
         issues=issues is not False,
         issue_label=issues.get("label") if isinstance(issues, Mapping) else None,

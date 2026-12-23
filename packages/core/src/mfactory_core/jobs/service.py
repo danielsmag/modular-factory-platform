@@ -5,7 +5,7 @@ cannot drift apart. It raises the jobs package's errors and the dashboard's; the
 or a tool error. The ``dict`` shapes are what ``/api/v1/jobs`` answers and what the MCP tools return.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -58,8 +58,15 @@ class JobService:
             raise JobNotFoundError(f"there is no job {job_id}")
         return job
 
-    def jobs(self, project: str | None = None, status: str | None = None, limit: int = 100) -> list[Job]:
-        return self.store.jobs(project, status, limit)
+    def jobs(
+        self,
+        project: str | None = None,
+        status: str | None = None,
+        limit: int = 100,
+        projects: Collection[str] | None = None,
+    ) -> list[Job]:
+        """The newest jobs. ``projects`` keeps only those projects' jobs."""
+        return self.store.jobs(project, status, limit, projects)
 
     def files(self, job_id: int) -> list[JobFile]:
         return self.store.files(job_id)

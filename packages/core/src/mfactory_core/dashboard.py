@@ -6,6 +6,7 @@ a project's files themselves: it also gives the pipe a new job runs (``pipeline`
 answers with no projects.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -61,6 +62,10 @@ class DashboardSource(Protocol):
         """One of the files a project row lists in ``files``, or None when the row lists no such file."""
         ...
 
+    def project_teams(self) -> Mapping[str, str] | None:
+        """Each project's team, "" for none. None: this source's projects have no teams, so all are open."""
+        ...
+
     def repo(self, project: str) -> str:
         """The GitHub repository of ``project``, as ``owner/name``.
 
@@ -89,6 +94,9 @@ class EmptyDashboardSource:
         return Planner()
 
     def file(self, project: str, path: str) -> bytes | None:
+        return None
+
+    def project_teams(self) -> None:
         return None
 
     def repo(self, project: str) -> str:

@@ -3,8 +3,9 @@
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 
+from mfactory_api.viewer import Viewer, Viewers
 from mfactory_connections import ConnectionsError, ConnectionsState
 from mfactory_core.bundles import Bundle, BundlePipes, BundleSet, load_bundles
 from mfactory_core.bundles.files import list_files, read_file
@@ -44,25 +45,41 @@ def bundle_json(bundle: Bundle, pipes: PipeSet, state: ConnectionsState | None =
     }
 
 
+def shows(viewer: Viewer, bundle: Bundle) -> bool:
+    """Whether the viewer sees one of the bundle's projects. A bundle with none is the organization admin's."""
+    return viewer.projects() is None or any(viewer.sees(name) for name in bundle.projects)
+
+
 def bundles_router(
-    home: Path | None, state: ConnectionsState | None = None, pipes: BundlePipes | None = None
+    home: Path | None,
+    viewers: Viewers,
+    state: ConnectionsState | None = None,
+    pipes: BundlePipes | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["bundles"])
     reader: BundlePipes = pipes or BundlePipes()
 
     @router.get("/bundles")
-    def list_bundles() -> dict[str, Any]:
+    def list_bundles(viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
         found: BundleSet = load_bundles(home) if home is not None else BundleSet()
+        shown: list[dict[str, Any]] = []
+        for bundle in found.bundles.values():
+            if shows(viewer, bundle):
+                row: dict[str, Any] = bundle_json(bundle, reader.load(bundle), state)
+                row["projects"] = [p for p in row["projects"] if viewer.sees(p["name"])]
+                shown.append(row)
         return {
-            "bundles": [bundle_json(b, reader.load(b), state) for b in found.bundles.values()],
+            "bundles": shown,
             "problems": list(found.problems),
         }
 
     @router.get("/bundles/{name}/files/{path:path}")
-    def bundle_file(name: str, path: str) -> Response:
+    def bundle_file(name: str, path: str, viewer: Viewer = Depends(viewers.of)) -> Response:
         """A file of the bundle's folder as plain text, so the browser never runs it."""
         found: BundleSet = load_bundles(home) if home is not None else BundleSet()
         bundle: Bundle | None = found.bundles.get(name)
+        if bundle is not None and not shows(viewer, bundle):
+            bundle = None
         body: bytes | None = read_file(bundle, path) if bundle is not None else None
         if body is None:
             raise HTTPException(status_code=404, detail=f"bundle {name} has no file {path}")

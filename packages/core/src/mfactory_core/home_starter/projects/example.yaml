@@ -5,6 +5,7 @@
 #
 #   repo      the GitHub repository, as owner/name (required). The owner is the project's org.
 #   tags      free labels for filtering
+#   team      the platform team that owns it, by its id (Settings > Teams). Without it, everyone sees the project
 #   teams     GitHub teams, as org/team-slug
 #   owners    GitHub usernames
 #   branch    where to read pipes and settings from (default: the repository's default branch)

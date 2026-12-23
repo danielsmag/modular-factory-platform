@@ -6,10 +6,10 @@ MCP tools' do; ``JobService`` is what they share.
 
 ``POST /jobs/{id}/outcome`` both answers a human step and reports any other step's outcome by hand, such as
 a ``checks`` step no worker runs yet. It names the step it answers, so an answer sent from a page that is out
-of date is refused instead of moving the job twice. ``who`` is shown but not checked here yet, and ``by`` is
-recorded as given, not yet tied to the signed-in user. (A step for the author is also answered by their reply on
-the issue, where the
-tracker says who wrote it: ``mfactory-scheduler``.)
+of date is refused instead of moving the job twice. With sign-in on, a job of a project the user does not see is
+not there (404), only those the step's ``who`` names may answer it, and the user is recorded as ``by``. (A step for
+the author is also answered by their reply on the issue, where the tracker says who wrote it:
+``mfactory-scheduler``.)
 
 ``GET /jobs/{id}/runs/{run}/events`` is what an agent did in one try of a step, and ``.../stream`` the same as
 server-sent events that go on while the run does (see ``trace_hub.py``). A page that cannot stream asks for the events.
@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 
 from mfactory_api.routes.guards import require_write_header
 from mfactory_api.trace_hub import TraceHub
+from mfactory_api.viewer import Viewer, Viewers
 from mfactory_core.dashboard import ProjectError, ProjectNotFoundError
 from mfactory_core.jobs import (
     Job,
@@ -55,7 +56,6 @@ class OutcomeReport(BaseModel):
     outcome: str
     text: str = ""
     """Saved as ``<step>.md``, which later steps read."""
-    by: str | None = None
 
 
 def refused(error: Exception) -> HTTPException:
@@ -80,47 +80,90 @@ def frame(event: str, data: object, event_id: int | None = None) -> str:
     return f"{head}event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
 
 
-def jobs_router(jobs: JobService, hub: TraceHub | None = None) -> APIRouter:
+def _who(job: Job, jobs: JobService) -> list[str]:
+    """The names in the ``who`` of the job's step, however the pipe wrote it."""
+    step = jobs.pipeline(job).steps.get(job.step)
+    who: object = step.options.get("who") if step is not None else None
+    found: list[object] = list(who.values()) if isinstance(who, dict) else [who]
+    return [name for part in found for name in (part if isinstance(part, list) else [part]) if isinstance(name, str)]
+
+
+def may_answer(viewer: Viewer, job: Job, jobs: JobService) -> bool:
+    if viewer.access is None:
+        return True
+    author: bool | None = None
+    if job.issue is not None:
+        mine: str = viewer.accounts.get(job.issue.source, "")
+        author = bool(mine) and mine.lower() == job.issue.author.lower()
+    return viewer.access.may_answer(_who(job, jobs), viewer.team_of(job.project), author=author)
+
+
+def jobs_router(jobs: JobService, viewers: Viewers, hub: TraceHub | None = None) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["jobs"])
     write = [Depends(require_write_header)]
 
-    def detail(job: Job) -> dict[str, Any]:
+    def detail(job: Job, viewer: Viewer) -> dict[str, Any]:
         try:
-            return jobs.detail(job, jobs.files(job.id), jobs.runs(job.id))
+            return jobs.detail(job, jobs.files(job.id), jobs.runs(job.id)) | {
+                "team": viewer.team_of(job.project),
+                "may_answer": may_answer(viewer, job, jobs),
+            }
         except (JobError, PipeError) as e:
             raise refused(e) from None
 
+    def visible(job_id: int, viewer: Viewer) -> Job:
+        """The job, when the viewer sees its project. Raises JobNotFoundError or JobStoreError."""
+        job: Job = jobs.get(job_id)
+        if not viewer.sees(job.project):
+            raise JobNotFoundError(f"there is no job {job_id}")
+        return job
+
     @router.post("/jobs", status_code=status.HTTP_201_CREATED, dependencies=write)
-    def create_job(body: NewJob) -> dict[str, Any]:
+    def create_job(body: NewJob, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
         try:
-            return detail(jobs.create(body.project, body.pipe, body.title, body.text))
+            if not viewer.sees(body.project):
+                raise ProjectNotFoundError(f'no project is named "{body.project}"')
+            return detail(jobs.create(body.project, body.pipe, body.title, body.text), viewer)
         except (JobError, ProjectError, PipeNotFoundError) as e:
             raise refused(e) from None
 
     @router.get("/jobs")
     def list_jobs(
-        response: Response, project: str | None = None, status: str | None = None, limit: int = 100
+        response: Response,
+        project: str | None = None,
+        status: str | None = None,
+        limit: int = 100,
+        viewer: Viewer = Depends(viewers.of),
     ) -> dict[str, Any]:
         response.headers["Cache-Control"] = "no-store"
         if jobs.error is not None:
             return {"jobs": [], "error": jobs.error}
         try:
-            return {"jobs": [jobs.summary(job) for job in jobs.jobs(project, status, limit)], "error": None}
+            found: list[Job] = jobs.jobs(project, status, limit, viewer.projects())
+            return {"jobs": [jobs.summary(job) for job in found], "error": None}
         except JobStoreError as e:
             return {"jobs": [], "error": str(e)}
 
     @router.get("/jobs/{job_id}")
-    def show_job(job_id: int, response: Response) -> dict[str, Any]:
+    def show_job(job_id: int, response: Response, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
         response.headers["Cache-Control"] = "no-store"
         try:
-            return detail(jobs.get(job_id))
+            return detail(visible(job_id, viewer), viewer)
         except JobError as e:
             raise refused(e) from None
 
     @router.get("/jobs/{job_id}/runs/{run_id}/events")
-    def run_events(job_id: int, run_id: int, response: Response, after: int = 0, limit: int = BATCH) -> dict[str, Any]:
+    def run_events(
+        job_id: int,
+        run_id: int,
+        response: Response,
+        after: int = 0,
+        limit: int = BATCH,
+        viewer: Viewer = Depends(viewers.of),
+    ) -> dict[str, Any]:
         response.headers["Cache-Control"] = "no-store"
         try:
+            visible(job_id, viewer)
             run: Run = jobs.run(job_id, run_id)
             events: list[TraceEvent] = jobs.events(run_id, after, min(max(limit, 1), BATCH))
         except JobError as e:
@@ -133,7 +176,11 @@ def jobs_router(jobs: JobService, hub: TraceHub | None = None) -> APIRouter:
 
     @router.get("/jobs/{job_id}/runs/{run_id}/stream")
     async def run_stream(
-        job_id: int, run_id: int, after: int = 0, last_event_id: str | None = Header(default=None)
+        job_id: int,
+        run_id: int,
+        after: int = 0,
+        last_event_id: str | None = Header(default=None),
+        viewer: Viewer = Depends(viewers.of),
     ) -> StreamingResponse:
         if hub is None or not hub.ready:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the trace cannot be streamed: ask for its events")
@@ -144,6 +191,7 @@ def jobs_router(jobs: JobService, hub: TraceHub | None = None) -> APIRouter:
             return run, jobs.events(run_id, since, BATCH)
 
         try:
+            await asyncio.to_thread(visible, job_id, viewer)
             run, events = await asyncio.to_thread(read, cursor)
         except JobError as e:
             raise refused(e) from None
@@ -181,17 +229,27 @@ def jobs_router(jobs: JobService, hub: TraceHub | None = None) -> APIRouter:
         )
 
     @router.get("/jobs/{job_id}/files/{name}", response_class=PlainTextResponse)
-    def read_file(job_id: int, name: str) -> str:
+    def read_file(job_id: int, name: str, viewer: Viewer = Depends(viewers.of)) -> str:
         try:
-            jobs.get(job_id)
+            visible(job_id, viewer)
             return jobs.file(job_id, name).body
         except JobError as e:
             raise refused(e) from None
 
     @router.post("/jobs/{job_id}/outcome", dependencies=write)
-    def report_outcome(job_id: int, body: OutcomeReport) -> dict[str, Any]:
+    def report_outcome(
+        job_id: int, body: OutcomeReport, viewer: Viewer = Depends(viewers.of)
+    ) -> dict[str, Any]:
         try:
-            return detail(jobs.report(job_id, body.step, body.outcome, body.text, body.by))
+            job: Job = visible(job_id, viewer)
+            # A step the job has left is refused below as stale, whoever it was for.
+            if body.step == job.step and not may_answer(viewer, job, jobs):
+                raise HTTPException(status.HTTP_403_FORBIDDEN, f"you may not answer the {job.step} step of this job")
+            user = viewer.user
+            by: str | None = f"user:{user.username}" if user else None
+            by_name: str = user.name if user else ""
+            moved: Job = jobs.report(job_id, body.step, body.outcome, body.text, by, by_name)
+            return detail(moved, viewer)
         except (JobError, PipeError) as e:
             raise refused(e) from None
 

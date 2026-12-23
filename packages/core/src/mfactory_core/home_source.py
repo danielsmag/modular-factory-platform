@@ -83,6 +83,11 @@ class HomeDashboardSource:
                 return None
             return read_factory_file(mirrored.root, path)
 
+    def project_teams(self) -> dict[str, str]:
+        with self._lock:
+            found = self._loader.load(self._home / FOLDER, self._home)
+            return {name: subscription.team for name, subscription in found.subscriptions.items()}
+
     def repo(self, project: str) -> str:
         with self._lock:
             found = self._loader.load(self._home / FOLDER, self._home)
@@ -143,6 +148,7 @@ def _subscription_fields(subscription: Subscription) -> dict[str, Any]:
         "branch": subscription.branch,
         "tags": list(subscription.tags),
         "teams": list(subscription.teams),
+        "team": subscription.team,
         "owners": list(subscription.owners),
         "subscription": subscription.file,
         "bundle": subscription.bundle,

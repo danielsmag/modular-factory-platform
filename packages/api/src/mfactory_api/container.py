@@ -28,13 +28,14 @@ from mfactory_api.routes.auth import auth_router
 from mfactory_api.routes.bundles import bundles_router
 from mfactory_api.routes.connections import connections_router
 from mfactory_api.routes.dashboard import dashboard_router
-from mfactory_api.routes.guards import require_user
+from mfactory_api.routes.guards import require_admin_to_write, require_user
 from mfactory_api.routes.jobs import jobs_router
 from mfactory_api.routes.people import people_router
 from mfactory_api.routes.trackers import trackers_router
 from mfactory_api.routes.v1 import v1_router
 from mfactory_api.trace_hub import TraceHub
 from mfactory_api.version import package_version
+from mfactory_api.viewer import Viewers
 from mfactory_connections import ConnectionsState, GitHubConnectionTokens, JiraConnectionBoards, connections_state
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
 from mfactory_core.bundles.connections import GITHUB_ROLE, BundleConnections
@@ -128,19 +129,20 @@ class Container(containers.DeclarativeContainer):
 
     people_routes: Singleton[APIRouter] = providers.Singleton(people_router, people=people)
     auth_routes: Singleton[APIRouter] = providers.Singleton(auth_router, auth=auth)
-    dashboard: Singleton[APIRouter] = providers.Singleton(dashboard_router, source=source)
-    trackers_routes: Singleton[APIRouter] = providers.Singleton(trackers_router, feeds=trackers)
+    viewers: Singleton[Viewers] = providers.Singleton(Viewers, people=people, source=source)
+    dashboard: Singleton[APIRouter] = providers.Singleton(dashboard_router, source=source, viewers=viewers)
+    trackers_routes: Singleton[APIRouter] = providers.Singleton(trackers_router, feeds=trackers, viewers=viewers)
     v1: Singleton[APIRouter] = providers.Singleton(v1_router, version=version)
     connections_routes: Singleton[APIRouter] = providers.Singleton(connections_router, state=connections)
     agents_routes: Singleton[APIRouter] = providers.Singleton(
         agents_router, loader=agent_loader, home=settings.provided.home, state=agent_store, version=version
     )
     bundles_routes: Singleton[APIRouter] = providers.Singleton(
-        bundles_router, home=settings.provided.home, state=connections
+        bundles_router, home=settings.provided.home, state=connections, viewers=viewers
     )
     jobs: Singleton[JobService] = providers.Singleton(JobService, source=source, state=job_store)
     trace_hub: Singleton[TraceHub] = providers.Singleton(trace_hub_for, env=env)
-    jobs_routes: Singleton[APIRouter] = providers.Singleton(jobs_router, jobs=jobs, hub=trace_hub)
+    jobs_routes: Singleton[APIRouter] = providers.Singleton(jobs_router, jobs=jobs, hub=trace_hub, viewers=viewers)
 
     mcp_server: Singleton[MCPServer] = providers.Singleton(
         build_mcp, source=source, connections=connections, jobs=jobs, version=version
@@ -154,9 +156,10 @@ class Container(containers.DeclarativeContainer):
         settings=settings,
         public=providers.List(v1, auth_routes),
         routers=providers.List(
-            dashboard, trackers_routes, connections_routes, agents_routes, bundles_routes, jobs_routes,
-            people_routes,
+            dashboard, trackers_routes, bundles_routes, jobs_routes, people_routes
         ),
+        shared=providers.List(connections_routes, agents_routes),
+        admin_to_write=providers.Object(require_admin_to_write),
         guard=guard,
         mcp=mcp,
         hub=trace_hub,

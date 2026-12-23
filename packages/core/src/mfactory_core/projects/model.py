@@ -36,6 +36,8 @@ class Subscription:
     tags: tuple[str, ...] = ()
     teams: tuple[str, ...] = ()
     """GitHub teams, as ``org/team-slug``."""
+    team: str = ""
+    """The platform team that owns the project, by its id. "": it belongs to the whole organization."""
     owners: tuple[str, ...] = ()
     """GitHub usernames."""
     issues: bool = True

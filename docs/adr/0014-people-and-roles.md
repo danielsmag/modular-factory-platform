@@ -15,7 +15,14 @@
   and tracker accounts. There is no role for managing people alone.
 - A tracker account (GitHub username, Jira account id, Slack member id) belongs to one user. The user types it and
   nothing proves it is theirs: an organization admin can correct it.
-- `mfactory_core.users.Access` holds the rules. What a user sees, and who may answer a job, will ask it too.
+- A project names its team with `team: <id>`. A user sees a project, its jobs and its Board when they are in the
+  team, when the project names none, or when they are the organization's admin. A project whose team does not exist
+  is the admin's alone, and the Projects page says so.
+- On the page, a maintainer's step is answered by the project's team, an author's step by the user whose GitHub or
+  Jira account opened the issue, and an operator's by the organization's admin, who may answer any. The job records
+  who it was.
+- Connections and agent deployments belong to the organization: everyone reads them, its admin changes them.
+- `mfactory_core.users.Access` holds the rules, for the page and later for the trackers.
 
 ## Why
 

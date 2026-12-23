@@ -72,6 +72,10 @@ class People:
     def profile(self, user: User) -> Profile:
         return Profile(user, self._store.memberships(user.id), self._store.accounts(user.id))
 
+    def team_slugs(self) -> set[str]:
+        """Every team's id, for checking the ones projects name."""
+        return {team.slug for team in self._store.teams()}
+
     def users(self, by: User) -> list[Profile]:
         self._admin(by)
         return [self.profile(user) for user in self._store.users()]

@@ -41,6 +41,7 @@ class Project:
         tags: Sequence[str] = (),
         teams: Sequence[str] = (),
         owners: Sequence[str] = (),
+        team: str = "",
         issues: bool | Mapping[str, str] = True,
     ) -> None:
         """``issues``: False takes no issues from the repository; ``{"label": "..."}`` sets the label an issue needs.
@@ -55,6 +56,7 @@ class Project:
         self.tags: tuple[str, ...] = tuple(tags)
         self.teams: tuple[str, ...] = tuple(teams)
         self.owners: tuple[str, ...] = tuple(owners)
+        self.team = team
         self.issues: bool | Mapping[str, str] = issues
         registry: _Registry | None = _REGISTRY.get()
         if registry is not None:
@@ -70,6 +72,8 @@ class Project:
         for key in ("tags", "teams", "owners"):
             if getattr(self, key):
                 out[key] = list(getattr(self, key))
+        if self.team:
+            out["team"] = self.team
         if self.issues is not True:
             out["issues"] = self.issues if self.issues is False else dict(self.issues)
         return out

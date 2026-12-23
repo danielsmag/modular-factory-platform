@@ -1,6 +1,6 @@
 """Who may do what. One class, so the API and every tracker ask the same rules."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
 from mfactory_core.users.model import User
@@ -29,3 +29,23 @@ class Access:
     @property
     def manages_a_team(self) -> bool:
         return self.user.org_admin or any(self.teams.values())
+
+    def sees(self, team: str) -> bool:
+        """Whether a project of ``team``, and its jobs, show. "" is a project of the whole organization."""
+        return not team or self.in_team(team)
+
+    def may_answer(self, who: Collection[str], team: str, *, author: bool | None) -> bool:
+        """Whether the user may answer a step of a project of ``team``.
+
+        ``who`` is the step's, and a step with none is a maintainer's. ``author`` says whether the job's issue is
+        the user's own, or None for a job made by hand, whose author's step anyone who sees it answers.
+        """
+        if self.user.org_admin:
+            return True
+        if not self.sees(team):
+            return False
+        roles: set[str] = set(who) or {"maintainer"}
+        if "author" in roles and author is not False:
+            return True
+        # "operator" is the organization's admin. Any name the platform does not know counts as a maintainer's.
+        return bool(roles - {"author", "operator"})
