@@ -141,6 +141,10 @@ class MemoryJobStore:
                 return Asked(self.written_comments[entry.id], entry.created_at)
         return None
 
+    def ticketed(self, keys: Sequence[str]) -> set[str]:
+        found = {job.issue.key for job in self.rows.values() if job.issue and job.issue.source == "jira"}
+        return found & set(keys)
+
     def unmoved(self, project: str) -> list[Job]:
         return [
             job for job in self.rows.values()

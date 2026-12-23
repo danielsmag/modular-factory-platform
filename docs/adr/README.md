@@ -25,6 +25,8 @@ it costs.
   comment answers a maintainer's step with `/mfactory`
 - [0012-jira-moves.md](0012-jira-moves.md): the ticket moves on its board as its job goes, and a merged pull request ends
   the job
+- [0013-jira-any-project.md](0013-jira-any-project.md): a labelled ticket of any Jira project becomes a job, and says or
+  is asked which project it is for
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

@@ -85,7 +85,9 @@ comes from `MFACTORY_GITHUB_TOKEN`, `GITHUB_TOKEN` or `gh auth token`.
 
 The Board's Jira block and the jobs made from Jira tickets use `jira_default`: a Jira Cloud site, an account's email and its
 API token. The account needs *Browse projects* on each Jira project it reads, and *Add comments* and *Edit issues* (for the
-status label) on those whose tickets become jobs. To move tickets (`jira: {move: ...}`) it needs *Transition issues* too.
+status label) on those whose tickets become jobs. To move tickets (`[jira.move]` in `platform.toml`) it needs *Transition issues* too.
+Every ticket with the label that the account sees becomes a job, so give it only the Jira projects it needs, or set
+`[jira] enabled = false`.
 
 `github_default` is a `github` connection (a token) or a `github_app` connection. Some organizations
 allow GitHub Apps but not personal tokens; the App signs in as itself, and what it does shows as
