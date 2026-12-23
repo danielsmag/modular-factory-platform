@@ -8,8 +8,10 @@ version = "0.0.0"
 description = "The mfactory platform's scheduler: turns labelled GitHub issues into jobs."
 requires-python = ">=3.15"
 license = "GPL-3.0-only"
-# Core for jobs and GitHub, connections for the github_default token (a token, or a GitHub App).
+# Core for jobs and GitHub, connections for the github_default token (a token, or a GitHub App) and the model's key, and
+# agents (with LangGraph, its `run` extra) to read a maintainer's reply.
 dependencies = [
+    "mfactory-agents[run]",
     "mfactory-connections",
     "mfactory-core",
 ]
@@ -19,6 +21,7 @@ dependencies = [
 mfactory-scheduler = "mfactory_scheduler.__main__:main"
 
 [tool.uv.sources]
+mfactory-agents = { workspace = true }
 mfactory-connections = { workspace = true }
 mfactory-core = { workspace = true }
 

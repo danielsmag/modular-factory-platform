@@ -10,8 +10,8 @@ The text is built from a pipe's ``ask`` and a step's file, which an agent wrote 
 and not as a quotation (GitHub greys those out), so it can be read and answered on the issue; only a file near
 GitHub's limit for a comment is cut.
 
-A step for the author is answered by the author's reply. A step for a maintainer is answered by a reply whose first
-line names one of the step's outcomes, ``/approve``, from someone who can push to the repository (``command``).
+A step for the author is answered by the author's reply. A step for a maintainer is answered by a reply that starts
+with ``/mfactory`` and goes on in their own words (``addressed``), from someone who can push to the repository.
 """
 
 import re
@@ -29,9 +29,10 @@ NOTE_PREFIX: Final = "could not comment on GitHub: "
 MAX_SHOWN: Final = 60_000
 """GitHub allows 65,536 characters in a comment; a step's file is cut only past this, leaving room for the rest."""
 _MENTION: Final = re.compile(r"@(?=[A-Za-z0-9])")
-_COMMAND: Final = re.compile(r"/([A-Za-z][A-Za-z0-9_-]*)\b")
+_ADDRESSED: Final = re.compile(r"/mfactory(?![\w/-])[\s:,]*", re.IGNORECASE)
 _ENDED: Final[dict[str, str]] = {"done": "is done", "rejected": "was rejected", "failed": "failed"}
-_MARKER: Final = re.compile(r"<!-- mfactory job \d+ v\d+ [0-9a-f]+ -->")
+_MARKER: Final = re.compile(r"<!-- mfactory (?:job \d+ v\d+ [0-9a-f]+|read \d+) -->")
+_READ: Final = re.compile(r"<!-- mfactory read (\d+) -->")
 
 
 def name_of(project: str, number: int) -> str:
@@ -47,7 +48,7 @@ def waits_for_author(step: Step) -> bool:
 
 def waits_for_maintainer(step: Step) -> bool:
     """True when the step's ``who`` includes a maintainer: someone who can push to the repository answers it, on the
-    page or with a ``command`` on the issue."""
+    page or with a ``/mfactory`` reply on the issue."""
     return "maintainer" in _who(step)
 
 
@@ -56,24 +57,35 @@ def _who(step: Step) -> list[object]:
     return [who] if isinstance(who, str) else who if isinstance(who, list) else []
 
 
-def commands(job: Job, pipeline: Pipeline) -> list[str]:
-    """The outcomes a maintainer's reply can give the job's step now: the step's own edges, as ``/approve``."""
+def choices(job: Job, pipeline: Pipeline) -> dict[str, str]:
+    """The outcomes a maintainer's reply can give the job's step now, each with the step it leads to: the step's own
+    edges."""
     step: Step | None = pipeline.steps.get(job.step)
-    return [o for o in outcomes(job, pipeline) if o in step.on] if step is not None else []
+    return {o: step.on[o].to for o in outcomes(job, pipeline) if o in step.on} if step is not None else {}
 
 
-def command(body: str, takes: Iterable[str]) -> tuple[str, str] | None:
-    """The ``(outcome, text)`` a reply gives when its first line is ``/<outcome>``, one of ``takes`` (case ignored),
-    else None. The text is the rest of the first line and the lines after it."""
-    first, _, rest = body.strip().partition("\n")
-    found: re.Match[str] | None = _COMMAND.match(first.strip())
-    if found is None:
-        return None
-    by_name: dict[str, str] = {outcome.lower(): outcome for outcome in takes}
-    outcome: str | None = by_name.get(found.group(1).lower())
-    if outcome is None:
-        return None
-    return outcome, f"{first.strip()[found.end() :].strip()}\n{rest}".strip()
+def addressed(body: str) -> str | None:
+    """What a reply that starts with ``/mfactory`` says after it, which may be nothing. None for any other reply."""
+    found: re.Match[str] | None = _ADDRESSED.match(body.strip())
+    return None if found is None else body.strip()[found.end() :].strip()
+
+
+def outcome_named(text: str, takes: Iterable[str]) -> str | None:
+    """The outcome of ``takes`` whose name is all that ``text`` says (case ignored): that needs no reading."""
+    word: str = text.strip().strip(".!").lower()
+    return next((outcome for outcome in takes if outcome.lower() == word), None)
+
+
+def reply_to(comment_id: int, text: str) -> str:
+    """A comment that says how the reply ``comment_id`` was read. Its marker keeps that reply from being read again."""
+    return f"{inert(text)}\n\n<!-- mfactory read {comment_id} -->"
+
+
+def was_read(body: str) -> int | None:
+    """The id of the reply this comment of the platform's answers (``reply_to``), or None."""
+    lines: list[str] = body.strip().splitlines()
+    found: re.Match[str] | None = _READ.fullmatch(lines[-1].strip()) if lines else None
+    return int(found[1]) if found else None
 
 
 def due(job: Job, files: Iterable[JobFile]) -> tuple[str, str] | None:
@@ -107,10 +119,10 @@ def _waiting(job: Job, files: list[JobFile]) -> str:
         closing: str = " Closing the issue rejects the job." if "REJECT" in step.on else ""
         parts.append(f"Reply on this issue to answer.{closing}")
     elif step is not None and waits_for_maintainer(step):
-        names: str = ", ".join(f"`/{o.lower()}`" for o in commands(job, pipeline))
+        names: str = ", ".join(o.lower() for o in choices(job, pipeline))
         parts.append(
-            f"Answer on the job's page, or reply on this issue with {names} on the first line; the lines after it "
-            "go with the answer. Only someone who can push to the repository answers this way."
+            "Answer on the job's page, or reply on this issue with `/mfactory` and what you want, in your own words "
+            f"and language. The job can take: {names}. Only someone who can push to the repository answers this way."
         )
     else:
         parts.append("Answer on the job's page.")

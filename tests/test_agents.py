@@ -174,7 +174,7 @@ def test_extends_and_tool_mistakes_are_problems_and_the_other_agents_still_load(
     assert "extra_tools adds to a default agent" in said["adds"]
     assert 'tool "missing" is not a function' in said["tools"]
     # intake: taken by the broken draft, not the default
-    assert set(agents.agents) == {"approve", "build", "fine", "reviewer", "spec"}
+    assert set(agents.agents) == {"approve", "build", "fine", "read-reply", "reviewer", "spec"}
 
 
 def test_the_outcome_is_the_word_on_the_last_line() -> None:

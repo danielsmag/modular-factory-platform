@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=../../schema/agent.schema.json
+#
+# A default agent, managed by the app: it changes only with a release and is never copied into the
+# home. To add to it, make agents/read-reply/ in the home with `extends: read-reply`.
+#
+# It is not a step of a pipe: the scheduler runs it on a maintainer's `/mfactory ...` reply on an issue, and gives it
+# the outcomes of the step that waits in place of the ones here.
+
+schema: 1
+description: Reads what a maintainer wrote after /mfactory on an issue and says which outcome they mean.
+model: anthropic:claude-sonnet-5-5
+prompt: prompt.md
+outcomes: [APPROVE, CHANGES, REJECT, UNCLEAR]

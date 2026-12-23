@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # The mfactory image, as apache/airflow is Airflow's: the API, its MCP tools, the web page it serves, core,
-# connections, the agents, the worker that runs them (with LangGraph, which only the worker and mfactory-cli
+# connections, the agents, the worker that runs them (with LangGraph, which only the worker, the scheduler and mfactory-cli
 # import), the scheduler that turns GitHub issues into jobs, and the SDK that pipe and project files import.
 # deploy/docker-compose.yaml runs it four ways: `mfactory-init` once, then `mfactory-api`, `mfactory-worker` and
 # `mfactory-scheduler`. The release workflow pushes it to ghcr.io/danielsmag/mfactory:<version>.

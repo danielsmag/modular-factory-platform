@@ -4,11 +4,15 @@ import logging
 import os
 import signal
 import sys
+import tempfile
 import threading
 from pathlib import Path
 from types import FrameType
 
-from mfactory_connections import GitHubConnectionTokens, connections_state
+from mfactory_agents import AgentLoader, AgentSpec
+from mfactory_agents.langgraph_runner import LangGraphRunner
+from mfactory_agents.store import agent_store_state
+from mfactory_connections import GitHubConnectionTokens, ModelKey, ModelKeys, connections_state
 from mfactory_core.bundles.connections import GITHUB_ROLE, BundleConnections
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import HttpGitHubClient
@@ -18,14 +22,15 @@ from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs import JobService, job_store_state
 from mfactory_core.projects import FOLDER, build_project_loader
 from mfactory_scheduler.lock import AdvisoryLock
+from mfactory_scheduler.replies import AgentReplyReader
 from mfactory_scheduler.scheduler import Scheduler
 
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    state = job_store_state(os.environ)
-    if state.store is None:
-        print(f"Error: {state.error}", file=sys.stderr)
+    state, deployments = job_store_state(os.environ), agent_store_state(os.environ)
+    if state.store is None or deployments.store is None:
+        print(f"Error: {state.error or deployments.error}", file=sys.stderr)
         return 1
     try:
         home: Path = find_home(Path.cwd(), os.environ)
@@ -35,14 +40,28 @@ def main() -> int:
         return 1
     loader = build_project_loader(home)  # kept, so a Python project file is run again only when it changes
     bundles = BundleConnections(home, loader)
-    tokens = GitHubConnectionTokens(
-        connections_state(home, os.environ), conn_id_for=lambda repo: bundles.for_repo(repo, GITHUB_ROLE)
-    )
+    connections = connections_state(home, os.environ)
+    tokens = GitHubConnectionTokens(connections, conn_id_for=lambda repo: bundles.for_repo(repo, GITHUB_ROLE))
     github = HttpGitHubClient(settings.github.api_url, github_tokens(os.environ, settings.github.api_url, tokens))
+    keys = ModelKeys(connections, os.environ)
+
+    def model_key(agent: AgentSpec) -> ModelKey | None:
+        return keys.find(agent.provider, agent.key)
+
+    snapshots = tempfile.TemporaryDirectory(prefix="mfactory-replies-")  # removed when the process ends
+    reader = AgentReplyReader(
+        LangGraphRunner(keys=model_key),
+        AgentLoader(),
+        deployments.store,
+        Path(snapshots.name),
+        keys,
+        bundles.for_project,
+    )
     scheduler = Scheduler(
         lambda: loader.load(home / FOLDER, home),
         github,
         JobService(build_home_source(home, os.environ, connection=tokens), state),
+        reader,
         settings.issues.label,
         settings.issues.public_url,
         traces=state.traces,

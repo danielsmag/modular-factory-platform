@@ -17,6 +17,8 @@ it costs.
   OTLP export, metadata only unless asked, goes to any tracing backend
 - [0007-bundles.md](0007-bundles.md): a bundle is one folder in the home that binds projects, pipes and
   connections
+- [0008-free-text-replies.md](0008-free-text-replies.md): a maintainer answers on the issue with `/mfactory` and free
+  text, and a model says which outcome it means
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its
