@@ -1,15 +1,31 @@
-"""Atlassian Document Format, the JSON that Jira keeps rich text in, as Markdown-like text.
+"""Atlassian Document Format, the JSON that Jira keeps rich text in, from and to Markdown.
 
-It is for an agent to read, so it keeps the words, lists, code and links and drops the looks. A node this module does
+``to_text`` is for an agent to read, so it keeps the words, lists, code and links and drops the looks. A node it does
 not know gives the text inside it. The document was written by anyone who can open a ticket: a malformed one gives
 less text, never an error.
+
+``from_markdown`` is for the platform's comments. It knows what agents write: headings, paragraphs, lists, code, quotes,
+rules, tables (kept as they are, in a code block), bold and links to web addresses. Anything else stays the text it is.
+It makes no mention and loads no image, so a comment cannot be made to notify someone.
 """
 
+import re
 from collections.abc import Callable
 from typing import Any, Final
 
 MAX_DEPTH: Final = 40
 """Nodes nested deeper than this are left out: nobody writes them, and each level is a call."""
+_FENCE: Final = re.compile(r" {0,3}(`{3,}|~{3,})\s*([\w+#.-]*)[^`]*$")
+_HEADING: Final = re.compile(r" {0,3}(#{1,6})\s+(.*?)\s*#*$")
+_RULE: Final = re.compile(r" {0,3}([-*_])(?:\s*\1){2,}\s*$")
+_ITEM: Final = re.compile(r"(\s*)([-*+]|\d{1,9}[.)])(?:\s+(.*))?$")
+_QUOTE: Final = re.compile(r" {0,3}> ?(.*)$")
+_INLINE: Final = re.compile(
+    r"(?P<ticks>`+)(?P<code>.+?)(?<!`)(?P=ticks)(?!`)"
+    r"|\*\*(?P<bold>\S(?:.*?\S)?)\*\*"
+    r"|\[(?P<text>[^\[\]]+)\]\((?P<href>https?://[^\s()]+)\)"
+    r"|(?P<url>https?://[^\s<>()\[\]`*\"']*[^\s<>()\[\]`*\"'.,;:!?])"
+)
 
 
 def to_text(document: object) -> str:
@@ -101,3 +117,144 @@ def _linked(node: dict[str, Any]) -> str:
             href: str = _attr(mark, "href")
             return f"[{text}]({href})" if href and href != text else text
     return text
+
+
+def from_markdown(text: str) -> dict[str, Any]:
+    """The document a comment is sent as."""
+    return {"version": 1, "type": "doc", "content": _parse(text.splitlines(), 0)}
+
+
+def _parse(lines: list[str], depth: int) -> list[dict[str, Any]]:
+    """The blocks of ``lines``. Inside a list or a quote (``depth`` > 0) Jira takes no heading, rule or quote: a heading
+    is a bold paragraph there, and the others give what is in them."""
+    out: list[dict[str, Any]] = []
+    if depth >= MAX_DEPTH:
+        return [_paragraph(lines)]
+    at: int = 0
+    while at < len(lines):
+        line: str = lines[at]
+        start: int = at
+        if not line.strip():
+            at += 1
+        elif fence := _FENCE.match(line):
+            at += 1
+            while at < len(lines) and not _closes(lines[at], fence[1]):
+                at += 1
+            out.append(_code(lines[start + 1 : at], fence[2]))
+            at += 1
+        elif heading := _HEADING.match(line):
+            words: list[dict[str, Any]] = _spans(heading[2], [{"type": "strong"}] if depth else [])
+            out.append(
+                {"type": "paragraph", "content": words}
+                if depth
+                else {"type": "heading", "attrs": {"level": len(heading[1])}, "content": words}
+            )
+            at += 1
+        elif _RULE.match(line):
+            out += [] if depth else [{"type": "rule"}]
+            at += 1
+        elif _QUOTE.match(line):
+            quoted: list[str] = []
+            while at < len(lines) and (quote := _QUOTE.match(lines[at])):
+                quoted.append(quote[1])
+                at += 1
+            inside: list[dict[str, Any]] = _parse(quoted, depth + 1)
+            out += inside if depth or not inside else [{"type": "blockquote", "content": inside}]
+        elif line.lstrip().startswith("|"):
+            while at < len(lines) and lines[at].lstrip().startswith("|"):
+                at += 1
+            out.append(_code(lines[start:at], ""))
+        elif _ITEM.match(line):
+            found, at = _items(lines, at, depth)
+            out.append(found)
+        else:
+            at += 1
+            while at < len(lines) and lines[at].strip() and not _starts_block(lines[at]):
+                at += 1
+            out.append(_paragraph(lines[start:at]))
+    return out
+
+
+def _starts_block(line: str) -> bool:
+    return line.lstrip().startswith("|") or any(p.match(line) for p in (_FENCE, _HEADING, _RULE, _QUOTE, _ITEM))
+
+
+def _closes(line: str, fence: str) -> bool:
+    mark: str = line.strip()
+    return len(mark) >= len(fence) and set(mark) == {fence[0]}
+
+
+def _items(lines: list[str], at: int, depth: int) -> tuple[dict[str, Any], int]:
+    """The list that starts at ``lines[at]``, and where it ends. What is indented under an item belongs to it."""
+    first: re.Match[str] | None = _ITEM.match(lines[at])
+    assert first is not None
+    indent, ordered = len(first[1]), first[2][0].isdigit()
+    items: list[dict[str, Any]] = []
+    while at < len(lines):
+        item: re.Match[str] | None = _ITEM.match(lines[at])
+        if item is None or len(item[1]) != indent or item[2][0].isdigit() != ordered or _RULE.match(lines[at]):
+            break
+        body: list[str] = [item[3] or ""]
+        at += 1
+        while at < len(lines):
+            line: str = lines[at]
+            deeper: bool = len(line) - len(line.lstrip()) > indent
+            if not line.strip():
+                follows: str = next((later for later in lines[at:] if later.strip()), "")
+                if len(follows) - len(follows.lstrip()) <= indent:
+                    break
+            elif not deeper and _starts_block(line):
+                break
+            width: int = indent + len(item[2]) + 1
+            body.append(line[width:] if not line[:width].strip() else line.lstrip())
+            at += 1
+        inside: list[dict[str, Any]] = _parse(body, depth + 1)
+        if not inside or inside[0]["type"] not in ("paragraph", "codeBlock"):  # an item cannot start with a list
+            inside.insert(0, {"type": "paragraph", "content": []})
+        items.append({"type": "listItem", "content": inside})
+        ahead: int = at
+        while ahead < len(lines) and not lines[ahead].strip():
+            ahead += 1
+        if ahead < len(lines) and _ITEM.match(lines[ahead]):  # a blank line between two items
+            at = ahead
+    if not ordered:
+        return {"type": "bulletList", "content": items}, at
+    return {"type": "orderedList", "attrs": {"order": int(first[2][:-1])}, "content": items}, at
+
+
+def _code(lines: list[str], language: str) -> dict[str, Any]:
+    text: str = "\n".join(lines)
+    node: dict[str, Any] = {"type": "codeBlock", "content": [{"type": "text", "text": text}] if text else []}
+    return node | {"attrs": {"language": language}} if language else node
+
+
+def _paragraph(lines: list[str]) -> dict[str, Any]:
+    content: list[dict[str, Any]] = []
+    for line in lines:
+        content += [{"type": "hardBreak"}] if content else []
+        content += _spans(line.strip(), [])
+    return {"type": "paragraph", "content": content}
+
+
+def _spans(text: str, marks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The pieces of one line, each with ``marks`` and its own."""
+    out: list[dict[str, Any]] = []
+
+    def add(piece: str, *more: dict[str, Any]) -> None:
+        if piece:
+            every: list[dict[str, Any]] = [*marks, *more]
+            out.append({"type": "text", "text": piece} | ({"marks": every} if every else {}))
+
+    end: int = 0
+    for found in _INLINE.finditer(text):
+        add(text[end : found.start()])
+        end = found.end()
+        if found["code"] is not None:  # Jira allows no other mark on code
+            out.append({"type": "text", "text": found["code"], "marks": [{"type": "code"}]})
+        elif found["bold"] is not None:
+            out += _spans(found["bold"], marks if {"type": "strong"} in marks else [*marks, {"type": "strong"}])
+        else:
+            href: str = found["href"] or found["url"]
+            add(found["text"] or href, {"type": "link", "attrs": {"href": href}})
+    add(text[end:])
+    return out

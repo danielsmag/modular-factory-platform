@@ -19,7 +19,7 @@ from mfactory_core.jobs import (
     RunStatus,
     TraceEvent,
 )
-from mfactory_core.jobs.comments import NOTE_PREFIX, due
+from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
 from mfactory_core.usage import TokenUsage
 
 
@@ -71,7 +71,7 @@ class MemoryJobStore:
             number: int = len(self.comments) + 1
             self.comments.append(
                 Outgoing(number, job.id, job.version, owed[0], owed[1], f"token{number}", job.project, job.number,
-                         int(job.issue.key), self._clock())
+                         job.issue.source, job.issue.key, self._clock())
             )
 
     def outbox(self, limit: int = 50) -> list[Outgoing]:
@@ -89,7 +89,8 @@ class MemoryJobStore:
         if final:
             self.written_comments[outgoing_id] = None
         elif self.rows[entry.job_id].version == entry.version:
-            self.rows[entry.job_id] = replace(self.rows[entry.job_id], note=NOTE_PREFIX + error)
+            note: str = f"{NOTE_PREFIX}{TRACKERS[entry.issue_source]}: {error}"
+            self.rows[entry.job_id] = replace(self.rows[entry.job_id], note=note)
 
     def files(self, job_id: int) -> list[JobFile]:
         return list(self.written.get(job_id, []))

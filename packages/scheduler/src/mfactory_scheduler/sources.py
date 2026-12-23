@@ -1,16 +1,30 @@
-"""Where jobs come from: the trackers whose open, labelled issues become a project's jobs.
+"""Where jobs come from: the trackers whose open, labelled issues become a project's jobs, and that hear how they go.
 
 A ``TicketSource`` answers for one tracker. ``GitHubSource`` reads the project's own repository; ``JiraSource`` reads
 the Jira project its ``jira:`` key names, with the ``jira_default`` connection.
 """
 
+import logging
 from collections.abc import Callable
-from typing import Protocol
+from typing import Final, Protocol
 
-from mfactory_core.github import GitHubIssues, Issue
+from mfactory_core.errors import FactoryError
+from mfactory_core.github import GitHubError, GitHubIssues, Issue
 from mfactory_core.jira import JiraError, JiraTickets
-from mfactory_core.jobs import IssueRef, IssueSource, Ticket
+from mfactory_core.jobs import IssueRef, IssueSource, Outgoing, Ticket
+from mfactory_core.jobs.comments import hidden_marker, marker, render, shown_marker
 from mfactory_core.projects import JiraFollow, Subscription
+
+log = logging.getLogger("mfactory.scheduler")
+
+STATUS_PREFIX: Final = "mfactory:"
+"""Starts the one label that says where an issue's job is. Labels that start with it belong to the platform."""
+LABEL_MAX: Final = 50
+"""The longest label name GitHub takes."""
+
+
+class CommentRefusedError(FactoryError):
+    """The tracker will never take the comment, such as one on a deleted issue: there is no use in trying again."""
 
 
 class TicketSource(Protocol):
@@ -26,6 +40,17 @@ class TicketSource(Protocol):
 
         Raises FactoryError when they cannot be read now.
         """
+        ...
+
+    def write(self, subscription: Subscription, entry: Outgoing, public_url: str) -> int:
+        """Write the comment, unless the issue already has it: a try that wrote it and then failed to say so.
+
+        Returns the tracker's id for the comment. Raises CommentRefusedError when no later try can write it.
+        """
+        ...
+
+    def show_status(self, subscription: Subscription, key: str, status: str) -> None:
+        """Give the issue the one label that says where its job is, and take the one before it off."""
         ...
 
 
@@ -47,6 +72,32 @@ class GitHubSource:
             for issue in sorted(issues, key=lambda i: i.number)
         ]
 
+    def write(self, subscription: Subscription, entry: Outgoing, public_url: str) -> int:
+        repo, number = subscription.repo, int(entry.issue_key)
+        try:
+            for comment in self._github.comments(repo, number, entry.created_at):
+                if marker(entry) in comment.body:
+                    return comment.id
+            return self._github.comment(repo, number, render(entry, public_url))
+        except GitHubError as e:
+            if e.status == 410:  # the issue is gone
+                raise CommentRefusedError(str(e)) from e
+            raise
+
+    def show_status(self, subscription: Subscription, key: str, status: str) -> None:
+        repo, number = subscription.repo, int(key)
+        wanted: str = f"{STATUS_PREFIX} {status}"[:LABEL_MAX]
+        try:
+            found: list[str] = self._github.labels(repo, number)
+            if wanted not in found:
+                self._github.add_label(repo, number, wanted)
+            for label in found:
+                if label.startswith(f"{STATUS_PREFIX} ") and label != wanted:
+                    self._github.remove_label(repo, number, label)
+        except GitHubError as e:
+            if e.status != 410:  # the issue is gone: there is nothing left to label
+                raise
+
 
 class JiraSource:
     name: IssueSource = "jira"
@@ -62,12 +113,41 @@ class JiraSource:
     def tickets(self, subscription: Subscription) -> list[Ticket]:
         follow: JiraFollow | None = subscription.jira
         assert follow is not None  # follows() said so
-        jira: JiraTickets | None = self._jira()
-        if jira is None:
-            raise JiraError("Jira is not connected: add a jira_default connection in Settings")
-        found = jira.tickets(
+        found = self._client().tickets(
             follow.project, follow.label or self._label, open_sprint=follow.open_sprint, statuses=follow.statuses
         )
         return [
             Ticket(IssueRef(t.key, t.url, t.reporter, "jira", t.reporter_name), t.title, t.text) for t in found
         ]
+
+    def write(self, subscription: Subscription, entry: Outgoing, public_url: str) -> int:
+        jira: JiraTickets = self._client()
+        try:
+            for comment in jira.comments(entry.issue_key):
+                if marker(entry) in hidden_marker(comment.body):
+                    return comment.id
+            return jira.comment(entry.issue_key, shown_marker(render(entry, public_url)))
+        except JiraError as e:
+            if e.status in (400, 404, 413):  # not a comment it takes, the ticket is gone, or it is too long
+                raise CommentRefusedError(str(e)) from e
+            raise
+
+    def show_status(self, subscription: Subscription, key: str, status: str) -> None:
+        jira: JiraTickets = self._client()
+        wanted: str = "-".join(f"{STATUS_PREFIX}{status}".split())  # a Jira label has no spaces
+        try:
+            found: list[str] = jira.labels(key)
+            old: list[str] = [label for label in found if label.startswith(STATUS_PREFIX) and label != wanted]
+            if wanted not in found or old:
+                jira.change_labels(key, [] if wanted in found else [wanted], old)
+        except JiraError as e:
+            if e.status not in (400, 404):
+                raise
+            # The ticket is gone, or it cannot be edited, as a workflow can say of one that is done.
+            log.warning("%s: cannot label it: %s", key, e)
+
+    def _client(self) -> JiraTickets:
+        jira: JiraTickets | None = self._jira()
+        if jira is None:
+            raise JiraError("Jira is not connected: add a jira_default connection in Settings")
+        return jira
