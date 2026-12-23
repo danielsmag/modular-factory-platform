@@ -21,12 +21,13 @@ export const DAG_STATES = {
   waiting: { label: "waiting for a person", glyph: "…" },
   queued: { label: "queued", glyph: "·" },
   retry: { label: "sent back", glyph: "↺" },
+  rejected: { label: "rejected", glyph: "✕" },
   failed: { label: "failed", glyph: "✕" },
   skipped: { label: "skipped", glyph: "»" },
   disabled: { label: "off", glyph: "" },
   none: { label: "not reached", glyph: "" },
 };
-const DAG_LEGEND = ["success", "running", "waiting", "queued", "retry", "failed", "skipped", "none"];
+const DAG_LEGEND = ["success", "running", "waiting", "queued", "retry", "rejected", "failed", "skipped", "none"];
 
 // Nodes, edges and their place: { nodes: Map(name -> node), edges: [...], width, height }.
 function dagLayout(graph, keep) {

@@ -5,7 +5,7 @@
 // a visit and no run; a step a worker tried and failed has a run and no move.
 import type { HistoryEntry, JobDetail, Run, Usage } from "./job-data";
 
-export type VisitState = "running" | "waiting" | "success" | "skipped" | "failed" | "dropped";
+export type VisitState = "running" | "waiting" | "success" | "skipped" | "rejected" | "failed" | "dropped";
 
 export type Visit = {
   key: string;
@@ -44,7 +44,7 @@ export function visitsOf(job: JobDetail): Visit[] {
       group: group(run, `move:${index}`),
       key: `move:${index}`,
       step: entry.step,
-      state: entry.skipped ? "skipped" : entry.outcome === null ? "failed" : "success",
+      state: entry.skipped ? "skipped" : entry.to === "rejected" ? "rejected" : entry.outcome === null ? "failed" : "success",
       run,
       entry,
       started: run?.started_at ?? arrived,
@@ -108,6 +108,7 @@ export const VISIT_LABEL: Record<VisitState, string> = {
   waiting: "waiting for a person",
   success: "succeeded",
   skipped: "skipped",
+  rejected: "rejected",
   failed: "failed",
   dropped: "result dropped",
 };
