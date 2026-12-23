@@ -325,6 +325,10 @@ class MemoryUserStore:
     def accounts(self, user_id: int) -> dict[str, str]:
         return {provider: account for (owner, provider), account in self.account_rows.items() if owner == user_id}
 
+    def account_user(self, provider: str, account: str) -> User | None:
+        owner = next((o for (o, p), a in self.account_rows.items() if (p, a) == (provider, account)), None)
+        return next((u for u, _ in self.users_by_name.values() if u.id == owner and u.active), None)
+
     def set_account(self, user_id: int, provider: str, account: str) -> bool:
         if not account:
             self.account_rows.pop((user_id, provider), None)

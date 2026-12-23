@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from fakes import MemoryJobStore
+from fakes import MemoryJobStore, MemoryUserStore
 
 from mfactory_agents import AgentLoader, AgentResult, AgentSpec
 from mfactory_connections import ConnectionsState, ModelKeys
@@ -22,6 +22,7 @@ from mfactory_core.jira import HttpJiraTickets, JiraAccess
 from mfactory_core.jobs import JobService, JobStoreState, input_text
 from mfactory_core.pipes import Pipeline, load_pipes
 from mfactory_core.projects import FOLDER, build_project_loader
+from mfactory_core.users import People
 from mfactory_scheduler import Scheduler
 from mfactory_scheduler.replies import AgentReplyReader, Reading
 
@@ -650,6 +651,42 @@ def test_a_maintainer_answers_on_the_issue_in_their_own_words(tmp_path: Path) ->
     github.say("acme/shop", 7, "noa", "/mfactory approve")  # an outcome's own name needs no model
     scheduler.tick()
     assert jobs.get(made.id).step == "build" and reader.asked == [ask, change]
+
+
+def test_with_users_only_the_projects_team_answers_on_the_issue(tmp_path: Path) -> None:
+    home: Path = tmp_path / "home"
+    (home / FOLDER).mkdir(parents=True)
+    (home / FOLDER / "followed.yaml").write_text("projects:\n  shop:\n    repo: acme/shop\n    team: web\n")
+    github = FakeGitHub({"acme/shop": [(issue("acme/shop", 7, "Add dark mode"), {"factory"})]})
+    github.pushers = {"eve"}  # push rights no longer count
+    users = MemoryUserStore()
+    dana = users.create("dana", "Dana", "")
+    web = users.create_team("web", "Web")
+    assert dana is not None and web is not None
+    users.set_member(web.id, dana.id, admin=False)
+    users.set_account(dana.id, "github", "noa")
+    jobs = JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(MemoryJobStore()))
+    loader = build_project_loader(home)
+    scheduler = Scheduler(
+        lambda: loader.load(home / FOLDER, home), github, jobs, Reader(), "factory", people=People(users)
+    )
+
+    [made] = scheduler.tick()
+    jobs.report(made.id, "intake", "ACCEPT")
+    jobs.report(made.id, "spec", "DONE", "The spec.")
+    scheduler.tick()
+    assert "Only a member of team `web` answers this way." in github.posted[-1][2]
+
+    github.say("acme/shop", 7, "eve", "/mfactory approve")
+    scheduler.tick()
+    scheduler.tick()  # refused once, and told why once
+    assert jobs.get(made.id).step == "spec-approval" and len(github.posted) == 2
+    assert "this GitHub account is not linked" in github.posted[-1][2]
+
+    github.say("acme/shop", 7, "Noa", "/mfactory approve")
+    scheduler.tick()
+    last = jobs.get(made.id).history[-1]
+    assert (jobs.get(made.id).step, last.by, last.by_name) == ("build", "github:Noa", "Dana")
 
 
 def test_the_reply_agent_is_asked_with_the_steps_own_outcomes(tmp_path: Path) -> None:
