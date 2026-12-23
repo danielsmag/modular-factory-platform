@@ -67,6 +67,7 @@ def main() -> int:
         traces=state.traces,
         keep_days=settings.trace.keep_days,
         jira=JiraConnectionTickets(connections),
+        jira_settings=settings.jira,
     )
     stop = threading.Event()
 

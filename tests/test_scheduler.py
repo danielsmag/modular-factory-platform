@@ -17,6 +17,7 @@ from mfactory_agents import AgentLoader, AgentResult, AgentSpec
 from mfactory_connections import ConnectionsState, ModelKeys
 from mfactory_core.adf import from_markdown, to_text
 from mfactory_core.github import Comment, GitHubError, Issue, PullState
+from mfactory_core.home import load_platform_settings
 from mfactory_core.jira import HttpJiraTickets, JiraAccess
 from mfactory_core.jobs import JobService, JobStoreState, input_text
 from mfactory_core.pipes import Pipeline, load_pipes
@@ -166,7 +167,7 @@ def test_labelled_issues_become_numbered_jobs_once(tmp_path: Path) -> None:
 
 
 class FakeJira:
-    """What a Jira on this machine holds, served by ``jira_site``. It keeps the JQL and leaves filtering to Jira."""
+    """What a Jira on this machine holds, served by ``jira_site``. Of the JQL it goes by the project only."""
 
     def __init__(self, tickets: list[dict[str, Any]]) -> None:
         self.tickets = tickets
@@ -186,8 +187,10 @@ class FakeJira:
             assert "description" in asked["fields"]
             self.queries.append(asked["jql"])
             at: int = int(asked.get("nextPageToken", 0))
-            more: bool = at + 1 < len(self.tickets)
-            return {"issues": self.tickets[at : at + 1]} | ({"nextPageToken": str(at + 1)} if more else {})
+            of: str = asked["jql"].split('"')[1] + "-" if asked["jql"].startswith("project = ") else ""
+            found = [ticket for ticket in self.tickets if ticket["key"].startswith(of)]
+            more: bool = at + 1 < len(found)
+            return {"issues": found[at : at + 1]} | ({"nextPageToken": str(at + 1)} if more else {})
         key: str = path.split("/")[5]
         if path.endswith("/comment"):
             assert asked["orderBy"] == "-created"
@@ -448,6 +451,53 @@ def test_a_jira_ticket_moves_with_its_job_until_its_pull_request_is_merged(tmp_p
         [merged] = [entry for entry in ended.history if entry.outcome == "MERGED"]
         assert (ended.status, merged.step, merged.by) == ("done", "ready-to-merge", "github:noa")
         assert ended.issue_note == ""
+
+
+def test_a_labelled_ticket_of_any_jira_project_finds_its_project(tmp_path: Path) -> None:
+    home: Path = tmp_path / "home"
+    (home / FOLDER).mkdir(parents=True)
+    (home / FOLDER / "followed.yaml").write_text(
+        "projects:\n  shop: {repo: acme/shop}\n  web: {repo: acme/web, issues: false}\n"
+        "  ops: {repo: acme/ops, jira: {project: OPS, label: run}}\n"
+    )
+    (home / "platform.toml").write_text(
+        'schema = 1\n[jira]\nlabel = "bot"\nsprint = "open"\n[jira.move]\nintake = "Doing"\n'
+    )
+    settings = load_platform_settings(home, {}).jira
+
+    def ticket(key: str, *labels: str) -> dict[str, Any]:
+        dana = {"accountId": "dana", "displayName": "Dana"}
+        return {"key": key, "fields": {"summary": f"About {key}", "reporter": dana, "labels": ["bot", *labels]}}
+
+    jira = FakeJira([ticket("OPS-1"), ticket("XYZ-2"), ticket("ABC-1", "project:Web")])
+    jira.workflow = {"Selected": ["Doing"]}
+    jobs = JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(MemoryJobStore()))
+    loader = build_project_loader(home)
+    with jira_site(jira) as site:
+        tickets = HttpJiraTickets(JiraAccess(site, "bot@acme.test", "secret"))
+
+        def scheduler() -> Scheduler:  # a new one is a restart: what was asked is on the ticket, not in memory
+            return Scheduler(lambda: loader.load(home / FOLDER, home), FakeGitHub({}), jobs, Reader(), "factory",
+                             jira=lambda: tickets, jira_settings=settings)
+
+        found = {job.issue.key: job.project for job in scheduler().tick() if job.issue}
+        assert found["ABC-1"] == "web" and "XYZ-2" not in found
+        assert found["OPS-1"] == "ops" and "OPS-1" not in jira.thread  # the project that names OPS has it alone
+        assert jira.queries[-1].startswith('labels = "bot" AND statusCategory != Done AND sprint in openSprints() ')
+        assert jira.status["ABC-1"] == "Doing"  # the platform's own [jira.move]
+        [asked] = jira.thread["XYZ-2"]
+        assert "The projects are: ops, shop, web." in to_text(asked["body"])
+
+        jira.say("XYZ-2", "ben", from_markdown("web"))  # not the reporter
+        jira.say("XYZ-2", "dana", from_markdown("the shop, I think"))
+        assert scheduler().tick() == [] and scheduler().tick() == []
+        assert len(jira.thread["XYZ-2"]) == 4  # told once that it is no project's name
+        jira.say("XYZ-2", "dana", from_markdown("Shop."))
+        [job] = scheduler().tick()
+        assert (job.project, job.title) == ("shop", "About XYZ-2")
+
+        jira.tickets[1]["fields"]["labels"].append("project:web")  # a ticket gives one job, whatever happens later
+        assert scheduler().tick() == [] and len(jira.thread["XYZ-2"]) == 5
 
 
 def test_a_job_waiting_for_a_person_is_commented_on_its_issue_once(tmp_path: Path) -> None:

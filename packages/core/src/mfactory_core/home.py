@@ -29,6 +29,7 @@ _KINDS: Final[dict[type, str]] = {
     str: "a string",
     bool: "true or false",
     tuple: "a list of strings",
+    dict: "a table of strings",
 }
 GITIGNORE_TEXT: Final = (
     "# Repositories the platform downloads, Python caches, and the secrets docker-compose.yaml reads.\n"
@@ -75,6 +76,22 @@ class IssuesSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class JiraSettings:
+    """Which Jira tickets become jobs, in any Jira project the ``jira_default`` connection sees. All is optional."""
+
+    enabled: bool = True
+    """False: only a project's own ``jira:`` key makes jobs of tickets."""
+    label: str = ""
+    """The label a ticket needs. Empty: ``[issues] label``."""
+    sprint: str = ""
+    """``open`` takes only tickets in an open sprint, not the backlog. Empty: both."""
+    statuses: tuple[str, ...] = ()
+    """Only tickets in one of these statuses. Empty: in any that is not done."""
+    move: dict[str, str] = field(default_factory=dict)
+    """``[jira.move]``: a step of the pipe, or ``done``, ``rejected`` or ``failed``, to the status its ticket gets."""
+
+
+@dataclass(frozen=True, slots=True)
 class SandboxSettings:
     url: str = "http://mfactory-sandbox:8790"
     """Where the worker reaches the sandbox service. Its bearer token is ``MFACTORY_SANDBOX_TOKEN`` in ``.env``."""
@@ -105,6 +122,7 @@ class PlatformSettings:
     refresh: RefreshSettings = field(default_factory=RefreshSettings)
     connections: ConnectionsSettings = field(default_factory=ConnectionsSettings)
     issues: IssuesSettings = field(default_factory=IssuesSettings)
+    jira: JiraSettings = field(default_factory=JiraSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
     trace: TraceSettings = field(default_factory=TraceSettings)
     prices: dict[str, Price] = field(default_factory=dict)
@@ -175,7 +193,7 @@ def _section(cls: type[Any], table: object, name: str, label: str) -> Any:
         wanted: type = type(known[key])
         if wanted is tuple and isinstance(value, list) and all(isinstance(item, str) for item in value):
             value = tuple(value)  # a TOML array
-        elif type(value) is not wanted:
+        elif type(value) is not wanted or (wanted is dict and not all(isinstance(v, str) for v in value.values())):
             raise HomeError(f"{label}: {name}.{key} must be {_KINDS.get(wanted, wanted.__name__)}, not {value!r}")
         values[key] = value
     return replace(cls(), **values)
@@ -190,6 +208,8 @@ def _parse(text: str, wanted: type, variable: str) -> object:
             return int(text)
         if wanted is tuple:  # comma-separated, as Airflow's list settings are
             return tuple(item.strip() for item in text.split(",") if item.strip())
+        if wanted is dict:
+            raise HomeError(f"{variable}: a table is set in {HOME_FILE}, not in a variable")
     except (KeyError, ValueError):
         raise HomeError(f"{variable} must be {_KINDS[wanted]}, not {text!r}") from None
     return text
@@ -237,6 +257,8 @@ def load_platform_settings(home: Path, env: Mapping[str, str]) -> PlatformSettin
         settings = replace(settings, **{name: _section(sections[name], table, name, HOME_FILE)})
     for name, values in _env_overrides(env, sections).items():
         settings = replace(settings, **{name: replace(getattr(settings, name), **values)})
+    if settings.jira.sprint not in ("", "open"):
+        raise HomeError(f'jira.sprint must be "open" or left out, not {settings.jira.sprint!r}')
     return settings
 
 

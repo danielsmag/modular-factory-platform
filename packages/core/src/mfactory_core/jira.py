@@ -101,6 +101,7 @@ class JiraTicket:
     reporter: str
     """The reporter's account id. Empty when Jira gives none."""
     reporter_name: str
+    labels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,9 +136,10 @@ class JiraTickets(Protocol):
     """What the scheduler reads and writes tickets with."""
 
     def tickets(
-        self, project: str, label: str, *, open_sprint: bool = False, statuses: Sequence[str] = ()
+        self, project: str | None, label: str, *, open_sprint: bool = False, statuses: Sequence[str] = ()
     ) -> list[JiraTicket]:
-        """The project's tickets that have the label and are not done, oldest first."""
+        """The tickets that have the label and are not done, oldest first: of one Jira project, or, for None, of every
+        one the account sees."""
         ...
 
     def comments(self, key: str) -> list[JiraComment]:
@@ -358,9 +360,10 @@ class HttpJiraTickets(_HttpJira):
     """``JiraTickets`` over ``urllib``."""
 
     def tickets(
-        self, project: str, label: str, *, open_sprint: bool = False, statuses: Sequence[str] = ()
+        self, project: str | None, label: str, *, open_sprint: bool = False, statuses: Sequence[str] = ()
     ) -> list[JiraTicket]:
-        clauses: list[str] = [f"project = {_quoted(project)}", f"labels = {_quoted(label)}", "statusCategory != Done"]
+        clauses: list[str] = [] if project is None else [f"project = {_quoted(project)}"]
+        clauses += [f"labels = {_quoted(label)}", "statusCategory != Done"]
         if open_sprint:
             clauses.append("sprint in openSprints()")
         if statuses:
@@ -368,7 +371,7 @@ class HttpJiraTickets(_HttpJira):
         # Newest first, so that past MAX_TICKETS it is the old ones, which have their jobs, that are not read.
         params: dict[str, str] = {
             "jql": f"{' AND '.join(clauses)} ORDER BY created DESC",
-            "fields": "summary,description,reporter",
+            "fields": "summary,description,reporter,labels",
             "maxResults": str(PAGE),
         }
         found: list[JiraTicket] = []
@@ -421,6 +424,7 @@ class HttpJiraTickets(_HttpJira):
             url=f"{self._site}/browse/{key}",
             reporter=str(reporter.get("accountId") or ""),
             reporter_name=str(reporter.get("displayName") or ""),
+            labels=tuple(str(label) for label in fields.get("labels") or []),
         )
 
 

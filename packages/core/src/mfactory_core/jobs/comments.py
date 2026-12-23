@@ -41,10 +41,12 @@ _WHO_ANSWERS: Final[Mapping[IssueSource, str]] = {
 _MENTION: Final = re.compile(r"@(?=[A-Za-z0-9])")
 _ADDRESSED: Final = re.compile(r"/mfactory(?![\w/-])[\s:,]*", re.IGNORECASE)
 _ENDED: Final[dict[str, str]] = {"done": "is done", "rejected": "was rejected", "failed": "failed"}
-_MARKER: Final = re.compile(r"<!-- mfactory (?:job \d+ v\d+ [0-9a-f]+|read \d+) -->")
+_MARKER: Final = re.compile(r"<!-- mfactory (?:job \d+ v\d+ [0-9a-f]+|read \d+|which-project) -->")
 _READ: Final = re.compile(r"<!-- mfactory read (\d+) -->")
-_HIDDEN_LINE: Final = re.compile(r"<!-- (mfactory (?:job|read) .*) -->\s*\Z")
-_SHOWN_LINE: Final = re.compile(r"^(mfactory (?:job \d+ v\d+ \w+|read \d+))\s*\Z", re.MULTILINE)
+_HIDDEN_LINE: Final = re.compile(r"<!-- (mfactory (?:(?:job|read) .*|which-project)) -->\s*\Z")
+_SHOWN_LINE: Final = re.compile(r"^(mfactory (?:job \d+ v\d+ \w+|read \d+|which-project))\s*\Z", re.MULTILINE)
+WHICH_PROJECT: Final = "<!-- mfactory which-project -->"
+"""The marker of the comment that asks which project a Jira ticket is for, before it has a job."""
 
 
 def name_of(project: str, number: int) -> str:

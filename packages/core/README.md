@@ -61,7 +61,7 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
 ## Home repository and projects
 
 The home repository is where a user manages the platform, as `AIRFLOW_HOME` is for Airflow. It holds
-`platform.toml` (`mfactory_core.home`: `[server]`, `[github]`, `[refresh]`, `[issues]`, `[connections]`) and `projects/`, the GitHub
+`platform.toml` (`mfactory_core.home`: `[server]`, `[github]`, `[refresh]`, `[issues]`, `[jira]`, `[connections]`) and `projects/`, the GitHub
 repositories the platform follows. Commands find it by `MFACTORY_HOME`, else the nearest folder upward
 with `platform.toml`. No secret goes in it: it is meant for git.
 
@@ -69,8 +69,9 @@ with `platform.toml`. No secret goes in it: it is meant for git.
 name starting with `_` skipped, a broken file reported while the others load. A subscription has a
 `repo` (`owner/name`; the owner is its org), and optional `description`, `branch`, `tags`, `teams`
 (`org/team-slug`) and `owners` (GitHub usernames), and `issues`: `false` to take no issues from the repository,
-or `{label: name}` for another label than `[issues] label`. `jira` makes jobs of a Jira project's labelled tickets too
-([ADR 0009](../../docs/adr/0009-jira-jobs.md)):
+or `{label: name}` for another label than `[issues] label`. Jira needs nothing here: a labelled ticket of any Jira
+project finds its project ([ADR 0013](../../docs/adr/0013-jira-any-project.md)), by the settings in `[jira]`. A `jira` key is
+for a Jira project that belongs to one project: it takes that one's tickets, with its own settings:
 
 ```yaml
 projects:

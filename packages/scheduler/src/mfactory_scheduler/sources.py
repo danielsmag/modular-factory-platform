@@ -1,7 +1,8 @@
 """Where jobs come from: the trackers whose open, labelled issues become a project's jobs, and that hear how they go.
 
-A ``TicketSource`` answers for one tracker. ``GitHubSource`` reads the project's own repository; ``JiraSource`` reads
-the Jira project its ``jira:`` key names, with the ``jira_default`` connection.
+A ``TicketSource`` answers for one tracker. ``GitHubSource`` reads the project's own repository. ``JiraSource`` reads
+Jira with the ``jira_default`` connection: the tickets of any Jira project (``anywhere``), which ``routing.py`` finds a
+project for, and those of a Jira project that a project's ``jira:`` key names, which are that project's.
 """
 
 import logging
@@ -11,7 +12,8 @@ from typing import Final, Protocol
 
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import GitHubError, GitHubIssues, Issue
-from mfactory_core.jira import JiraError, JiraStatus, JiraTickets
+from mfactory_core.home import JiraSettings
+from mfactory_core.jira import JiraError, JiraStatus, JiraTicket, JiraTickets
 from mfactory_core.jobs import Asked, IssueRef, IssueSource, Outgoing, Ticket
 from mfactory_core.jobs.comments import hidden_marker, marker, render, shown_marker
 from mfactory_core.pipes.graph import END_STATES
@@ -157,10 +159,14 @@ class GitHubSource:
 class JiraSource:
     name: IssueSource = "jira"
 
-    def __init__(self, jira: Callable[[], JiraTickets | None], label: str) -> None:
-        """``jira`` is asked each time, so a connection added in the web is used at once. None: there is none."""
+    def __init__(self, jira: Callable[[], JiraTickets | None], label: str, settings: JiraSettings) -> None:
+        """``jira`` is asked each time, so a connection added in the web is used at once. None: there is none.
+
+        ``label`` is what a ticket needs unless ``settings`` or its project names another.
+        """
         self._jira = jira
-        self._label = label
+        self._label = settings.label or label
+        self._settings = settings
 
     def follows(self, subscription: Subscription) -> bool:
         return subscription.jira is not None
@@ -171,9 +177,20 @@ class JiraSource:
         found = self._client().tickets(
             follow.project, follow.label or self._label, open_sprint=follow.open_sprint, statuses=follow.statuses
         )
-        return [
-            Ticket(IssueRef(t.key, t.url, t.reporter, "jira", t.reporter_name), t.title, t.text) for t in found
-        ]
+        return [ticket_of(ticket) for ticket in found]
+
+    def anywhere(self) -> list[JiraTicket] | None:
+        """The open labelled tickets of every Jira project the account sees, oldest first. None when Jira is not
+        connected, or the settings say to take none."""
+        jira: JiraTickets | None = self._jira() if self._settings.enabled else None
+        if jira is None:
+            return None
+        open_sprint: bool = self._settings.sprint == "open"
+        return jira.tickets(None, self._label, open_sprint=open_sprint, statuses=self._settings.statuses)
+
+    def moves(self, subscription: Subscription) -> Mapping[str, str]:
+        """The status a ticket gets at each step: the project's own ``move``, else the platform's."""
+        return (subscription.jira.move if subscription.jira is not None else {}) or self._settings.move
 
     def write(self, subscription: Subscription, entry: Outgoing, public_url: str) -> int:
         jira: JiraTickets = self._client()
@@ -188,10 +205,16 @@ class JiraSource:
             raise
 
     def replies(self, subscription: Subscription, key: str, asked: Asked) -> list[Reply]:
-        found = self._client().comments(key)
-        return [Reply(c.id, c.author, hidden_marker(c.body), c.author_name) for c in found]
+        return self.thread(key)
 
     def reply(self, subscription: Subscription, key: str, body: str) -> None:
+        self.say(key, body)
+
+    def thread(self, key: str) -> list[Reply]:
+        """The ticket's comments, in the order they were written."""
+        return [Reply(c.id, c.author, hidden_marker(c.body), c.author_name) for c in self._client().comments(key)]
+
+    def say(self, key: str, body: str) -> None:
         self._client().comment(key, shown_marker(body))
 
     def may_command(self, subscription: Subscription, author: str) -> bool:
@@ -201,7 +224,7 @@ class JiraSource:
         status: JiraStatus = self._client().status(issue.key)
         if not status.done:
             return None  # it only left the label, the sprint or the statuses its project follows
-        moves: Mapping[str, str] = subscription.jira.move if subscription.jira is not None else {}
+        moves: Mapping[str, str] = self.moves(subscription)
         if any(_same(status.name, to) for step, to in moves.items() if step not in END_STATES):
             return None  # the platform itself puts tickets of open jobs there
         return Dropped(f"The ticket was moved to {status.name} in Jira, so the job was rejected.")
@@ -245,6 +268,10 @@ class JiraSource:
         if jira is None:
             raise JiraError("Jira is not connected: add a jira_default connection in Settings")
         return jira
+
+
+def ticket_of(found: JiraTicket) -> Ticket:
+    return Ticket(IssueRef(found.key, found.url, found.reporter, "jira", found.reporter_name), found.title, found.text)
 
 
 def _same(status: str, other: str) -> bool:

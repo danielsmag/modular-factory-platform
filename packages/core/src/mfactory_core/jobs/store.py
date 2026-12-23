@@ -147,6 +147,10 @@ class JobStore(Protocol):
         """The comment that asked the job's question at its current step, once it is written on the issue, else None."""
         ...
 
+    def ticketed(self, keys: Sequence[str]) -> set[str]:
+        """Those of the Jira tickets ``keys`` that have a job, in any project."""
+        ...
+
     def unmoved(self, project: str) -> list[Job]:
         """The project's jobs from Jira tickets that moved since ``ticket_moved`` was last told, oldest first."""
         ...
@@ -477,6 +481,14 @@ class PostgresJobStore:
                 (job.id, job.version),
             ).fetchone()
         return None if row is None else Asked(*row)
+
+    def ticketed(self, keys: Sequence[str]) -> set[str]:
+        with self._db() as db:
+            rows = db.execute(
+                f"SELECT DISTINCT issue_key FROM {JOBS_TABLE} WHERE issue_source = 'jira' AND issue_key = ANY(%s)",
+                (list(keys),),
+            ).fetchall()
+        return {row[0] for row in rows}
 
     def unmoved(self, project: str) -> list[Job]:
         with self._db() as db:
