@@ -48,7 +48,7 @@ class Project:
         """``issues``: False takes no issues from the repository; ``{"label": "..."}`` sets the label an issue needs.
 
         ``jira``: the Jira tickets that become jobs, as ``{"project": "ABC"}``, with ``label``, ``sprint`` (``"open"``)
-        and ``from`` (a list of statuses) to narrow them.
+        and ``from`` (a list of statuses) to narrow them, and ``move`` (a pipe's step to a status) to move them.
         """
         for key, value in (("tags", tags), ("teams", teams), ("owners", owners)):
             if isinstance(value, str):

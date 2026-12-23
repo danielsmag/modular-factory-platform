@@ -43,6 +43,8 @@ export type Job = {
   /** Why a running job is not moving (no agent for the step, no model key, a failed run being retried), or why the
    * job's comment on its GitHub issue could not be written. */
   note: string;
+  /** Why the job's Jira ticket did not move with it. The job itself goes on. */
+  issue_note: string;
   attempts: number;
   created_at: string;
   finished_at: string | null;

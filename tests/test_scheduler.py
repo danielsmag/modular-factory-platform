@@ -173,8 +173,10 @@ class FakeJira:
         self.queries: list[str] = []
         self.thread: dict[str, list[dict[str, Any]]] = {}
         self.labels: dict[str, list[str]] = {}
-        self.done: dict[str, str] = {}
-        """The status of each ticket that is done."""
+        self.status: dict[str, str] = {}
+        """Each ticket's status; one that is not here is in Selected."""
+        self.workflow: dict[str, list[str]] = {}
+        """The statuses a ticket can go to from each one."""
         self.edits = 0
         self.refuse: int | None = None
         """When set, writing a comment is answered with this status."""
@@ -191,9 +193,13 @@ class FakeJira:
             assert asked["orderBy"] == "-created"
             found = self.thread.get(key, [])[::-1]
             return {"comments": found[int(asked["startAt"]) :], "total": len(found)}
+        if path.endswith("/transitions"):
+            found = self.workflow.get(self.status.get(key, "Selected"), [])
+            return {"transitions": [{"id": f"to {name}", "name": "Go", "to": {"name": name}} for name in found]}
         if asked["fields"] == "status":
-            category: str = "done" if key in self.done else "new"
-            return {"fields": {"status": {"name": self.done.get(key, "Doing"), "statusCategory": {"key": category}}}}
+            status: str = self.status.get(key, "Selected")
+            category: str = "done" if status in ("Done", "Won't do") else "new"
+            return {"fields": {"status": {"name": status, "statusCategory": {"key": category}}}}
         return {"fields": {"labels": self.labels.get(key, [])}}
 
     def write(self, method: str, path: str, sent: dict[str, Any]) -> dict[str, Any]:
@@ -204,6 +210,9 @@ class FakeJira:
                 [(what, label)] = change.items()
                 assert " " not in label  # as Jira, which refuses it
                 getattr(self.labels.setdefault(key, []), "append" if what == "add" else "remove")(label)
+            return {}
+        if path.endswith("/transitions"):
+            self.status[key] = sent["transition"]["id"].removeprefix("to ")
             return {}
         return self.say(key, "bot", sent["body"])
 
@@ -381,10 +390,64 @@ def test_a_jira_ticket_answers_its_job(tmp_path: Path) -> None:
         jira.tickets = jira.tickets[1:]
         scheduler.tick()
         assert jobs.get(second.id).step == "ask-author"
-        jira.done["ABC-14"] = "Won't do"
+        jira.status["ABC-14"] = "Won't do"
         scheduler.tick()
         assert jobs.get(second.id).status == "rejected"
         assert "moved to Won't do in Jira" in jobs.file(second.id, "ask-author.md").body
+
+
+def test_a_jira_ticket_moves_with_its_job_until_its_pull_request_is_merged(tmp_path: Path) -> None:
+    home: Path = tmp_path / "home"
+    (home / FOLDER).mkdir(parents=True)
+    (home / FOLDER / "followed.yaml").write_text(
+        "projects:\n  shop:\n    repo: acme/shop\n    jira:\n      project: ABC\n"
+        "      move: {build: In Development, review: code review, done: Done}\n"
+    )
+    jira = FakeJira([{"key": "ABC-12", "fields": {"summary": "Printing fails"}}])
+    jira.workflow = {
+        "Selected": ["Cancelled", "In Development"],
+        "In Development": ["Code Review"],
+        "Code Review": ["In Development", "Done"],
+    }
+    github = FakeGitHub({})
+    store = MemoryJobStore()
+    jobs = JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(store))
+    loader = build_project_loader(home)
+    with jira_site(jira) as site:
+        tickets = HttpJiraTickets(JiraAccess(site, "bot@acme.test", "secret"))
+        scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), github, jobs, Reader(), "factory",
+                              jira=lambda: tickets)
+        [job] = scheduler.tick()
+
+        def status_after(*moves: tuple[str, str]) -> str:
+            for step, outcome in moves:
+                jobs.report(job.id, step, outcome)
+            scheduler.tick()
+            return jira.status.get("ABC-12", "Selected")
+
+        assert status_after() == "Selected"  # intake is not in the map
+        to_build = ("intake", "ACCEPT"), ("spec", "DONE"), ("spec-approval", "APPROVE")
+        assert status_after(*to_build) == "In Development"
+        to_review = ("build", "READY"), ("gate", "PASS")
+        assert status_after(*to_review) == "Code Review"
+        assert status_after(("review", "CHANGES")) == "In Development"  # back, as the job goes
+
+        jira.status["ABC-12"] = "Blocked"  # a person drags it, and no transition leads out
+        assert status_after() == "Blocked" and jobs.get(job.id).issue_note == ""
+        assert status_after(*to_review) == "Blocked"
+        stuck = JobService.summary(jobs.get(job.id))
+        assert stuck["issue_note"].endswith("move ABC-12 from Blocked to code review")
+        assert (stuck["note"], stuck["step"]) == ("", "review")  # the job goes on
+
+        jira.status["ABC-12"] = "Code Review"
+        store.rows[job.id] = replace(store.rows[job.id], pr_number=12)
+        github.pulls[("acme/shop", 12)] = PullState(open=False, merged=True, merged_by="noa")
+        assert status_after() == "Code Review" and jobs.get(job.id).step == "review"  # an agent is at work
+        assert status_after(("review", "PASS"), ("approve", "APPROVE")) == "Done"
+        ended = jobs.get(job.id)
+        [merged] = [entry for entry in ended.history if entry.outcome == "MERGED"]
+        assert (ended.status, merged.step, merged.by) == ("done", "ready-to-merge", "github:noa")
+        assert ended.issue_note == ""
 
 
 def test_a_job_waiting_for_a_person_is_commented_on_its_issue_once(tmp_path: Path) -> None:

@@ -53,7 +53,7 @@ OUTBOX_TABLE: Final = "mfactory_job_outbox"
 _COLUMNS: Final = (
     "id, project, pipe, pipe_digest, pipe_declaration, title, text, status, step, step_type, created_at, "
     "taken, history, attempts, note, version, finished_at, number, issue_source, issue_key, issue_url, "
-    "issue_author, issue_author_name, branch, head_sha, pr_number, pr_url"
+    "issue_author, issue_author_name, branch, head_sha, pr_number, pr_url, issue_note"
 )
 _LIMIT: Final = 500
 
@@ -147,6 +147,14 @@ class JobStore(Protocol):
         """The comment that asked the job's question at its current step, once it is written on the issue, else None."""
         ...
 
+    def unmoved(self, project: str) -> list[Job]:
+        """The project's jobs from Jira tickets that moved since ``ticket_moved`` was last told, oldest first."""
+        ...
+
+    def ticket_moved(self, job: Job, note: str = "") -> None:
+        """The job's ticket has been seen to for the move ``job`` was read at. ``note`` says why it did not go along."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class JobStoreState:
@@ -204,7 +212,7 @@ def history_from_json(rows: Sequence[Mapping[str, Any]]) -> tuple[HistoryEntry, 
 def _job(row: Sequence[Any]) -> Job:
     values: list[Any] = list(row)
     values[12] = history_from_json(values[12])  # history
-    number, source, key, url, author, author_name, branch, head_sha, pr_number, pr_url = values[17:]
+    number, source, key, url, author, author_name, branch, head_sha, pr_number, pr_url, issue_note = values[17:]
     issue: IssueRef | None = None if key is None else IssueRef(key, url, author, source, author_name)
     return Job(
         *values[:17],
@@ -214,6 +222,7 @@ def _job(row: Sequence[Any]) -> Job:
         head_sha=head_sha,
         pr_number=pr_number,
         pr_url=pr_url,
+        issue_note=issue_note,
     )
 
 
@@ -468,3 +477,18 @@ class PostgresJobStore:
                 (job.id, job.version),
             ).fetchone()
         return None if row is None else Asked(*row)
+
+    def unmoved(self, project: str) -> list[Job]:
+        with self._db() as db:
+            rows = db.execute(
+                f"""SELECT {_COLUMNS} FROM {JOBS_TABLE}
+                WHERE project = %s AND issue_source = 'jira' AND issue_moved <> version ORDER BY id LIMIT %s""",
+                (project, _LIMIT),
+            ).fetchall()
+        return [_job(row) for row in rows]
+
+    def ticket_moved(self, job: Job, note: str = "") -> None:
+        with self._db() as db:
+            db.execute(
+                f"UPDATE {JOBS_TABLE} SET issue_moved = %s, issue_note = %s WHERE id = %s", (job.version, note, job.id)
+            )

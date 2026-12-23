@@ -63,6 +63,7 @@ def _jira(fields: Mapping[str, Any] | None) -> JiraFollow | None:
         label=fields.get("label"),
         open_sprint=fields.get("sprint") == "open",
         statuses=tuple(fields.get("from", ())),
+        move=dict(fields.get("move", {})),
     )
 
 

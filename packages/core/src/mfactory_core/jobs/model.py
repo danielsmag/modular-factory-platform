@@ -124,6 +124,8 @@ class Job:
     pr_number: int | None = None
     pr_url: str | None = None
     """The pull request the first build opened for ``branch``. None before it, and when the step says ``pr: none``."""
+    issue_note: str = ""
+    """Why the job's Jira ticket did not move with it. Not in ``note``: the job itself goes on."""
 
     @property
     def open(self) -> bool:

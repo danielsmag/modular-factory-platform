@@ -33,6 +33,7 @@ class MemoryJobStore:
         self.claims: dict[int, tuple[str, datetime]] = {}
         self.comments: list[Outgoing] = []
         self.written_comments: dict[int, int | None] = {}  # outbox id -> the comment's id on GitHub
+        self.moved: dict[int, int] = {}  # job id -> the version its ticket was last seen to for
         self._clock = clock
 
     def create(self, job: Job) -> Job | None:
@@ -139,6 +140,17 @@ class MemoryJobStore:
             if here and entry.id in self.written_comments:
                 return Asked(self.written_comments[entry.id], entry.created_at)
         return None
+
+    def unmoved(self, project: str) -> list[Job]:
+        return [
+            job for job in self.rows.values()
+            if job.project == project and job.issue is not None and job.issue.source == "jira"
+            and self.moved.get(job.id) != job.version
+        ]
+
+    def ticket_moved(self, job: Job, note: str = "") -> None:
+        self.moved[job.id] = job.version
+        self.rows[job.id] = replace(self.rows[job.id], issue_note=note)
 
 
 class MemoryTraceStore:

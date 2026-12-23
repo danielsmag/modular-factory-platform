@@ -129,6 +129,8 @@ class PullState:
 
     open: bool
     merged: bool
+    merged_by: str = ""
+    """The login of whoever merged it. Empty while it is not merged, or when GitHub does not say."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -499,7 +501,7 @@ class HttpGitHubClient:
 
     def pull_state(self, repo: str, number: int) -> PullState:
         found: Any = self._json(f"/repos/{repo}/pulls/{number}", repo)
-        return PullState(open=found.get("state") == "open", merged=bool(found.get("merged")))
+        return PullState(found.get("state") == "open", bool(found.get("merged")), _login(found.get("merged_by")) or "")
 
     def create_pull(self, repo: str, *, head: str, base: str, title: str, body: str, draft: bool) -> PullRequest:
         made, _ = self._open(

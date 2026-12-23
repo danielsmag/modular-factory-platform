@@ -23,6 +23,8 @@ it costs.
 - [0010-jira-comments.md](0010-jira-comments.md): a job writes its comments and its status label on its Jira ticket
 - [0011-jira-answers.md](0011-jira-answers.md): the reporter's reply on the ticket answers the job, and anyone who can
   comment answers a maintainer's step with `/mfactory`
+- [0012-jira-moves.md](0012-jira-moves.md): the ticket moves on its board as its job goes, and a merged pull request ends
+  the job
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its
