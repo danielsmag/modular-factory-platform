@@ -15,8 +15,7 @@ Every `[refresh] seconds` (60 by default) it:
    left out. The list is asked with its ETag, so a list that has not changed costs no rate limit. With a
    `jira_default` connection it also lists the labelled tickets of every Jira project
    ([ADR 0013](../../docs/adr/0013-jira-any-project.md)). A ticket goes to the project its label `project:<name>` names, or
-   to the only one there is; else the scheduler asks on the ticket, and the reporter replies with a name. A project's
-   `jira:` key takes one Jira project's tickets for itself ([ADR 0009](../../docs/adr/0009-jira-jobs.md)). The comments, the status label and the
+   to the only one there is; else the scheduler asks on the ticket, and the reporter replies with a name. The comments, the status label and the
    answers below work on tickets too ([ADR 0010](../../docs/adr/0010-jira-comments.md),
    [ADR 0011](../../docs/adr/0011-jira-answers.md));
 4. **makes the jobs that are missing**, on the project's default pipe: `JobService.create_from_issue`, which numbers
@@ -42,8 +41,7 @@ Every `[refresh] seconds` (60 by default) it:
    An answer written on GitHub or Jira reaches an agent inside a fence, marked as data;
 7. **follows each open job's pull request.** Closed without merging, it ends the job. Merged on GitHub, the job takes
    `MERGED` at the first person's step it is in, by whoever merged;
-8. **shows where each job is**: a label on its issue, and on Jira, by `[jira.move]` or a project's `jira: {move: ...}`,
-   the ticket's status. The ticket is moved once each time its job enters a named step, by a transition its workflow allows. One that
+8. **shows where each job is**: a label on its issue, and on Jira, by `[jira.move]`, the ticket's status. The ticket is moved once each time its job enters a named step, by a transition its workflow allows. One that
    cannot move stays, and the job's page says why ([ADR 0012](../../docs/adr/0012-jira-moves.md)).
 
 An issue gives one job, ever, so a second poll, a second copy, or a label taken off and put on again makes nothing.
@@ -64,7 +62,7 @@ the image). It has no health check and no port.
 | File | What |
 | --- | --- |
 | `scheduler.py` | `Scheduler`: one `tick` (the jobs that are missing, the comments that are due, then the answers), and the loop that ticks while the lock is held |
-| `sources.py` | `TicketSource`: a tracker's open labelled issues, the replies on them, and the comments and status label a job writes there. `GitHubSource` and `JiraSource`, which also moves tickets |
+| `sources.py` | `TicketSource`: the replies on a job's issue, and the comments and status label a job writes there. `GitHubSource` and `JiraSource` also list the open labelled issues, and `JiraSource` moves tickets |
 | `routing.py` | `TicketRouter`: which project a Jira ticket is for, by its label or by asking on it |
 | `replies.py` | `AgentReplyReader`: asks the `read-reply` agent what a maintainer's reply means |
 | `lock.py` | `AdvisoryLock`: the session-level lock, taken again if the connection is lost |

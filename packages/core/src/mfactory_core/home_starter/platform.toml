@@ -32,7 +32,7 @@ schema = 1
 # With a jira_default connection (Settings > Connections), a ticket labelled "factory" becomes a job, in any Jira project
 # that account sees. It goes to the only project in projects/, or to the one its label project:<name> names; else the
 # platform asks on the ticket. Everything here is optional.
-# enabled = true      # false: only a project's own `jira:` key takes tickets
+# enabled = true      # false: no ticket becomes a job; the Board still shows Jira
 # label = "factory"   # default: [issues] label
 # sprint = "open"     # only tickets in an open sprint, not the backlog (Scrum)
 # statuses = ["Selected for Development"]   # only tickets in these statuses (Kanban)

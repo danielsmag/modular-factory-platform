@@ -1,12 +1,12 @@
-"""Where jobs come from: the trackers whose open, labelled issues become a project's jobs, and that hear how they go.
+"""Where jobs come from: the trackers whose open, labelled issues become jobs, and that hear how the jobs go.
 
-A ``TicketSource`` answers for one tracker. ``GitHubSource`` reads the project's own repository. ``JiraSource`` reads
-Jira with the ``jira_default`` connection: the tickets of any Jira project (``anywhere``), which ``routing.py`` finds a
-project for, and those of a Jira project that a project's ``jira:`` key names, which are that project's.
+A ``TicketSource`` is what a job needs of the tracker its issue is in. How issues are listed differs: ``GitHubSource``
+reads one project's own repository, and ``JiraSource`` every Jira project the ``jira_default`` connection sees, as a
+ticket belongs to no project until ``routing.py`` finds it one.
 """
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final, Protocol
 
@@ -17,7 +17,7 @@ from mfactory_core.jira import JiraError, JiraStatus, JiraTicket, JiraTickets
 from mfactory_core.jobs import Asked, IssueRef, IssueSource, Outgoing, Ticket
 from mfactory_core.jobs.comments import hidden_marker, marker, render, shown_marker
 from mfactory_core.pipes.graph import END_STATES
-from mfactory_core.projects import JiraFollow, Subscription
+from mfactory_core.projects import Subscription
 
 log = logging.getLogger("mfactory.scheduler")
 
@@ -56,17 +56,6 @@ class TicketSource(Protocol):
     @property
     def name(self) -> IssueSource: ...
 
-    def follows(self, subscription: Subscription) -> bool:
-        """True when the project takes jobs from this tracker."""
-        ...
-
-    def tickets(self, subscription: Subscription) -> list[Ticket]:
-        """The project's open labelled issues, the oldest first, so job numbers follow the order they were opened in.
-
-        Raises FactoryError when they cannot be read now.
-        """
-        ...
-
     def write(self, subscription: Subscription, entry: Outgoing, public_url: str) -> int:
         """Write the comment, unless the issue already has it: a try that wrote it and then failed to say so.
 
@@ -103,10 +92,11 @@ class GitHubSource:
         self._github = github
         self._label = label
 
-    def follows(self, subscription: Subscription) -> bool:
-        return subscription.issues
-
     def tickets(self, subscription: Subscription) -> list[Ticket]:
+        """The repository's open labelled issues, the oldest first, so job numbers follow the order they were opened in.
+
+        Raises GitHubError when they cannot be read now.
+        """
         issues: list[Issue] = self._github.issues(subscription.repo, subscription.issue_label or self._label)
         return [
             Ticket(IssueRef(str(issue.number), issue.url, issue.author), issue.title, issue.body)
@@ -162,35 +152,20 @@ class JiraSource:
     def __init__(self, jira: Callable[[], JiraTickets | None], label: str, settings: JiraSettings) -> None:
         """``jira`` is asked each time, so a connection added in the web is used at once. None: there is none.
 
-        ``label`` is what a ticket needs unless ``settings`` or its project names another.
+        ``label`` is what a ticket needs unless ``settings`` names another, and ``settings.move`` is where it moves.
         """
         self._jira = jira
         self._label = settings.label or label
         self._settings = settings
 
-    def follows(self, subscription: Subscription) -> bool:
-        return subscription.jira is not None
-
-    def tickets(self, subscription: Subscription) -> list[Ticket]:
-        follow: JiraFollow | None = subscription.jira
-        assert follow is not None  # follows() said so
-        found = self._client().tickets(
-            follow.project, follow.label or self._label, open_sprint=follow.open_sprint, statuses=follow.statuses
-        )
-        return [ticket_of(ticket) for ticket in found]
-
-    def anywhere(self) -> list[JiraTicket] | None:
+    def tickets(self) -> list[JiraTicket] | None:
         """The open labelled tickets of every Jira project the account sees, oldest first. None when Jira is not
         connected, or the settings say to take none."""
         jira: JiraTickets | None = self._jira() if self._settings.enabled else None
         if jira is None:
             return None
         open_sprint: bool = self._settings.sprint == "open"
-        return jira.tickets(None, self._label, open_sprint=open_sprint, statuses=self._settings.statuses)
-
-    def moves(self, subscription: Subscription) -> Mapping[str, str]:
-        """The status a ticket gets at each step: the project's own ``move``, else the platform's."""
-        return (subscription.jira.move if subscription.jira is not None else {}) or self._settings.move
+        return jira.tickets(self._label, open_sprint=open_sprint, statuses=self._settings.statuses)
 
     def write(self, subscription: Subscription, entry: Outgoing, public_url: str) -> int:
         jira: JiraTickets = self._client()
@@ -223,9 +198,8 @@ class JiraSource:
     def dropped(self, subscription: Subscription, issue: IssueRef) -> Dropped | None:
         status: JiraStatus = self._client().status(issue.key)
         if not status.done:
-            return None  # it only left the label, the sprint or the statuses its project follows
-        moves: Mapping[str, str] = self.moves(subscription)
-        if any(_same(status.name, to) for step, to in moves.items() if step not in END_STATES):
+            return None  # it only left the label, the sprint or the statuses the settings name
+        if any(_same(status.name, to) for step, to in self._settings.move.items() if step not in END_STATES):
             return None  # the platform itself puts tickets of open jobs there
         return Dropped(f"The ticket was moved to {status.name} in Jira, so the job was rejected.")
 

@@ -13,7 +13,6 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any, Final, Protocol
 
 from mfactory_core.adf import from_markdown, to_text
@@ -113,7 +112,6 @@ class JiraComment:
     """The account id of who wrote it. Empty when Jira gives none."""
     author_name: str
     body: str
-    created_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,11 +133,8 @@ class JiraTransition:
 class JiraTickets(Protocol):
     """What the scheduler reads and writes tickets with."""
 
-    def tickets(
-        self, project: str | None, label: str, *, open_sprint: bool = False, statuses: Sequence[str] = ()
-    ) -> list[JiraTicket]:
-        """The tickets that have the label and are not done, oldest first: of one Jira project, or, for None, of every
-        one the account sees."""
+    def tickets(self, label: str, *, open_sprint: bool = False, statuses: Sequence[str] = ()) -> list[JiraTicket]:
+        """The tickets that have the label and are not done, oldest first, of every Jira project the account sees."""
         ...
 
     def comments(self, key: str) -> list[JiraComment]:
@@ -359,11 +354,8 @@ class HttpJiraBoards(_HttpJira):
 class HttpJiraTickets(_HttpJira):
     """``JiraTickets`` over ``urllib``."""
 
-    def tickets(
-        self, project: str | None, label: str, *, open_sprint: bool = False, statuses: Sequence[str] = ()
-    ) -> list[JiraTicket]:
-        clauses: list[str] = [] if project is None else [f"project = {_quoted(project)}"]
-        clauses += [f"labels = {_quoted(label)}", "statusCategory != Done"]
+    def tickets(self, label: str, *, open_sprint: bool = False, statuses: Sequence[str] = ()) -> list[JiraTicket]:
+        clauses: list[str] = [f"labels = {_quoted(label)}", "statusCategory != Done"]
         if open_sprint:
             clauses.append("sprint in openSprints()")
         if statuses:
@@ -435,7 +427,6 @@ def _comment(row: dict[str, Any]) -> JiraComment:
         author=str(author.get("accountId") or ""),
         author_name=str(author.get("displayName") or ""),
         body=to_text(row.get("body")),
-        created_at=datetime.fromisoformat(row["created"]),
     )
 
 

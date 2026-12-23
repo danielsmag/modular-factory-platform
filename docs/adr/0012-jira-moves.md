@@ -1,6 +1,6 @@
 # 0012: The Jira ticket moves with its job
 
-- Status: accepted, 2026-12-23
+- Status: accepted, 2026-12-23; `move` is in `platform.toml` since [0013](0013-jira-any-project.md)
 - Decides: how a job moves its Jira ticket on the board, and how a job learns that its pull request was merged. Builds on
   [0009](0009-jira-jobs.md); changes point 4 of [0011](0011-jira-answers.md).
 

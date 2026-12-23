@@ -1,6 +1,6 @@
 # 0009: Labelled Jira tickets become jobs
 
-- Status: accepted, 2026-12-23
+- Status: accepted, 2026-12-23; the `jira:` key of a project was replaced by [0013](0013-jira-any-project.md)
 - Decides: how a Jira ticket becomes a job. Extends [0002](0002-issue-jobs.md), which does it for GitHub issues.
 
 ## Context

@@ -24,23 +24,6 @@ class ProjectNotFoundError(ProjectError):
 
 
 @dataclass(frozen=True, slots=True)
-class JiraFollow:
-    """Which Jira tickets become a project's jobs: open ones of ``project`` with the label."""
-
-    project: str
-    """The Jira project's key, such as ``ABC``."""
-    label: str | None = None
-    """The label a ticket needs. None: the platform's ``[issues] label``."""
-    open_sprint: bool = False
-    """True: only tickets in an open sprint, not the backlog."""
-    statuses: tuple[str, ...] = ()
-    """Only tickets in one of these statuses. Empty: in any that is not done."""
-    move: Mapping[str, str] = field(default_factory=dict)
-    """The status a ticket gets when its job enters a step, or ends: ``{"build": "In Development"}``. At a step that is
-    not here the ticket stays where it is."""
-
-
-@dataclass(frozen=True, slots=True)
 class Subscription:
     name: str
     repo: str
@@ -59,8 +42,6 @@ class Subscription:
     """False: no issue of this repository becomes a job."""
     issue_label: str | None = None
     """The label an issue needs to become a job. None: the platform's ``[issues] label``."""
-    jira: JiraFollow | None = None
-    """The Jira tickets that become jobs too. None: no ticket does."""
     bundle: str | None = None
     """The bundle that declares it. None: a file in ``projects/``."""
 

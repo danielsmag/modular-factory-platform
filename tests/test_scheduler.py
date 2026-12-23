@@ -17,7 +17,7 @@ from mfactory_agents import AgentLoader, AgentResult, AgentSpec
 from mfactory_connections import ConnectionsState, ModelKeys
 from mfactory_core.adf import from_markdown, to_text
 from mfactory_core.github import Comment, GitHubError, Issue, PullState
-from mfactory_core.home import load_platform_settings
+from mfactory_core.home import JiraSettings, load_platform_settings
 from mfactory_core.jira import HttpJiraTickets, JiraAccess
 from mfactory_core.jobs import JobService, JobStoreState, input_text
 from mfactory_core.pipes import Pipeline, load_pipes
@@ -167,7 +167,7 @@ def test_labelled_issues_become_numbered_jobs_once(tmp_path: Path) -> None:
 
 
 class FakeJira:
-    """What a Jira on this machine holds, served by ``jira_site``. Of the JQL it goes by the project only."""
+    """What a Jira on this machine holds, served by ``jira_site``. It keeps the JQL and leaves filtering to Jira."""
 
     def __init__(self, tickets: list[dict[str, Any]]) -> None:
         self.tickets = tickets
@@ -187,10 +187,8 @@ class FakeJira:
             assert "description" in asked["fields"]
             self.queries.append(asked["jql"])
             at: int = int(asked.get("nextPageToken", 0))
-            of: str = asked["jql"].split('"')[1] + "-" if asked["jql"].startswith("project = ") else ""
-            found = [ticket for ticket in self.tickets if ticket["key"].startswith(of)]
-            more: bool = at + 1 < len(found)
-            return {"issues": found[at : at + 1]} | ({"nextPageToken": str(at + 1)} if more else {})
+            more: bool = at + 1 < len(self.tickets)
+            return {"issues": self.tickets[at : at + 1]} | ({"nextPageToken": str(at + 1)} if more else {})
         key: str = path.split("/")[5]
         if path.endswith("/comment"):
             assert asked["orderBy"] == "-created"
@@ -266,8 +264,6 @@ def test_labelled_jira_tickets_become_jobs_once_and_nothing_goes_to_github(tmp_p
     (home / FOLDER).mkdir(parents=True)
     (home / FOLDER / "followed.yaml").write_text(
         "projects:\n  shop:\n    repo: acme/shop\n    issues: false\n"
-        '    jira: {project: ABC, sprint: open, from: ["Ready \\"now\\""]}\n'
-        "  copy:\n    repo: acme/copy\n    jira: {project: ABC}\n"
     )
     steps = {"type": "bulletList", "content": [
         {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Print page 2"}]}]}
@@ -283,16 +279,17 @@ def test_labelled_jira_tickets_become_jobs_once_and_nothing_goes_to_github(tmp_p
     jobs = JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(store))
     loader = build_project_loader(home)
     projects = loader.load(home / FOLDER, home)
-    assert "same tickets of Jira project ABC" in projects.problems[0]  # a ticket makes a job in one project only
+    settings = JiraSettings(sprint="open", statuses=('Ready "now"',))
     with jira_site(jira) as site:
         tickets = HttpJiraTickets(JiraAccess(site, "bot@acme.test", "secret"))
-        scheduler = Scheduler(lambda: projects, github, jobs, Reader(), "factory", jira=lambda: tickets)
+        scheduler = Scheduler(lambda: projects, github, jobs, Reader(), "factory", jira=lambda: tickets,
+                              jira_settings=settings)
         first, second = scheduler.tick()
         jobs.report(first.id, "intake", "NEEDS-INFO", "Which browser?")
         assert scheduler.tick() == [] and len(store.rows) == 2  # a second poll makes nothing
 
     assert jira.queries[0] == (
-        'project = "ABC" AND labels = "factory" AND statusCategory != Done AND sprint in openSprints() '
+        'labels = "factory" AND statusCategory != Done AND sprint in openSprints() '
         'AND status in ("Ready \\"now\\"") ORDER BY created DESC'
     )
     issue = JobService.summary(first)["issue"]
@@ -306,7 +303,7 @@ def test_labelled_jira_tickets_become_jobs_once_and_nothing_goes_to_github(tmp_p
 def test_a_jira_ticket_gets_the_jobs_comment_and_status_label_once(tmp_path: Path) -> None:
     home: Path = tmp_path / "home"
     (home / FOLDER).mkdir(parents=True)
-    (home / FOLDER / "followed.yaml").write_text("projects:\n  shop:\n    repo: acme/shop\n    jira: {project: ABC}\n")
+    (home / FOLDER / "followed.yaml").write_text("projects:\n  shop:\n    repo: acme/shop\n")
     jira = FakeJira([{"key": "ABC-12", "fields": {"summary": "Printing fails"}}])
     jira.labels["ABC-12"] = ["factory", "ui"]
     store = MemoryJobStore()
@@ -344,7 +341,7 @@ def test_a_jira_ticket_gets_the_jobs_comment_and_status_label_once(tmp_path: Pat
 def test_a_jira_ticket_answers_its_job(tmp_path: Path) -> None:
     home: Path = tmp_path / "home"
     (home / FOLDER).mkdir(parents=True)
-    (home / FOLDER / "followed.yaml").write_text("projects:\n  shop:\n    repo: acme/shop\n    jira: {project: ABC}\n")
+    (home / FOLDER / "followed.yaml").write_text("projects:\n  shop:\n    repo: acme/shop\n")
     dana = {"accountId": "dana", "displayName": "Dana"}
     jira = FakeJira([
         {"key": key, "fields": {"summary": "Printing fails", "reporter": dana}} for key in ("ABC-14", "ABC-12")
@@ -402,10 +399,8 @@ def test_a_jira_ticket_answers_its_job(tmp_path: Path) -> None:
 def test_a_jira_ticket_moves_with_its_job_until_its_pull_request_is_merged(tmp_path: Path) -> None:
     home: Path = tmp_path / "home"
     (home / FOLDER).mkdir(parents=True)
-    (home / FOLDER / "followed.yaml").write_text(
-        "projects:\n  shop:\n    repo: acme/shop\n    jira:\n      project: ABC\n"
-        "      move: {build: In Development, review: code review, done: Done}\n"
-    )
+    (home / FOLDER / "followed.yaml").write_text("projects:\n  shop:\n    repo: acme/shop\n")
+    settings = JiraSettings(move={"build": "In Development", "review": "code review", "done": "Done"})
     jira = FakeJira([{"key": "ABC-12", "fields": {"summary": "Printing fails"}}])
     jira.workflow = {
         "Selected": ["Cancelled", "In Development"],
@@ -419,7 +414,7 @@ def test_a_jira_ticket_moves_with_its_job_until_its_pull_request_is_merged(tmp_p
     with jira_site(jira) as site:
         tickets = HttpJiraTickets(JiraAccess(site, "bot@acme.test", "secret"))
         scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), github, jobs, Reader(), "factory",
-                              jira=lambda: tickets)
+                              jira=lambda: tickets, jira_settings=settings)
         [job] = scheduler.tick()
 
         def status_after(*moves: tuple[str, str]) -> str:
@@ -458,7 +453,6 @@ def test_a_labelled_ticket_of_any_jira_project_finds_its_project(tmp_path: Path)
     (home / FOLDER).mkdir(parents=True)
     (home / FOLDER / "followed.yaml").write_text(
         "projects:\n  shop: {repo: acme/shop}\n  web: {repo: acme/web, issues: false}\n"
-        "  ops: {repo: acme/ops, jira: {project: OPS, label: run}}\n"
     )
     (home / "platform.toml").write_text(
         'schema = 1\n[jira]\nlabel = "bot"\nsprint = "open"\n[jira.move]\nintake = "Doing"\n'
@@ -469,7 +463,7 @@ def test_a_labelled_ticket_of_any_jira_project_finds_its_project(tmp_path: Path)
         dana = {"accountId": "dana", "displayName": "Dana"}
         return {"key": key, "fields": {"summary": f"About {key}", "reporter": dana, "labels": ["bot", *labels]}}
 
-    jira = FakeJira([ticket("OPS-1"), ticket("XYZ-2"), ticket("ABC-1", "project:Web")])
+    jira = FakeJira([ticket("XYZ-2"), ticket("ABC-1", "project:Web")])
     jira.workflow = {"Selected": ["Doing"]}
     jobs = JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(MemoryJobStore()))
     loader = build_project_loader(home)
@@ -482,11 +476,10 @@ def test_a_labelled_ticket_of_any_jira_project_finds_its_project(tmp_path: Path)
 
         found = {job.issue.key: job.project for job in scheduler().tick() if job.issue}
         assert found["ABC-1"] == "web" and "XYZ-2" not in found
-        assert found["OPS-1"] == "ops" and "OPS-1" not in jira.thread  # the project that names OPS has it alone
         assert jira.queries[-1].startswith('labels = "bot" AND statusCategory != Done AND sprint in openSprints() ')
         assert jira.status["ABC-1"] == "Doing"  # the platform's own [jira.move]
         [asked] = jira.thread["XYZ-2"]
-        assert "The projects are: ops, shop, web." in to_text(asked["body"])
+        assert "The projects are: shop, web." in to_text(asked["body"])
 
         jira.say("XYZ-2", "ben", from_markdown("web"))  # not the reporter
         jira.say("XYZ-2", "dana", from_markdown("the shop, I think"))
@@ -496,7 +489,7 @@ def test_a_labelled_ticket_of_any_jira_project_finds_its_project(tmp_path: Path)
         [job] = scheduler().tick()
         assert (job.project, job.title) == ("shop", "About XYZ-2")
 
-        jira.tickets[1]["fields"]["labels"].append("project:web")  # a ticket gives one job, whatever happens later
+        jira.tickets[0]["fields"]["labels"].append("project:web")  # a ticket gives one job, whatever happens later
         assert scheduler().tick() == [] and len(jira.thread["XYZ-2"]) == 5
 
 

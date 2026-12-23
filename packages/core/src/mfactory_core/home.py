@@ -80,7 +80,7 @@ class JiraSettings:
     """Which Jira tickets become jobs, in any Jira project the ``jira_default`` connection sees. All is optional."""
 
     enabled: bool = True
-    """False: only a project's own ``jira:`` key makes jobs of tickets."""
+    """False: no ticket becomes a job, for a connection that is there only for the Board."""
     label: str = ""
     """The label a ticket needs. Empty: ``[issues] label``."""
     sprint: str = ""
