@@ -10,10 +10,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 from mfactory_core.dashboard import DashboardSource
-from mfactory_core.github import Issue
 from mfactory_core.jobs.engine import by_a_person, move, outcomes, pr_closed, start
 from mfactory_core.jobs.inputs import input_text, latest_files
-from mfactory_core.jobs.model import IssueRef, Job, JobConflictError, JobFile, JobNotFoundError
+from mfactory_core.jobs.model import Job, JobConflictError, JobFile, JobNotFoundError, Ticket
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, history_to_json
 from mfactory_core.jobs.trace import Run, TraceEvent
 from mfactory_core.pipes.model import Pipeline
@@ -44,15 +43,14 @@ class JobService:
         assert created is not None  # only a job from an issue can be refused
         return created
 
-    def create_from_issue(self, project: str, pipe: str | None, issue: Issue) -> Job | None:
-        """A job from a GitHub issue, with its text copied now. None when the issue already has a job.
+    def create_from_issue(self, project: str, pipe: str | None, ticket: Ticket) -> Job | None:
+        """A job from a GitHub issue or a Jira ticket, with its text copied now. None when it already has a job.
 
         Raises what ``create`` raises. Later edits to the issue do not change the job.
         """
-        ref = IssueRef(issue.number, issue.url, issue.author)
         pipeline: Pipeline = self._source.pipeline(project, pipe)
-        title: str = issue.title.strip() or f"Issue #{issue.number}"
-        return self.store.create(start(pipeline, project=project, title=title, text=issue.body, issue=ref))
+        title: str = ticket.title.strip() or f"Issue {ticket.ref.key}"
+        return self.store.create(start(pipeline, project=project, title=title, text=ticket.text, issue=ticket.ref))
 
     def get(self, job_id: int) -> Job:
         job: Job | None = self.store.get(job_id)
@@ -132,7 +130,14 @@ class JobService:
             "number": job.number,
             "issue": None
             if job.issue is None
-            else {"number": job.issue.number, "url": job.issue.url, "author": job.issue.author},
+            else {
+                "source": job.issue.source,
+                "key": job.issue.key,
+                "number": job.issue.number,
+                "url": job.issue.url,
+                "author": job.issue.author,
+                "author_name": job.issue.author_name,
+            },
             "project": job.project,
             "pipe": job.pipe,
             "title": job.title,

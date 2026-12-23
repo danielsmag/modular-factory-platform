@@ -52,8 +52,8 @@ NUMBERS_TABLE: Final = "mfactory_job_numbers"
 OUTBOX_TABLE: Final = "mfactory_job_outbox"
 _COLUMNS: Final = (
     "id, project, pipe, pipe_digest, pipe_declaration, title, text, status, step, step_type, created_at, "
-    "taken, history, attempts, note, version, finished_at, number, issue_number, issue_url, issue_author, "
-    "branch, head_sha, pr_number, pr_url"
+    "taken, history, attempts, note, version, finished_at, number, issue_source, issue_key, issue_url, "
+    "issue_author, issue_author_name, branch, head_sha, pr_number, pr_url"
 )
 _LIMIT: Final = 500
 
@@ -202,8 +202,8 @@ def history_from_json(rows: Sequence[Mapping[str, Any]]) -> tuple[HistoryEntry, 
 def _job(row: Sequence[Any]) -> Job:
     values: list[Any] = list(row)
     values[12] = history_from_json(values[12])  # history
-    number, issue_number, issue_url, issue_author, branch, head_sha, pr_number, pr_url = values[17:]
-    issue: IssueRef | None = None if issue_number is None else IssueRef(issue_number, issue_url, issue_author)
+    number, source, key, url, author, author_name, branch, head_sha, pr_number, pr_url = values[17:]
+    issue: IssueRef | None = None if key is None else IssueRef(key, url, author, source, author_name)
     return Job(
         *values[:17],
         number=number,
@@ -240,7 +240,8 @@ class PostgresJobStore:
         issue: IssueRef | None = job.issue
         with self._db() as db:
             if issue is not None and db.execute(
-                f"SELECT 1 FROM {JOBS_TABLE} WHERE project = %s AND issue_number = %s", (job.project, issue.number)
+                f"SELECT 1 FROM {JOBS_TABLE} WHERE project = %s AND issue_source = %s AND issue_key = %s",
+                (job.project, issue.source, issue.key),
             ).fetchone():
                 return None
             # The number and the job are one transaction, so a job that is not stored does not use up a number.
@@ -254,8 +255,9 @@ class PostgresJobStore:
                 row = db.execute(
                     f"""INSERT INTO {JOBS_TABLE} (project, pipe, pipe_digest, pipe_declaration, title, text, status,
                     step, step_type, created_at, taken, history, attempts, note, version, finished_at, number,
-                    issue_number, issue_url, issue_author)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s, %s, %s)
+                    issue_source, issue_key, issue_number, issue_url, issue_author, issue_author_name)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s, %s, %s, %s, %s,
+                    %s)
                     RETURNING id""",
                     (
                         job.project,
@@ -274,9 +276,12 @@ class PostgresJobStore:
                         job.note,
                         job.finished_at,
                         numbered[0],
+                        issue.source if issue else None,
+                        issue.key if issue else None,
                         issue.number if issue else None,
                         issue.url if issue else None,
                         issue.author if issue else None,
+                        issue.author_name if issue else "",
                     ),
                 ).fetchone()
             except UniqueViolation:

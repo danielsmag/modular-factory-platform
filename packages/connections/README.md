@@ -83,6 +83,9 @@ The platform reads followed GitHub repositories with the `github_default` connec
 one, looked up before each request, so a change in the web applies at once. Without it, the token
 comes from `MFACTORY_GITHUB_TOKEN`, `GITHUB_TOKEN` or `gh auth token`.
 
+The Board's Jira block and the jobs made from Jira tickets use `jira_default`: a Jira Cloud site, an account's email and its
+API token. The account needs *Browse projects* on each Jira project it reads.
+
 `github_default` is a `github` connection (a token) or a `github_app` connection. Some organizations
 allow GitHub Apps but not personal tokens; the App signs in as itself, and what it does shows as
 `<app>[bot]`. Once, in GitHub: Organization settings (or, for a personal account, your own Settings) →

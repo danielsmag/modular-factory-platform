@@ -91,10 +91,10 @@ def was_read(body: str) -> int | None:
 def due(job: Job, files: Iterable[JobFile]) -> tuple[str, str] | None:
     """The ``(kind, text)`` of the comment this job owes its issue now, or None.
 
-    A job made from an issue owes one when it is at a human step (``ask``) and when it has ended. ``files`` are every
-    file of the job, the ones written by this move included.
+    A job made from a GitHub issue owes one when it is at a human step (``ask``) and when it has ended. ``files`` are
+    every file of the job, the ones written by this move included.
     """
-    if job.issue is None:
+    if job.issue is None or job.issue.source != "github":  # nothing writes on a Jira ticket yet
         return None
     if job.status == "waiting":
         return "ask", _waiting(job, list(files))

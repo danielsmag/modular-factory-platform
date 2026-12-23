@@ -37,9 +37,10 @@ class MemoryJobStore:
 
     def create(self, job: Job) -> Job | None:
         if job.issue is not None and any(
-            j.project == job.project and j.issue and j.issue.number == job.issue.number for j in self.rows.values()
+            j.project == job.project and j.issue and (j.issue.source, j.issue.key) == (job.issue.source, job.issue.key)
+            for j in self.rows.values()
         ):
-            return None  # as the unique index on (project, issue_number)
+            return None  # as the unique index on (project, issue_source, issue_key)
         number: int = 1 + sum(1 for j in self.rows.values() if j.project == job.project)
         job = replace(job, id=len(self.rows) + 1, number=number, version=1)
         self.rows[job.id] = job
@@ -70,7 +71,7 @@ class MemoryJobStore:
             number: int = len(self.comments) + 1
             self.comments.append(
                 Outgoing(number, job.id, job.version, owed[0], owed[1], f"token{number}", job.project, job.number,
-                         job.issue.number, self._clock())
+                         int(job.issue.key), self._clock())
             )
 
     def outbox(self, limit: int = 50) -> list[Outgoing]:

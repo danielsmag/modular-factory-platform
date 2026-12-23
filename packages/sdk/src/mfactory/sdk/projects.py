@@ -7,6 +7,7 @@ A file in the home repository's ``projects/`` folder creates ``Project`` objects
     Project("acme/payments-api", tags=["backend", "pci"], teams=["acme/payments"], owners=["dana"])
     Project("acme/docs", issues=False)                       # no issue of it becomes a job
     Project("acme/ops", issues={"label": "needs-factory"})   # another label than the platform's
+    Project("acme/shop", jira={"project": "ABC"})            # labelled Jira tickets become jobs too
 
     for name in ("web", "admin"):
         Project(f"acme/{name}", tags=["frontend"], teams=["acme/web"], owners=["noa"])
@@ -42,8 +43,13 @@ class Project:
         teams: Sequence[str] = (),
         owners: Sequence[str] = (),
         issues: bool | Mapping[str, str] = True,
+        jira: Mapping[str, Any] | None = None,
     ) -> None:
-        """``issues``: False takes no issues from the repository; ``{"label": "..."}`` sets the label an issue needs."""
+        """``issues``: False takes no issues from the repository; ``{"label": "..."}`` sets the label an issue needs.
+
+        ``jira``: the Jira tickets that become jobs, as ``{"project": "ABC"}``, with ``label``, ``sprint`` (``"open"``)
+        and ``from`` (a list of statuses) to narrow them.
+        """
         for key, value in (("tags", tags), ("teams", teams), ("owners", owners)):
             if isinstance(value, str):
                 raise ProjectDefinitionError(f'{key} must be a list, as {key}=["{value}"]')
@@ -55,6 +61,7 @@ class Project:
         self.teams: tuple[str, ...] = tuple(teams)
         self.owners: tuple[str, ...] = tuple(owners)
         self.issues: bool | Mapping[str, str] = issues
+        self.jira: Mapping[str, Any] | None = jira
         registry: _Registry | None = _REGISTRY.get()
         if registry is not None:
             registry.add(self)
@@ -71,6 +78,8 @@ class Project:
                 out[key] = list(getattr(self, key))
         if self.issues is not True:
             out["issues"] = self.issues if self.issues is False else dict(self.issues)
+        if self.jira is not None:
+            out["jira"] = dict(self.jira)
         return out
 
     def __repr__(self) -> str:

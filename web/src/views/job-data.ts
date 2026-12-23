@@ -12,8 +12,16 @@ const enc = encodeURIComponent;
 export { ApiError };
 export type { Slot };
 export type Status = "running" | "waiting" | "done" | "rejected" | "failed";
-/** The GitHub issue a job was made from. */
-export type IssueRef = { number: number; url: string; author: string };
+/** The GitHub issue or Jira ticket a job was made from. */
+export type IssueRef = {
+  source: "github" | "jira";
+  /** `12` on GitHub, `ABC-12` in Jira. */
+  key: string;
+  url: string;
+  /** A GitHub login, or a Jira account id: show `author_name` when there is one. */
+  author: string;
+  author_name: string;
+};
 /** The pull request a build opened for the job's branch. */
 export type PullRef = { number: number; url: string };
 export type Job = {

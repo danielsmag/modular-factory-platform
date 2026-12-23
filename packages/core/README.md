@@ -69,7 +69,22 @@ with `platform.toml`. No secret goes in it: it is meant for git.
 name starting with `_` skipped, a broken file reported while the others load. A subscription has a
 `repo` (`owner/name`; the owner is its org), and optional `description`, `branch`, `tags`, `teams`
 (`org/team-slug`) and `owners` (GitHub usernames), and `issues`: `false` to take no issues from the repository,
-or `{label: name}` for another label than `[issues] label`. In Python:
+or `{label: name}` for another label than `[issues] label`. `jira` makes jobs of a Jira project's labelled tickets too
+([ADR 0009](../../docs/adr/0009-jira-jobs.md)):
+
+```yaml
+projects:
+  shop:
+    repo: acme/shop
+    issues: false          # optional: only Jira
+    jira:
+      project: ABC         # the Jira project's key
+      label: factory       # optional: [issues] label unless given
+      sprint: open         # optional: only tickets in an open sprint (Scrum)
+      from: [Selected]     # optional: only tickets in these statuses (Kanban)
+```
+
+In Python:
 
 ```python
 from mfactory.sdk import Project

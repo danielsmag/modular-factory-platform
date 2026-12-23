@@ -289,14 +289,17 @@ def _hooks(
 
 def _commit_message(job: Job) -> str:
     title: str = job.title.strip().splitlines()[0][:72] if job.title.strip() else name_of(job.project, job.number)
-    return f"{title}\n\nBuilt by the factory for {name_of(job.project, job.number)}.\n"
+    ticket: str = f" ({job.issue.key})" if job.issue is not None and job.issue.source == "jira" else ""
+    return f"{title}\n\nBuilt by the factory for {name_of(job.project, job.number)}{ticket}.\n"
 
 
 def _pull_body(job: Job, summary: str, public_url: str) -> str:
     """The pull request's text: what it closes, where the job is, and the agent's own summary, with no live mention."""
     lines: list[str] = []
-    if job.issue is not None:
-        lines += [f"Closes #{job.issue.number}", ""]
+    if job.issue is not None and job.issue.source == "jira":
+        lines += [f"For [{job.issue.key}]({job.issue.url})", ""]  # GitHub cannot close a ticket
+    elif job.issue is not None:
+        lines += [f"Closes #{job.issue.key}", ""]
     built: str = f"Built by the factory for {name_of(job.project, job.number)}."
     if public_url.startswith(("http://", "https://")):
         link: str = f"{public_url.rstrip('/')}/#/jobs/{job.id}"
