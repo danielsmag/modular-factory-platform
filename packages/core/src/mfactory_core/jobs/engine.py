@@ -85,12 +85,14 @@ def move(
     *,
     reason: str = "",
     by: str | None = None,
+    by_name: str = "",
     usage: TokenUsage | None = None,
     at: datetime | None = None,
 ) -> Job:
     """The job after its step ends with ``outcome``. Raises OutcomeError for an outcome the step does not take.
 
-    ``usage`` is what the step's agent used, kept in the history entry.
+    ``by_name`` is who ``by`` is, when it is an id. ``usage`` is what the step's agent used. The history entry keeps
+    both.
     """
     when: datetime = at or datetime.now(UTC)
     allowed: list[str] = outcomes(job, pipeline)
@@ -114,7 +116,9 @@ def move(
         reason = f"max {edge.max} reached for {key}" + (f": {reason}" if reason else "")
     else:
         taken[key] = taken.get(key, 0) + 1
-    entry = HistoryEntry(step=job.step, outcome=outcome, to=target, at=when, reason=reason, by=by, usage=usage)
+    entry = HistoryEntry(
+        step=job.step, outcome=outcome, to=target, at=when, reason=reason, by=by, usage=usage, by_name=by_name
+    )
     return _enter(replace(job, taken=taken, history=(*job.history, entry)), pipeline, target, when)
 
 

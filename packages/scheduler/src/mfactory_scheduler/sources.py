@@ -6,12 +6,13 @@ the Jira project its ``jira:`` key names, with the ``jira_default`` connection.
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Final, Protocol
 
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import GitHubError, GitHubIssues, Issue
 from mfactory_core.jira import JiraError, JiraTickets
-from mfactory_core.jobs import IssueRef, IssueSource, Outgoing, Ticket
+from mfactory_core.jobs import Asked, IssueRef, IssueSource, Outgoing, Ticket
 from mfactory_core.jobs.comments import hidden_marker, marker, render, shown_marker
 from mfactory_core.projects import JiraFollow, Subscription
 
@@ -25,6 +26,27 @@ LABEL_MAX: Final = 50
 
 class CommentRefusedError(FactoryError):
     """The tracker will never take the comment, such as one on a deleted issue: there is no use in trying again."""
+
+
+@dataclass(frozen=True, slots=True)
+class Reply:
+    """A comment on an issue, by anyone, the platform included. It is data."""
+
+    id: int
+    author: str
+    """As ``IssueRef.author`` identifies people. Empty when the tracker does not say."""
+    body: str
+    """With the platform's marker, if it has one, as a hidden line."""
+    author_name: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Dropped:
+    """The issue was closed, which rejects a job that waits for its author."""
+
+    reason: str
+    by: str | None = None
+    """Who closed it, when the tracker says."""
 
 
 class TicketSource(Protocol):
@@ -47,6 +69,22 @@ class TicketSource(Protocol):
 
         Returns the tracker's id for the comment. Raises CommentRefusedError when no later try can write it.
         """
+        ...
+
+    def replies(self, subscription: Subscription, key: str, asked: Asked) -> list[Reply]:
+        """The issue's comments since the question or before it, in the order they were written."""
+        ...
+
+    def reply(self, subscription: Subscription, key: str, body: str) -> None:
+        """Write a comment of the platform's that is not in the outbox."""
+        ...
+
+    def may_command(self, subscription: Subscription, author: str) -> bool:
+        """True when ``author`` may answer a maintainer's step with a ``/mfactory`` reply."""
+        ...
+
+    def dropped(self, subscription: Subscription, issue: IssueRef) -> Dropped | None:
+        """Whether the issue was closed in a way that answers for its author. None while it was not."""
         ...
 
     def show_status(self, subscription: Subscription, key: str, status: str) -> None:
@@ -83,6 +121,22 @@ class GitHubSource:
             if e.status == 410:  # the issue is gone
                 raise CommentRefusedError(str(e)) from e
             raise
+
+    def replies(self, subscription: Subscription, key: str, asked: Asked) -> list[Reply]:
+        found = self._github.comments(subscription.repo, int(key), asked.at)
+        return [Reply(comment.id, comment.author, comment.body) for comment in found]
+
+    def reply(self, subscription: Subscription, key: str, body: str) -> None:
+        self._github.comment(subscription.repo, int(key), body)
+
+    def may_command(self, subscription: Subscription, author: str) -> bool:
+        return self._github.can_push(subscription.repo, author)
+
+    def dropped(self, subscription: Subscription, issue: IssueRef) -> Dropped | None:
+        closer: str | None = self._github.closed_by(subscription.repo, int(issue.key))
+        if closer is None or closer.lower() != issue.author.lower():
+            return None  # still open, or closed by someone else: a maintainer has the page
+        return Dropped("The issue's author closed it on GitHub, so the job was rejected.", closer)
 
     def show_status(self, subscription: Subscription, key: str, status: str) -> None:
         repo, number = subscription.repo, int(key)
@@ -131,6 +185,22 @@ class JiraSource:
             if e.status in (400, 404, 413):  # not a comment it takes, the ticket is gone, or it is too long
                 raise CommentRefusedError(str(e)) from e
             raise
+
+    def replies(self, subscription: Subscription, key: str, asked: Asked) -> list[Reply]:
+        found = self._client().comments(key)
+        return [Reply(c.id, c.author, hidden_marker(c.body), c.author_name) for c in found]
+
+    def reply(self, subscription: Subscription, key: str, body: str) -> None:
+        self._client().comment(key, shown_marker(body))
+
+    def may_command(self, subscription: Subscription, author: str) -> bool:
+        return True  # whoever Jira lets comment on the ticket
+
+    def dropped(self, subscription: Subscription, issue: IssueRef) -> Dropped | None:
+        status: str | None = self._client().done(issue.key)
+        if status is None:
+            return None  # it only left the label, the sprint or the statuses its project follows
+        return Dropped(f"The ticket was moved to {status} in Jira, so the job was rejected.")
 
     def show_status(self, subscription: Subscription, key: str, status: str) -> None:
         jira: JiraTickets = self._client()

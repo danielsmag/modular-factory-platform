@@ -11,10 +11,11 @@ and not as a quotation (GitHub greys those out), so it can be read and answered 
 GitHub's limit for a comment is cut.
 
 Jira has no comment that hides a line, so on a ticket the marker is a last line people can see (``shown_marker``,
-``hidden_marker``). No reply is read from a ticket yet, so its comments say to answer on the job's page.
+``hidden_marker``).
 
 A step for the author is answered by the author's reply. A step for a maintainer is answered by a reply that starts
-with ``/mfactory`` and goes on in their own words (``addressed``), from someone who can push to the repository.
+with ``/mfactory`` and goes on in their own words (``addressed``), from someone who can push to the repository, or on
+a Jira ticket from anyone who can comment on it.
 """
 
 import re
@@ -33,6 +34,10 @@ TRACKERS: Final[Mapping[IssueSource, str]] = {"github": "GitHub", "jira": "Jira"
 MAX_SHOWN: Final[Mapping[IssueSource, int]] = {"github": 60_000, "jira": 30_000}
 """GitHub allows 65,536 characters in a comment and Jira usually 32,767; a step's file is cut only past this, leaving
 room for the rest."""
+_WHO_ANSWERS: Final[Mapping[IssueSource, str]] = {
+    "github": "Only someone who can push to the repository answers this way.",
+    "jira": "Anyone who can comment on this ticket can answer this way.",
+}
 _MENTION: Final = re.compile(r"@(?=[A-Za-z0-9])")
 _ADDRESSED: Final = re.compile(r"/mfactory(?![\w/-])[\s:,]*", re.IGNORECASE)
 _ENDED: Final[dict[str, str]] = {"done": "is done", "rejected": "was rejected", "failed": "failed"}
@@ -54,8 +59,8 @@ def waits_for_author(step: Step) -> bool:
 
 
 def waits_for_maintainer(step: Step) -> bool:
-    """True when the step's ``who`` includes a maintainer: someone who can push to the repository answers it, on the
-    page or with a ``/mfactory`` reply on the issue."""
+    """True when the step's ``who`` includes a maintainer: someone who can push to the repository (on a Jira
+    ticket, anyone who can comment) answers it, on the page or with a ``/mfactory`` reply on the issue."""
     return "maintainer" in _who(step)
 
 
@@ -122,16 +127,17 @@ def _waiting(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
     shown: JobFile | None = next((f for f in latest_files(files) if f.name == options.get("shows")), None)
     if shown is not None and shown.body.strip():
         parts.append(_shown(shown.body, issue.source))
-    if issue.source == "jira":
-        parts.append("Answer on the job's page.")
-    elif step is not None and waits_for_author(step):
-        closing: str = " Closing the issue rejects the job." if "REJECT" in step.on else ""
-        parts.append(f"Reply on this issue to answer.{closing}")
+    here: str = "ticket" if issue.source == "jira" else "issue"
+    if step is not None and waits_for_author(step):
+        ends: str = "Moving the ticket to a done status" if issue.source == "jira" else "Closing the issue"
+        closing: str = f" {ends} rejects the job." if "REJECT" in step.on else ""
+        # On GitHub the author is the one who opened the issue; in Jira people call them the reporter.
+        parts.append(f"Reply on this {here} to answer{', as its reporter' if issue.source == 'jira' else ''}.{closing}")
     elif step is not None and waits_for_maintainer(step):
         names: str = ", ".join(o.lower() for o in choices(job, pipeline))
         parts.append(
-            "Answer on the job's page, or reply on this issue with `/mfactory` and what you want, in your own words "
-            f"and language. The job can take: {names}. Only someone who can push to the repository answers this way."
+            f"Answer on the job's page, or reply on this {here} with `/mfactory` and what you want, in your own words "
+            f"and language. The job can take: {names}. {_WHO_ANSWERS[issue.source]}"
         )
     else:
         parts.append("Answer on the job's page.")

@@ -55,6 +55,8 @@ class HistoryEntry:
     """The step is switched off, so the job passed through it by its ``skip`` edge."""
     usage: TokenUsage | None = None
     """The tokens the step's agent used, when an agent ended the step."""
+    by_name: str = ""
+    """The name to show for ``by``, when ``by`` is an id nobody reads (``jira:5b10a``). Empty: show ``by``."""
 
 
 @dataclass(frozen=True, slots=True)

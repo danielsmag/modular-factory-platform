@@ -82,7 +82,7 @@ export type Run = {
 export type TraceKind = "text" | "tool" | "note" | "error";
 /** One item of an agent's work. It keeps its `seq` for good and is changed in place: `rev` says when it last was. */
 export type TraceEvent = { seq: number; rev: number; at: string; kind: TraceKind; data: Record<string, unknown> };
-export type HistoryEntry = { step: string; outcome: string | null; to: string; at: string; reason: string; by: string | null; skipped: boolean; usage: Usage | null };
+export type HistoryEntry = { step: string; outcome: string | null; to: string; at: string; reason: string; by: string | null; by_name: string; skipped: boolean; usage: Usage | null };
 export type GraphStep = { name: string; type: string; enabled: boolean; skip: string | null; who: unknown; edges: { outcome: string; to: string; max: number | null }[] };
 export type Graph = { pipeline: string; start: string; escalate_to: string; end_states: string[]; steps: GraphStep[] };
 export type JobDetail = Job & {

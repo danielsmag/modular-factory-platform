@@ -7,8 +7,8 @@ MCP tools' do; ``JobService`` is what they share.
 ``POST /jobs/{id}/outcome`` both answers a human step and reports any other step's outcome by hand, such as
 a ``checks`` step no worker runs yet. It names the step it answers, so an answer sent from a page that is out
 of date is refused instead of moving the job twice. ``who`` is shown but not checked here: there is no login yet,
-and ``by`` is recorded as given. (A step for the author is also answered by their reply on the issue, where GitHub
-says who wrote it: ``mfactory-scheduler``.)
+and ``by`` is recorded as given. (A step for the author is also answered by their reply on the issue, where the
+tracker says who wrote it: ``mfactory-scheduler``.)
 
 ``GET /jobs/{id}/runs/{run}/events`` is what an agent did in one try of a step, and ``.../stream`` the same as
 server-sent events that go on while the run does (see ``trace_hub.py``). A page that cannot stream asks for the events.
