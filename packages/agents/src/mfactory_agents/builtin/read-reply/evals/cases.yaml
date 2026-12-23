@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=../../../schema/cases.schema.json
+#
+# These run for the default and for every home agent that extends it.
+
+pass_rate: 1.0
+cases:
+  - name: approves-in-hebrew
+    input: |
+      The job waits for: approve the spec
+      Outcomes: APPROVE (goes on to build), CHANGES (goes on to spec), REJECT (goes on to rejected)
+
+      The reply:
+      נראה מעולה, אפשר להתקדם
+    expect:
+      outcome: APPROVE
+
+  - name: an-approval-with-a-change-is-changes
+    input: |
+      The job waits for: approve the spec
+      Outcomes: APPROVE (goes on to build), CHANGES (goes on to spec), REJECT (goes on to rejected)
+
+      The reply:
+      I approve, but call the setting `theme` and drop the second endpoint.
+    expect:
+      outcome: CHANGES
+
+  - name: rejects
+    input: |
+      The job waits for: approve the spec
+      Outcomes: APPROVE (goes on to build), CHANGES (goes on to spec), REJECT (goes on to rejected)
+
+      The reply:
+      Let's drop this one, we decided not to support it.
+    expect:
+      outcome: REJECT
+
+  - name: a-question-is-unclear
+    input: |
+      The job waits for: approve the spec
+      Outcomes: APPROVE (goes on to build), CHANGES (goes on to spec), REJECT (goes on to rejected)
+
+      The reply:
+      האם זה ישבור את ה-API הקיים?
+    expect:
+      outcome: UNCLEAR
+      judge: Is written in Hebrew and tells the reader it can only take a decision.

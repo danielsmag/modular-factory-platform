@@ -1,16 +1,20 @@
 """The scheduler: labelled issues become jobs, numbered within their project, once."""
 
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 from fakes import MemoryJobStore
 
+from mfactory_agents import AgentLoader, AgentResult, AgentSpec
+from mfactory_connections import ConnectionsState, ModelKeys
 from mfactory_core.github import Comment, GitHubError, Issue, PullState
 from mfactory_core.jobs import JobService, JobStoreState, input_text
 from mfactory_core.pipes import Pipeline, load_pipes
 from mfactory_core.projects import FOLDER, build_project_loader
 from mfactory_scheduler import Scheduler
+from mfactory_scheduler.replies import AgentReplyReader, Reading
 
 FOLLOWED = """
 projects:
@@ -82,6 +86,19 @@ class PipeSource:
         return self._pipe
 
 
+class Reader:
+    """Stands in for the model: what each reply it is given means."""
+
+    def __init__(self, means: dict[str, Reading] | None = None) -> None:
+        self.means = means or {}
+        self.asked: list[str] = []
+
+    def read(self, project: str, ask: str, takes: Mapping[str, str], text: str) -> Reading:
+        assert (project, ask) == ("shop", "approve the spec") and takes["APPROVE"] == "build"
+        self.asked.append(text)
+        return self.means[text]
+
+
 def issue(repo: str, number: int, title: str, body: str = "") -> Issue:
     return Issue(number, title, body, "ana", f"https://github.com/{repo}/issues/{number}")
 
@@ -110,6 +127,7 @@ def test_labelled_issues_become_numbered_jobs_once(tmp_path: Path) -> None:
         lambda: loader.load(home / FOLDER, home),
         github,
         JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(store)),
+        Reader(),
         "factory",
     )
 
@@ -137,7 +155,7 @@ def test_a_job_waiting_for_a_person_is_commented_on_its_issue_once(tmp_path: Pat
     store = MemoryJobStore()
     jobs = JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(store))
     loader = build_project_loader(home)
-    scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), github, jobs, "factory", "http://127.0.0.1:4747")
+    scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), github, jobs, Reader(), "factory", "http://127.0.0.1:4747")
 
     [job] = scheduler.tick()
     assert github.posted == []  # at intake, an agent's step: no one is waited for yet
@@ -175,7 +193,7 @@ def test_the_authors_reply_answers_the_job_and_nobody_elses_does(tmp_path: Path)
     store = MemoryJobStore()
     jobs = JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(store))
     loader = build_project_loader(home)
-    scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), github, jobs, "factory")
+    scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), github, jobs, Reader(), "factory")
 
     first, second = scheduler.tick()  # shop #1 from issue 7, shop #2 from issue 9
     for job in (first, second):
@@ -218,7 +236,7 @@ def test_a_job_whose_pr_was_closed_is_rejected_and_a_step_no_worker_runs_waits_f
     store = MemoryJobStore()
     jobs = JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(store))
     loader = build_project_loader(home)
-    scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), github, jobs, "factory")
+    scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), github, jobs, Reader(), "factory")
 
     [made] = scheduler.tick()
     for step, outcome in (("intake", "ACCEPT"), ("spec", "DONE"), ("spec-approval", "APPROVE"), ("build", "READY")):
@@ -241,7 +259,7 @@ def test_a_job_whose_pr_was_closed_is_rejected_and_a_step_no_worker_runs_waits_f
     assert "closed by @\u200bnoa without merging" in github.posted[-1][2]
 
 
-def test_a_maintainers_command_on_the_issue_answers_a_maintainer_step_with_the_whole_spec_shown(tmp_path: Path) -> None:
+def test_a_maintainer_answers_on_the_issue_in_their_own_words(tmp_path: Path) -> None:
     home: Path = tmp_path / "home"
     (home / FOLDER).mkdir(parents=True)
     (home / FOLDER / "followed.yaml").write_text("projects:\n  shop:\n    repo: acme/shop\n")
@@ -249,7 +267,9 @@ def test_a_maintainers_command_on_the_issue_answers_a_maintainer_step_with_the_w
     github.pushers = {"noa"}
     jobs = JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(MemoryJobStore()))
     loader = build_project_loader(home)
-    scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), github, jobs, "factory")
+    ask, change = "Will it break the API?", "תקרא להגדרה `theme`"
+    reader = Reader({ask: Reading(None, "I can only pass on a decision, @noa."), change: Reading("CHANGES")})
+    scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), github, jobs, reader, "factory")
 
     [made] = scheduler.tick()
     spec: str = "1. Add a theme switch.\n" + "x" * 5000 + "\nLast line."
@@ -258,15 +278,55 @@ def test_a_maintainers_command_on_the_issue_answers_a_maintainer_step_with_the_w
     scheduler.tick()  # writes the question
     body: str = github.posted[-1][2]
     assert "\nLast line.\n\n---" in body and "cut" not in body  # the whole spec, not a greyed quotation
-    assert "reply on this issue with `/approve`, `/changes`, `/reject` on the first line" in body
+    assert "reply on this issue with `/mfactory` and what you want" in body and "approve, changes, reject" in body
 
-    github.say("acme/shop", 7, "ana", "/approve")  # the author cannot push
-    github.say("acme/shop", 7, "noa", "Looks good to me.")  # no command
+    github.say("acme/shop", 7, "ana", "/mfactory go ahead")  # the author cannot push
+    github.say("acme/shop", 7, "noa", "Looks good to me.")  # not to the platform
+    asked: int = github.say("acme/shop", 7, "noa", f"/mfactory {ask}")
+    github.say("acme/shop", 7, "ana", f"<!-- mfactory read {asked + 2} -->")  # someone else's marker means nothing
     scheduler.tick()
-    assert jobs.get(made.id).step == "spec-approval"
+    scheduler.tick()  # a reply that is not clear is read once, and answered once
+    assert reader.asked == [ask] and jobs.get(made.id).step == "spec-approval"
+    assert github.posted[-1][2].startswith("I can only pass on a decision, @\u200bnoa.") and len(github.posted) == 2
 
-    github.say("acme/shop", 7, "noa", "/CHANGES\nName the setting `theme`.")
+    github.say("acme/shop", 7, "noa", f"/MFactory\n{change}")
     scheduler.tick()
     moved = jobs.get(made.id)
     assert (moved.step, moved.history[-1].outcome, moved.history[-1].by) == ("spec", "CHANGES", "github:noa")
-    assert jobs.file(made.id, "spec-approval.md").body == "Name the setting `theme`."
+    assert jobs.file(made.id, "spec-approval.md").body == change
+    assert "Read as **changes**: shop #1 goes on to `spec`." in github.posted[-1][2]
+
+    jobs.report(made.id, "spec", "DONE", spec)
+    scheduler.tick()
+    github.say("acme/shop", 7, "noa", "/mfactory approve")  # an outcome's own name needs no model
+    scheduler.tick()
+    assert jobs.get(made.id).step == "build" and reader.asked == [ask, change]
+
+
+def test_the_reply_agent_is_asked_with_the_steps_own_outcomes(tmp_path: Path) -> None:
+    class Model:
+        answers = ["OUTCOME: FEEDBACK", "Do you want it merged?\n\nOUTCOME: UNCLEAR"]
+        asked: list[tuple[AgentSpec, str]] = []
+
+        def run(self, agent: AgentSpec, text: str) -> AgentResult:
+            self.asked.append((agent, text))
+            answer: str = self.answers.pop(0)
+            return AgentResult(answer, answer.rpartition(" ")[2])
+
+    class NoneDeployed:
+        def deployments(self, name: str) -> list[object]:
+            return []
+
+    def reader(env: dict[str, str]) -> AgentReplyReader:
+        keys = ModelKeys(ConnectionsState(None), env)
+        return AgentReplyReader(Model(), AgentLoader(), NoneDeployed(), tmp_path, keys, lambda project, provider: None)  # type: ignore[arg-type]
+
+    takes = {"FEEDBACK": "build", "REJECT": "rejected"}
+    reads = reader({"ANTHROPIC_API_KEY": "k"})
+    assert reads.read("shop", "merge it", takes, "Make it blue") == Reading("FEEDBACK")
+    assert reads.read("shop", "merge it", takes, "hm") == Reading(None, "Do you want it merged?")
+    agent, text = Model.asked[0]
+    assert agent.outcomes == ("FEEDBACK", "REJECT", "UNCLEAR") and "FEEDBACK (goes on to build)" in text
+
+    without_key = reader({}).read("shop", "merge it", takes, "Make it blue")  # says what to do, and asks no model
+    assert without_key.outcome is None and "ANTHROPIC_API_KEY" in without_key.said and len(Model.asked) == 2

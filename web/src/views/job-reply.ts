@@ -25,8 +25,8 @@ export function replyPanel(job: JobDetail): HTMLElement | null {
         job.outcomes.includes("REJECT") ? ", and closing the issue rejects the job" : "", ". You can still answer here.")
       : person && job.issue && whoText(job.who).split(", ").includes("maintainer")
         ? el("p", { class: "sub" },
-          "Or answer on the issue: a reply whose first line is ", el("code", { text: `/${job.outcomes[0]?.toLowerCase() ?? "approve"}` }),
-          " (any outcome below), by someone who can push to the repository, moves the job; the lines after it are the text.")
+          "Or answer on the issue: a reply that starts with ", el("code", { text: "/mfactory" }),
+          " and says what you want in your own words, by someone who can push to the repository, moves the job.")
         : null,
     person ? null : el("p", { class: "sub" }, "A worker runs this step when an agent named ", el("code", { text: job.step_type === "review" ? "reviewer" : job.step }),
       " is deployed. To do the step another way, report the outcome here: it moves the job on."),

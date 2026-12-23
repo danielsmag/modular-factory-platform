@@ -1013,12 +1013,14 @@ name = "mfactory-scheduler"
 version = "0.0.0"
 source = { editable = "packages/scheduler" }
 dependencies = [
+    { name = "mfactory-agents", extra = ["run"] },
     { name = "mfactory-connections" },
     { name = "mfactory-core" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "mfactory-agents", extras = ["run"], editable = "packages/agents" },
     { name = "mfactory-connections", editable = "packages/connections" },
     { name = "mfactory-core", editable = "packages/core" },
 ]

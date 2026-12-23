@@ -25,7 +25,12 @@ Every `[refresh] seconds` (60 by default) it:
    scheduler keeps the id of each comment it writes) by the issue's author, and not one the platform wrote, is the
    answer: the job takes `ANSWER` with its text, recorded as `by: github:<login>`, and saved as `ask-author.md`, so
    intake runs again with it. Someone else's comment is not an answer. When the author closes the issue, the job takes
-   `REJECT` if the step takes it, and the comment about the end says so. Steps for anyone else are answered on the page.
+   `REJECT` if the step takes it, and the comment about the end says so.
+   At a step for a maintainer it takes a reply that starts with `/mfactory` and goes on in free text, in any language, by
+   someone who can push to the repository. The `read-reply` agent says which of the step's outcomes the words mean, the
+   job takes it with the text as the step's file, and a comment says how it was read. When the words do not say (a
+   question, two meanings), the comment asks, and the job waits. A reply that is just an outcome's name needs no model
+   ([ADR 0008](../../docs/adr/0008-free-text-replies.md)). Steps for anyone else are answered on the page.
    An answer written on GitHub reaches an agent inside a fence, marked as data.
 
 An issue gives one job, ever, so a second poll, a second copy, or a label taken off and put on again makes nothing.
@@ -40,11 +45,12 @@ on a deleted issue (410) is given up.
 It reads GitHub with the `github_default` connection, a token or a GitHub App's installation token, as the API does
 ([packages/connections](../connections/README.md)). For the scheduler a GitHub App needs **Contents: read, Issues: read and write,
 Metadata: read** on the followed repositories; the worker, which shares the connection, needs more to open pull
-requests (the table in [packages/connections](../connections/README.md)). It needs `MFACTORY_DATABASE_URL` and a home (`MFACTORY_HOME`, set in
+requests (the table in [packages/connections](../connections/README.md)). To read replies it needs the model's key, found as the worker finds it. It needs `MFACTORY_DATABASE_URL` and a home (`MFACTORY_HOME`, set in
 the image). It has no health check and no port.
 
 | File | What |
 | --- | --- |
 | `scheduler.py` | `Scheduler`: one `tick` (the jobs that are missing, the comments that are due, then the answers), and the loop that ticks while the lock is held |
+| `replies.py` | `AgentReplyReader`: asks the `read-reply` agent what a maintainer's reply means |
 | `lock.py` | `AdvisoryLock`: the session-level lock, taken again if the connection is lost |
 | `__main__.py` | `mfactory-scheduler`: builds the above from the home, the environment and the database |

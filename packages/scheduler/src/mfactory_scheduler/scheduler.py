@@ -18,9 +18,11 @@ is the answer: the job takes ``ANSWER`` with its text, and the step's file is th
 not an answer, so ``who`` is enforced here, because GitHub knows who wrote a comment. When the author closes the
 issue, the job takes ``REJECT`` if the step takes it.
 
-A job that waits for a maintainer answers from the issue too, with a command: the first reply after the question
-whose first line is one of the step's outcomes, ``/approve``, by someone who can push to the repository, gives that
-outcome, and the lines after it are the step's file. A command from anyone else is ignored.
+A job that waits for a maintainer answers from the issue too: a reply after the question that starts with ``/mfactory``,
+by someone who can push to the repository, says in their own words what they want. A model reads which of the step's
+outcomes that is (``replies.py``), the job takes it, and the words are the step's file. The scheduler answers on the
+issue with how it read the reply, or with what it could not tell, in which case the job waits on. That answer names the
+reply it is about in a hidden marker, so a reply is read once. Such a reply from anyone else is ignored.
 
 The scheduler also keeps the trace tidy: on start and then once a day it removes the events of the runs that ended
 more than ``[trace] keep_days`` ago (the run itself stays, with its tokens and cost). It is the one copy that holds
@@ -38,17 +40,21 @@ from mfactory_core.errors import FactoryError
 from mfactory_core.github import Comment, GitHubError, GitHubIssues, GitHubPullState, Issue
 from mfactory_core.jobs import Asked, Job, JobConflictError, JobService, Outgoing, TraceStore, outcomes
 from mfactory_core.jobs.comments import (
-    command,
-    commands,
+    addressed,
+    choices,
     is_ours,
     marker,
     name_of,
+    outcome_named,
     render,
+    reply_to,
     waits_for_author,
     waits_for_maintainer,
+    was_read,
 )
 from mfactory_core.projects import ProjectSet, Subscription
 from mfactory_scheduler.lock import AdvisoryLock
+from mfactory_scheduler.replies import Reading, ReplyReader
 
 log = logging.getLogger("mfactory.scheduler")
 
@@ -66,6 +72,7 @@ class Scheduler:
         projects: Callable[[], ProjectSet],
         github: SchedulerGitHub,
         jobs: JobService,
+        reader: ReplyReader,
         label: str,
         public_url: str = "",
         traces: TraceStore | None = None,
@@ -75,6 +82,7 @@ class Scheduler:
     ) -> None:
         """``projects`` is asked on every tick, so a project added to the home is followed at once.
 
+        ``reader`` says what a maintainer's reply means.
         ``label`` is the platform's ``[issues] label``: what an issue needs unless its project names another.
         ``public_url`` is the page's address, which a comment links to; no link while it is empty.
         ``traces`` and ``keep_days`` (``[trace] keep_days``; 0 keeps for good) say what to prune, and how old.
@@ -82,6 +90,7 @@ class Scheduler:
         self._projects = projects
         self._github = github
         self._jobs = jobs
+        self._reader = reader
         self._label = label
         self._public_url = public_url
         self._traces = traces
@@ -90,7 +99,8 @@ class Scheduler:
         self._monotonic = monotonic
         self._next_prune: float = 0.0
         self._failing: dict[str, str] = {}  # project -> the last reason it was skipped, so a repeat is not logged again
-        self._refused: set[int] = set()  # commands by people who cannot push: asked once, not on every tick
+        self._refused: set[int] = set()  # replies by people who cannot push: asked once, not on every tick
+        self._unsent: dict[int, str] = {}  # what to say to a reply that was not clear, until it is on the issue
 
     def tick(self) -> list[Job]:
         """Make the jobs that are missing, in every project that takes issues, write the comments that are due, then
@@ -247,7 +257,7 @@ class Scheduler:
 
     def _answer(self, subscription: Subscription, job: Job, still_open: set[int] | None) -> None:
         """Move a job that waits for the author if the author has answered, or closed the issue, and a job that waits
-        for a maintainer if one has answered with a command.
+        for a maintainer if one has answered with a ``/mfactory`` reply.
 
         ``still_open`` is the project's open labelled issues as read this tick, or None when they could not be read.
         """
@@ -259,7 +269,8 @@ class Scheduler:
             return
         repo: str = subscription.repo
         if waits_for_maintainer(step) and not waits_for_author(step):
-            self._command(repo, job, asked, commands(job, pipeline))
+            ask: str = str(step.options.get("ask") or f"a person to do {job.step}")
+            self._maintainer(repo, job, asked, ask, choices(job, pipeline))
             return
         if not waits_for_author(step):
             return
@@ -283,23 +294,56 @@ class Scheduler:
                 label: str = name_of(job.project, job.number)
                 log.info("%s: @%s closed issue #%d: rejected", label, closer, job.issue.number)
 
-    def _command(self, repo: str, job: Job, asked: Asked, takes: list[str]) -> None:
-        """Give the job the outcome of the first command after the question by someone who can push to ``repo``."""
+    def _maintainer(self, repo: str, job: Job, asked: Asked, ask: str, takes: Mapping[str, str]) -> None:
+        """Give the job the outcome of the first clear ``/mfactory`` reply after the question, by someone who can push
+        to ``repo``, and say on the issue how each one was read."""
         assert job.issue is not None
-        for comment in self._github.comments(repo, job.issue.number, asked.at):
+        comments: list[Comment] = self._github.comments(repo, job.issue.number, asked.at)
+        # Only the platform's own answers count as such: anyone can write a marker.
+        us: str | None = next((c.author for c in comments if c.id == asked.comment_id), None)
+        done: set[int | None] = {was_read(c.body) for c in comments if c.author == us}
+        for comment in comments:
             if (asked.comment_id is not None and comment.id <= asked.comment_id) or is_ours(comment.body):
                 continue
-            given: tuple[str, str] | None = command(comment.body, takes)
-            if given is None or comment.id in self._refused:
+            text: str | None = addressed(comment.body)
+            if text is None or comment.id in self._refused or comment.id in done:
                 continue
             if not self._github.can_push(repo, comment.author):
                 self._refused.add(comment.id)
                 continue
-            outcome, text = given
-            self._jobs.report(job.id, job.step, outcome, text, f"github:{comment.author}")
-            label: str = name_of(job.project, job.number)
-            log.info("%s: @%s gave %s on issue #%d", label, comment.author, outcome, job.issue.number)
+            if comment.id not in self._unsent:
+                named: str | None = outcome_named(text, takes)
+                reading: Reading = self._read(job, ask, takes, text) if named is None else Reading(named)
+                if reading.outcome is not None:
+                    self._take(repo, job, comment, reading.outcome, takes, text, tell=named is None)
+                    return
+                self._unsent[comment.id] = (
+                    f"{reading.said or 'It is not clear what you want.'}\n\nThe job still waits. Reply with "
+                    f"`/mfactory` and what you want; it can take: {', '.join(o.lower() for o in takes)}."
+                )
+            self._github.comment(repo, job.issue.number, reply_to(comment.id, self._unsent[comment.id]))
+            del self._unsent[comment.id]
+
+    def _read(self, job: Job, ask: str, takes: Mapping[str, str], text: str) -> Reading:
+        if not text:
+            return Reading(None, "There is nothing after `/mfactory`.")
+        return self._reader.read(job.project, ask, takes, text)
+
+    def _take(
+        self, repo: str, job: Job, comment: Comment, outcome: str, takes: Mapping[str, str], text: str, *, tell: bool
+    ) -> None:
+        """Move the job by a maintainer's reply. ``tell`` says how it was read, as a model can read it wrong."""
+        assert job.issue is not None
+        self._jobs.report(job.id, job.step, outcome, text, f"github:{comment.author}")
+        label: str = name_of(job.project, job.number)
+        log.info("%s: @%s gave %s on issue #%d", label, comment.author, outcome, job.issue.number)
+        if not tell:
             return
+        said: str = f"Read as **{outcome.lower()}**: {label} goes on to `{takes[outcome]}`."
+        try:
+            self._github.comment(repo, job.issue.number, reply_to(comment.id, said))
+        except GitHubError as e:  # the job has moved, which is what matters
+            log.warning("%s: cannot say how a reply was read: %s", label, e)
 
     @staticmethod
     def _is_answer(comment: Comment, asked: Asked, author: str) -> bool:
