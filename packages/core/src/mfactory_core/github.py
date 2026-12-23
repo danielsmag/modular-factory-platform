@@ -228,6 +228,19 @@ class GitHubIssues(Protocol):
         """Write a comment on issue ``number`` as whoever the token is. Returns its id: later ones have larger ids."""
         ...
 
+    def labels(self, repo: str, number: int) -> list[str]:
+        """The names of the labels on issue ``number``."""
+        ...
+
+    def remove_label(self, repo: str, number: int, label: str) -> None:
+        """Take ``label`` off issue ``number``. One that is not on it is left alone."""
+        ...
+
+    def add_label(self, repo: str, number: int, label: str) -> None:
+        """Put ``label`` on issue ``number``. GitHub makes a label the repository does not have, and adding one the
+        issue already has changes nothing."""
+        ...
+
     def closed_by(self, repo: str, number: int) -> str | None:
         """The login of whoever closed issue ``number``, or None while it is open. "" when GitHub does not say who."""
         ...
@@ -411,6 +424,23 @@ class HttpGitHubClient:
             f"/repos/{repo}/issues/{number}/comments", "application/vnd.github+json", repo, send={"body": body}
         )
         return int(json.loads(made or b"{}")["id"])
+
+    def labels(self, repo: str, number: int) -> list[str]:
+        found: Any = self._json(f"/repos/{repo}/issues/{number}/labels?per_page=100", repo)
+        return [str(label["name"]) for label in found]
+
+    def remove_label(self, repo: str, number: int, label: str) -> None:
+        path: str = f"/repos/{repo}/issues/{number}/labels/{urllib.parse.quote(label, safe='')}"
+        try:
+            self._open(path, "application/vnd.github+json", repo, method="DELETE")
+        except GitHubError as e:
+            if e.status != 404:  # someone else took it off
+                raise
+
+    def add_label(self, repo: str, number: int, label: str) -> None:
+        self._open(
+            f"/repos/{repo}/issues/{number}/labels", "application/vnd.github+json", repo, send={"labels": [label]}
+        )
 
     def can_push(self, repo: str, login: str) -> bool:
         try:
