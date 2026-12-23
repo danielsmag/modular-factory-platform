@@ -70,27 +70,23 @@ name starting with `_` skipped, a broken file reported while the others load. A 
 `repo` (`owner/name`; the owner is its org), and optional `description`, `branch`, `tags`, `teams`
 (`org/team-slug`) and `owners` (GitHub usernames), and `issues`: `false` to take no issues from the repository,
 or `{label: name}` for another label than `[issues] label`. Jira needs nothing here: a labelled ticket of any Jira
-project finds its project ([ADR 0013](../../docs/adr/0013-jira-any-project.md)), by the settings in `[jira]`. A `jira` key is
-for a Jira project that belongs to one project: it takes that one's tickets, with its own settings:
+project finds its project ([ADR 0013](../../docs/adr/0013-jira-any-project.md)). The optional settings are the platform's, in
+`platform.toml`:
 
-```yaml
-projects:
-  shop:
-    repo: acme/shop
-    issues: false          # optional: only Jira
-    jira:
-      project: ABC         # the Jira project's key
-      label: factory       # optional: [issues] label unless given
-      sprint: open         # optional: only tickets in an open sprint (Scrum)
-      from: [Selected]     # optional: only tickets in these statuses (Kanban)
-      move:                # optional: a step of the pipe, or done, rejected or failed -> the ticket's Jira status
-        build: In Development
-        review: Code Review
-        done: Done
+```toml
+[jira]
+label = "factory"                         # default: [issues] label
+sprint = "open"                           # only tickets in an open sprint (Scrum)
+statuses = ["Selected for Development"]   # only tickets in these statuses (Kanban)
+
+[jira.move]                               # a step of the pipe, or done, rejected or failed -> the ticket's Jira status
+build = "In Development"
+review = "Code Review"
+done = "Done"
 ```
 
-Name in `move` only the steps you want: at any other the ticket stays where it is, so a board with 14 columns may need
-five of them ([ADR 0012](../../docs/adr/0012-jira-moves.md)).
+Name in `[jira.move]` only the steps you want: at any other the ticket stays where it is, so a board with 14 columns may
+need five of them ([ADR 0012](../../docs/adr/0012-jira-moves.md)).
 
 In Python:
 

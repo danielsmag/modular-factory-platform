@@ -1,8 +1,8 @@
 # 0013: A labelled Jira ticket needs no project set up for it
 
 - Status: accepted, 2026-12-23
-- Decides: which Jira tickets become jobs, and in which project. Changes point 1 of [0009](0009-jira-jobs.md) and where
-  [0012](0012-jira-moves.md) finds `move`.
+- Decides: which Jira tickets become jobs, and in which project. Replaces point 1 of [0009](0009-jira-jobs.md) and its
+  settings, and moves [0012](0012-jira-moves.md)'s `move` to the platform.
 
 ## Context
 
@@ -22,8 +22,8 @@ Teams do not split their Jira projects by repository, so that tied together two 
 5. **One ticket gives one job in the whole platform**, not one in each project, whatever its labels say later.
 6. **The settings are the platform's**, in `[jira]` of `platform.toml`: `label`, `sprint`, `statuses` and `[jira.move]`. All
    are optional.
-7. **A project's `jira:` key still works**, for a Jira project that belongs to one project. Its tickets are left to that key,
-   so its filters hold. Its `move`, when it has one, is used in place of the platform's.
+7. **A project's `jira:` key is gone.** It was never in a release, and two ways to say which tickets a project gets would
+   need rules for when they disagree.
 
 ## Consequences
 

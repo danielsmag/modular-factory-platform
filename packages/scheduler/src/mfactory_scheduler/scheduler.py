@@ -3,8 +3,7 @@
 It only reads and writes the trackers and calls ``JobService``: a job is made by ``create_from_issue``, so the
 engine's rules apply as they do to a job made by hand. An issue gives one job, ever: the store refuses a second job
 for the same issue, so a second poll, a second copy of the scheduler, or a label taken off and put on again makes
-nothing. The labelled tickets of any Jira project become jobs too, each in the project it is for (``routing.py``); a
-project with a ``jira:`` key takes those of one Jira project itself.
+nothing. The labelled tickets of any Jira project become jobs too, each in the project it is for (``routing.py``).
 A project that cannot be read (not found, rate limit, its pipe broken) is logged and skipped; the others go on.
 
 A job from an issue that waits for a person, or ends, owes its issue a comment. The store keeps it in the outbox with
@@ -32,11 +31,10 @@ An issue also carries one label that says where its job is: ``mfactory: `` and t
 off; other labels are left alone. A Jira label has no space: ``mfactory:spec-approval``. It keeps what it has set in
 memory, so a restart reads each issue's labels once.
 
-A Jira ticket also moves on its board when the platform's ``[jira.move]``, or its project's ``jira: {move: ...}``, says
-how: each time its job enters a step that is named there, or ends, the ticket gets that status, by a transition its
-workflow allows. It is done once per move of the job, which the store remembers, so a person who drags the ticket
-elsewhere is not undone. A ticket that Jira will not move stays, with the reason on the job's ``issue_note``, and
-the job goes on.
+A Jira ticket also moves on its board when the platform's ``[jira.move]`` says how: each time its job enters a step
+that is named there, or ends, the ticket gets that status, by a transition its workflow allows. It is done once per
+move of the job, which the store remembers, so a person who drags the ticket elsewhere is not undone. A ticket that
+Jira will not move stays, with the reason on the job's ``issue_note``, and the job goes on.
 
 A job with a pull request follows it. Closed without merging, it ends the job. Merged by a person, it is reported as
 ``MERGED`` at the first step that takes it, which every person's step does.
@@ -125,9 +123,12 @@ class Scheduler:
         self._github = github
         self._jobs = jobs
         self._reader = reader
-        self._jira = JiraSource(jira, label, jira_settings or JiraSettings())
+        jira_settings = jira_settings or JiraSettings()
+        self._moves: Mapping[str, str] = jira_settings.move
+        self._jira = JiraSource(jira, label, jira_settings)
         self._router = TicketRouter(self._jira)
-        self._sources: dict[IssueSource, TicketSource] = {"github": GitHubSource(github, label), "jira": self._jira}
+        self._issues = GitHubSource(github, label)
+        self._sources: dict[IssueSource, TicketSource] = {"github": self._issues, "jira": self._jira}
         self._public_url = public_url
         self._traces = traces
         self._keep_days = keep_days
@@ -139,7 +140,7 @@ class Scheduler:
         self._refused: set[tuple[IssueSource, int]] = set()
         # What to say to a reply that was not clear, until it is on the issue.
         self._unsent: dict[tuple[IssueSource, int], str] = {}
-        self._unknown: set[tuple[str, str]] = set()  # a project's ``move`` keys that no pipe has: logged once
+        self._unknown: set[tuple[str, str]] = set()  # by project, the names in [jira.move] its pipe lacks
         self._labelled: dict[int, str] = {}  # job id -> the status its issue's label says
 
     def tick(self) -> list[Job]:
@@ -153,19 +154,18 @@ class Scheduler:
         # The keys of each project's open labelled issues, by tracker, when they were read.
         still_open: dict[tuple[str, IssueSource], set[str]] = {}
         for subscription in subscriptions.values():
-            for source in self._sources.values():
-                if not source.follows(subscription):
-                    continue
-                key: str = f"{subscription.name} {source.name}"
-                try:
-                    tickets: list[Ticket] = source.tickets(subscription)
-                    created += self._make(subscription, tickets)
-                    still_open[subscription.name, source.name] = {ticket.ref.key for ticket in tickets}
-                    self._failing.pop(key, None)
-                except FactoryError as e:
-                    if self._failing.get(key) != str(e):
-                        log.warning("%s: its %s issues are skipped: %s", subscription.name, TRACKERS[source.name], e)
-                    self._failing[key] = str(e)
+            if not subscription.issues:
+                continue
+            key: str = f"{subscription.name} issues"
+            try:
+                tickets: list[Ticket] = self._issues.tickets(subscription)
+                created += self._make(subscription, tickets)
+                still_open[subscription.name, "github"] = {ticket.ref.key for ticket in tickets}
+                self._failing.pop(key, None)
+            except FactoryError as e:
+                if self._failing.get(key) != str(e):
+                    log.warning("%s: its GitHub issues are skipped: %s", subscription.name, e)
+                self._failing[key] = str(e)
         created += self._route_tickets(subscriptions, still_open)
         self._write_comments(subscriptions)
         self._read_answers(subscriptions, still_open)
@@ -215,24 +215,19 @@ class Scheduler:
     def _route_tickets(
         self, subscriptions: Mapping[str, Subscription], still_open: dict[tuple[str, IssueSource], set[str]]
     ) -> list[Job]:
-        """Make the jobs of the labelled tickets of any Jira project, each in the project it is for.
-
-        A ticket gives one job in the whole platform. The tickets of a Jira project that a project's ``jira:`` key names
-        are left to that key, which may take only some of them.
-        """
+        """Make the jobs of the labelled tickets of any Jira project, each in the project it is for. A ticket gives one
+        job in the whole platform."""
         key: str = "jira tickets"
         made: list[Job] = []
         try:
-            found: list[JiraTicket] | None = self._jira.anywhere() if subscriptions else None
+            found: list[JiraTicket] | None = self._jira.tickets() if subscriptions else None
             if found is None:
                 return made
-            for name, subscription in subscriptions.items():
-                if subscription.jira is None:
-                    still_open[name, "jira"] = {ticket.key for ticket in found}
-            keyed: set[str] = {s.jira.project for s in subscriptions.values() if s.jira is not None}
-            free: list[JiraTicket] = [ticket for ticket in found if ticket.key.rpartition("-")[0] not in keyed]
-            have: set[str] = self._jobs.store.ticketed([ticket.key for ticket in free])
-            for ticket in free:
+            keys: set[str] = {ticket.key for ticket in found}
+            for name in subscriptions:
+                still_open[name, "jira"] = keys
+            have: set[str] = self._jobs.store.ticketed(list(keys))
+            for ticket in found:
                 if ticket.key not in have:
                     made += self._route(ticket, subscriptions)
             self._failing.pop(key, None)
@@ -282,16 +277,15 @@ class Scheduler:
                     self._failing[key] = str(e)
 
     def _move_tickets(self, subscriptions: Mapping[str, Subscription]) -> None:
-        """Give the ticket of each job that moved the status its project names for the job's step, once per move."""
+        """Give the ticket of each job that moved the status ``[jira.move]`` names for the job's step, once per move."""
         for subscription in subscriptions.values():
             key: str = f"{subscription.name} jira moves"
-            moves: Mapping[str, str] = self._jira.moves(subscription)
             try:
                 for job in self._jobs.store.unmoved(subscription.name):
                     assert job.issue is not None
-                    if moves:
-                        self._check_steps(job, moves)
-                    status: str | None = moves.get(job.step)  # a job that ended is at done, rejected or failed
+                    if self._moves:
+                        self._check_steps(job)
+                    status: str | None = self._moves.get(job.step)  # a job that ended is at done, rejected or failed
                     note: str = "" if status is None else self._jira.move(job.issue.key, status)
                     self._jobs.store.ticket_moved(job, note)
                     if note:
@@ -302,10 +296,10 @@ class Scheduler:
                     log.warning("%s: cannot move its Jira tickets: %s", subscription.name, e)
                 self._failing[key] = str(e)
 
-    def _check_steps(self, job: Job, moves: Mapping[str, str]) -> None:
-        """Log, once, each name in ``move`` that is not a step of the job's pipe or an end."""
+    def _check_steps(self, job: Job) -> None:
+        """Log, once, each name in ``[jira.move]`` that is not a step of the job's pipe or an end."""
         known: set[str] = {*self._jobs.pipeline(job).steps, *END_STATES}
-        for step in moves:
+        for step in self._moves:
             if step not in known and (job.project, step) not in self._unknown:
                 self._unknown.add((job.project, step))
                 log.warning('%s: jira.move names "%s", which is not a step of pipe "%s"', job.project, step, job.pipe)
