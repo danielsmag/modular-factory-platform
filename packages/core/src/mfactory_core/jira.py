@@ -1,4 +1,4 @@
-"""Reading Jira Cloud boards through the REST API, with the standard library only.
+"""Reading Jira Cloud boards and tickets through the REST API, with the standard library only.
 
 The account comes from the ``jira_default`` connection (``JiraAccess``). Its email and token go to the
 configured site only, in the Authorization header, and never into an error message. A redirect is an
@@ -11,20 +11,28 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Protocol
 
+from mfactory_core.adf import to_text
 from mfactory_core.errors import FactoryError
 
 PAGE: Final = 100
+MAX_ERROR_BYTES: Final = 64_000
 TIMEOUT_SECONDS: Final = 30.0
 MAX_WAIT_SECONDS: Final = 20.0
+MAX_TICKETS: Final = 1000
+"""The most tickets read of one project at a time: the newest."""
 CARD_FIELDS: Final = "summary,status,assignee,priority,issuetype,labels,updated"
 
 
 class JiraError(FactoryError):
     """A request to Jira failed. The message says what to check."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +87,29 @@ class BoardView:
     truncated: bool
 
 
+@dataclass(frozen=True, slots=True)
+class JiraTicket:
+    """An open ticket. Its text is written by anyone who can open one: it is data."""
+
+    key: str
+    title: str
+    text: str
+    url: str
+    reporter: str
+    """The reporter's account id. Empty when Jira gives none."""
+    reporter_name: str
+
+
+class JiraTickets(Protocol):
+    """What the scheduler reads tickets with."""
+
+    def tickets(
+        self, project: str, label: str, *, open_sprint: bool = False, statuses: Sequence[str] = ()
+    ) -> list[JiraTicket]:
+        """The project's tickets that have the label and are not done, oldest first."""
+        ...
+
+
 class JiraBoards(Protocol):
     """What the dashboard's Jira block reads. Tests pass a fake."""
 
@@ -101,8 +132,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-class HttpJiraBoards:
-    """``JiraBoards`` over ``urllib``."""
+class _HttpJira:
+    """One Jira site over ``urllib``, as one account."""
 
     def __init__(
         self, access: JiraAccess, *, timeout: float = TIMEOUT_SECONDS, sleep: Callable[[float], None] = time.sleep
@@ -120,6 +151,47 @@ class HttpJiraBoards:
     @property
     def site(self) -> str:
         return self._site
+
+    def _get(self, path: str, **params: str) -> Any:
+        query: str = urllib.parse.urlencode(params)
+        url: str = f"{self._site}{urllib.parse.quote(path)}" + (f"?{query}" if query else "")
+        for attempt in (1, 2):
+            request = urllib.request.Request(url, headers=self._headers)  # noqa: S310 - the configured site
+            try:
+                with self._opener.open(request, timeout=self._timeout) as response:
+                    body: bytes = response.read()
+                    return json.loads(body) if body.strip() else None
+            except urllib.error.HTTPError as e:
+                if e.code == 429 and attempt == 1:
+                    try:
+                        wait: float = float(e.headers.get("Retry-After") or 2)
+                    except ValueError:
+                        wait = 2.0
+                    self._sleep(min(max(wait, 0.0), MAX_WAIT_SECONDS))
+                    continue
+                reasons: str = _reasons(e) if e.code == 400 else ""
+                message: str = self._explain(e.code, path) + (f": {reasons}" if reasons else "")
+                raise JiraError(message, e.code) from None
+            except (urllib.error.URLError, OSError) as e:
+                raise JiraError(f"could not reach Jira at {self._site}: {getattr(e, 'reason', e)}") from None
+            except ValueError:
+                raise JiraError(
+                    f"Jira did not answer {path} with JSON: check the site URL of the jira_default connection"
+                ) from None
+        raise JiraError(f"Jira is limiting requests ({path}): try again in a moment", 429)
+
+    def _explain(self, status: int, path: str) -> str:
+        if status == 401:
+            return "Jira refused the account: check the email and API token of the jira_default connection"
+        if 300 <= status < 400:
+            return f"Jira redirected {path}: check the site URL of the jira_default connection"
+        if status == 404:
+            return f"Jira has no {path} (404): it may not exist, or the account may not see it"
+        return f"Jira answered {status} to {path}"
+
+
+class HttpJiraBoards(_HttpJira):
+    """``JiraBoards`` over ``urllib``."""
 
     def me(self) -> str | None:
         found: Any = self._get("/rest/api/3/myself")
@@ -219,37 +291,59 @@ class HttpJiraBoards:
                 break
         return out, whole
 
-    def _get(self, path: str, **params: str) -> Any:
-        query: str = urllib.parse.urlencode(params)
-        url: str = f"{self._site}{urllib.parse.quote(path)}" + (f"?{query}" if query else "")
-        for attempt in (1, 2):
-            request = urllib.request.Request(url, headers=self._headers)  # noqa: S310 - the configured site
-            try:
-                with self._opener.open(request, timeout=self._timeout) as response:
-                    body: bytes = response.read()
-                    return json.loads(body) if body.strip() else None
-            except urllib.error.HTTPError as e:
-                if e.code == 429 and attempt == 1:
-                    try:
-                        wait: float = float(e.headers.get("Retry-After") or 2)
-                    except ValueError:
-                        wait = 2.0
-                    self._sleep(min(max(wait, 0.0), MAX_WAIT_SECONDS))
-                    continue
-                raise JiraError(self._explain(e.code, path)) from None
-            except (urllib.error.URLError, OSError) as e:
-                raise JiraError(f"could not reach Jira at {self._site}: {getattr(e, 'reason', e)}") from None
-            except ValueError:
-                raise JiraError(
-                    f"Jira did not answer {path} with JSON: check the site URL of the jira_default connection"
-                ) from None
-        raise JiraError(f"Jira is limiting requests ({path}): try again in a moment")
 
-    def _explain(self, status: int, path: str) -> str:
-        if status == 401:
-            return "Jira refused the account: check the email and API token of the jira_default connection"
-        if 300 <= status < 400:
-            return f"Jira redirected {path}: check the site URL of the jira_default connection"
-        if status == 404:
-            return f"Jira has no {path} (404): the board may not exist, or the account may not see it"
-        return f"Jira answered {status} to {path}"
+class HttpJiraTickets(_HttpJira):
+    """``JiraTickets`` over ``urllib``."""
+
+    def tickets(
+        self, project: str, label: str, *, open_sprint: bool = False, statuses: Sequence[str] = ()
+    ) -> list[JiraTicket]:
+        clauses: list[str] = [f"project = {_quoted(project)}", f"labels = {_quoted(label)}", "statusCategory != Done"]
+        if open_sprint:
+            clauses.append("sprint in openSprints()")
+        if statuses:
+            clauses.append(f"status in ({', '.join(_quoted(status) for status in statuses)})")
+        # Newest first, so that past MAX_TICKETS it is the old ones, which have their jobs, that are not read.
+        params: dict[str, str] = {
+            "jql": f"{' AND '.join(clauses)} ORDER BY created DESC",
+            "fields": "summary,description,reporter",
+            "maxResults": str(PAGE),
+        }
+        found: list[JiraTicket] = []
+        while len(found) < MAX_TICKETS:
+            page: Any = self._get("/rest/api/3/search/jql", **params)
+            about: dict[str, Any] = page if isinstance(page, dict) else {}
+            found += [self._ticket(row) for row in about.get("issues") or []]
+            token: Any = about.get("nextPageToken")
+            if not token or token == params.get("nextPageToken"):
+                break
+            params["nextPageToken"] = str(token)
+        return found[::-1]
+
+    def _ticket(self, row: dict[str, Any]) -> JiraTicket:
+        fields: dict[str, Any] = row.get("fields") or {}
+        reporter: dict[str, Any] = fields.get("reporter") or {}
+        key: str = str(row["key"])
+        return JiraTicket(
+            key=key,
+            title=str(fields.get("summary") or ""),
+            text=to_text(fields.get("description")),
+            url=f"{self._site}/browse/{key}",
+            reporter=str(reporter.get("accountId") or ""),
+            reporter_name=str(reporter.get("displayName") or ""),
+        )
+
+
+def _quoted(value: str) -> str:
+    """``value`` as a JQL string, which it cannot close."""
+    escaped: str = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def _reasons(error: urllib.error.HTTPError) -> str:
+    """What Jira says is wrong with a request it answered 400, such as a project or a status it does not have."""
+    try:
+        messages: Any = json.loads(error.read(MAX_ERROR_BYTES)).get("errorMessages")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return " ".join(str(message) for message in messages)[:300] if isinstance(messages, list) else ""

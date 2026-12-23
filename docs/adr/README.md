@@ -19,6 +19,7 @@ it costs.
   connections
 - [0008-free-text-replies.md](0008-free-text-replies.md): a maintainer answers on the issue with `/mfactory` and free
   text, and a model says which outcome it means
+- [0009-jira-jobs.md](0009-jira-jobs.md): a project's labelled Jira tickets become jobs, as its GitHub issues do
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

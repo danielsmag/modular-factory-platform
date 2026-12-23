@@ -12,7 +12,7 @@ from types import FrameType
 from mfactory_agents import AgentLoader, AgentSpec
 from mfactory_agents.langgraph_runner import LangGraphRunner
 from mfactory_agents.store import agent_store_state
-from mfactory_connections import GitHubConnectionTokens, ModelKey, ModelKeys, connections_state
+from mfactory_connections import GitHubConnectionTokens, JiraConnectionTickets, ModelKey, ModelKeys, connections_state
 from mfactory_core.bundles.connections import GITHUB_ROLE, BundleConnections
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import HttpGitHubClient
@@ -66,6 +66,7 @@ def main() -> int:
         settings.issues.public_url,
         traces=state.traces,
         keep_days=settings.trace.keep_days,
+        jira=JiraConnectionTickets(connections),
     )
     stop = threading.Event()
 

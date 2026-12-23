@@ -7,10 +7,18 @@ a home repository.
 
 from mfactory.sdk.projects import Project, ProjectDefinitionError
 from mfactory_core.projects.loader import FOLDER, ProjectLoader, build_project_loader, load_projects
-from mfactory_core.projects.model import ProjectError, ProjectFile, ProjectNotFoundError, ProjectSet, Subscription
+from mfactory_core.projects.model import (
+    JiraFollow,
+    ProjectError,
+    ProjectFile,
+    ProjectNotFoundError,
+    ProjectSet,
+    Subscription,
+)
 
 __all__ = [
     "FOLDER",
+    "JiraFollow",
     "Project",
     "ProjectDefinitionError",
     "ProjectError",

@@ -1,17 +1,26 @@
 // What the Jobs pages share: how a job's status looks, the links to its issue and pull request, and the small parts of
 // a form.
 import { el } from "../lib/dom";
-import type { HistoryEntry, Job, JobDetail, Status } from "./job-data";
+import type { HistoryEntry, IssueRef, Job, JobDetail, Status } from "./job-data";
 import * as data from "./job-data";
 
 /** A job as people name it: its project and its number there, as `hello-world #3`. */
 export const jobLabel = (job: Job): string => `${job.project} #${job.number}`;
 
-/** A link to the job's issue. The address comes from GitHub, but only a web address is made a link. */
+/** The job's issue as its tracker writes it: `#12` on GitHub, `ABC-12` in Jira. */
+export const issueName = (issue: IssueRef): string => issue.source === "jira" ? issue.key : `#${issue.key}`;
+
+/** Who opened it: `@ana` on GitHub, `Ana Levi` in Jira. Empty when Jira does not say. */
+export const issueAuthor = (issue: IssueRef): string => issue.source === "jira" ? issue.author_name : `@${issue.author}`;
+
+/** What the lists call it, and what their search finds. */
+export const issueText = (issue: IssueRef | null): string => !issue ? "" : issue.source === "jira" ? issue.key : `issue ${issueName(issue)}`;
+
+/** A link to the job's issue. The address comes from its tracker, but only a web address is made a link. */
 export function issueLink(job: Job): HTMLElement | null {
   const issue = job.issue;
   if (!issue || !/^https?:\/\//i.test(issue.url)) return null;
-  return el("a", { class: "issue-link", href: issue.url, target: "_blank", rel: "noopener noreferrer", title: `Opened by @${issue.author}`, text: `issue #${issue.number}` });
+  return el("a", { class: "issue-link", href: issue.url, target: "_blank", rel: "noopener noreferrer", title: issueAuthor(issue) ? `Opened by ${issueAuthor(issue)}` : "", text: issueText(issue) });
 }
 
 /** A link to the job's pull request, as for the issue. */

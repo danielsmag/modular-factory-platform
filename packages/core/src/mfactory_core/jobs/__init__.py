@@ -15,6 +15,7 @@ from mfactory_core.jobs.model import (
     Asked,
     HistoryEntry,
     IssueRef,
+    IssueSource,
     Job,
     JobConflictError,
     JobError,
@@ -23,6 +24,7 @@ from mfactory_core.jobs.model import (
     JobStatus,
     OutcomeError,
     Outgoing,
+    Ticket,
 )
 from mfactory_core.jobs.service import JobService
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, PostgresJobStore, job_store_state
@@ -55,6 +57,7 @@ __all__ = [
     "Asked",
     "HistoryEntry",
     "IssueRef",
+    "IssueSource",
     "Job",
     "JobConflictError",
     "JobError",
@@ -72,6 +75,7 @@ __all__ = [
     "Run",
     "RunStatus",
     "RunClosedError",
+    "Ticket",
     "TraceError",
     "TraceEvent",
     "TraceStore",

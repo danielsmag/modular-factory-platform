@@ -13,7 +13,7 @@ from mfactory_core.bundles import load_bundles
 from mfactory_core.bundles.model import BundleSet
 from mfactory_core.pipes.loader import pipe_files
 from mfactory_core.pipes.yaml_format import YamlParseError, parse
-from mfactory_core.projects.model import ProjectFile, ProjectSet, Subscription
+from mfactory_core.projects.model import JiraFollow, ProjectFile, ProjectSet, Subscription
 from mfactory_core.projects.schema import check
 from mfactory_core.python_files import DEFAULT_TIMEOUT_SECONDS, CachedRunner, FileRunner, RunResult, SubprocessRunner
 
@@ -55,6 +55,17 @@ class PythonProjectReader:
         return check(result.document, label, "python")
 
 
+def _jira(fields: Mapping[str, Any] | None) -> JiraFollow | None:
+    if fields is None:
+        return None
+    return JiraFollow(
+        project=fields["project"],
+        label=fields.get("label"),
+        open_sprint=fields.get("sprint") == "open",
+        statuses=tuple(fields.get("from", ())),
+    )
+
+
 def _subscription(name: str, fields: Mapping[str, Any], file: str, bundle: str | None) -> Subscription:
     issues: Any = fields.get("issues", {})  # False, or {"label": ...}, checked by the schema
     return Subscription(
@@ -68,16 +79,19 @@ def _subscription(name: str, fields: Mapping[str, Any], file: str, bundle: str |
         owners=tuple(fields.get("owners", ())),
         issues=issues is not False,
         issue_label=issues.get("label") if isinstance(issues, Mapping) else None,
+        jira=_jira(fields.get("jira")),
         bundle=bundle,
     )
 
 
 def resolve(files: Sequence[ProjectFile], bundles: BundleSet | None = None) -> ProjectSet:
-    """Every subscription the files declare. A name or a repository given twice keeps the first."""
+    """Every subscription the files declare. A name, a repository, or a Jira project and label given twice keeps
+    the first."""
     found_bundles: BundleSet = bundles or BundleSet()
     problems: list[str] = [*found_bundles.problems, *(error for file in files for error in file.errors)]
     found: dict[str, Subscription] = {}
     by_repo: dict[str, Subscription] = {}
+    by_jira: dict[tuple[str, str | None], Subscription] = {}
     for file in files:
         for name, fields in file.projects.items():
             subscription: Subscription = _subscription(name, fields, file.path, file.bundle)
@@ -92,6 +106,16 @@ def resolve(files: Sequence[ProjectFile], bundles: BundleSet | None = None) -> P
                     f'which project "{first.name}" in {first.file} already follows'
                 )
                 continue
+            if subscription.jira is not None:
+                tickets: tuple[str, str | None] = (subscription.jira.project, subscription.jira.label)
+                if tickets in by_jira:
+                    other: Subscription = by_jira[tickets]
+                    problems.append(
+                        f'{file.path}: project "{name}" follows the same tickets of Jira project {tickets[0]} as '
+                        f'project "{other.name}" in {other.file}. Give one of them another label'
+                    )
+                    continue
+                by_jira[tickets] = subscription
             found[name] = by_repo[repo] = subscription
     return ProjectSet(subscriptions=found, files=tuple(files), problems=tuple(problems), bundles=found_bundles)
 

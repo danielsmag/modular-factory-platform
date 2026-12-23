@@ -283,7 +283,8 @@ function platformJob(job) {
   return {
     id: job.project + " #" + job.number, href: "#/jobs/" + job.id, project: job.project, projectName: job.project,
     title: job.title, step: job.step, status: displayStatus(job), pipeline: job.pipe, reason: job.note,
-    issue: job.issue ? String(job.issue.number) : "", author: job.issue ? job.issue.author : "", tracker: job.issue ? "github" : "manual",
+    issue: job.issue ? job.issue.key : "", author: job.issue ? job.issue.author : "", author_name: job.issue ? job.issue.author_name : "",
+    tracker: job.issue ? job.issue.source : "manual",
     pr: job.pr ? job.pr.number : null, pr_url: job.pr ? job.pr.url : null,
     created_at: job.created_at, finished_at: job.finished_at,
     waiting: job.status === "waiting" ? { who: null } : null,

@@ -15,6 +15,9 @@ from mfactory_core.usage import TokenUsage
 type JobStatus = Literal["running", "waiting", "done", "rejected", "failed"]
 """``running``: at a step a worker or a person reports on. ``waiting``: at a human step. The rest are end states."""
 
+type IssueSource = Literal["github", "jira"]
+"""The tracker a job's issue or ticket is in."""
+
 OPEN_STATUSES: Final[frozenset[str]] = frozenset({"running", "waiting"})
 END_STEP_TYPE: Final = "end"
 """The ``step_type`` of a finished job: its ``step`` is the end state it reached."""
@@ -56,12 +59,30 @@ class HistoryEntry:
 
 @dataclass(frozen=True, slots=True)
 class IssueRef:
-    """The GitHub issue a job came from. The job keeps a copy of its text; this is the link back."""
+    """The GitHub issue or Jira ticket a job came from. The job keeps a copy of its text; this is the link back."""
 
-    number: int
+    key: str
+    """How its tracker names it: ``12`` on GitHub, ``ABC-12`` in Jira."""
     url: str
     author: str
-    """The login of the person who opened the issue."""
+    """Who opened it, as the tracker identifies them: a GitHub login, or a Jira account id (empty: Jira hides it)."""
+    source: IssueSource = "github"
+    author_name: str = ""
+    """The name to show for ``author``. Empty: ``author`` is itself the name."""
+
+    @property
+    def number(self) -> int | None:
+        """The GitHub issue's number. None for a Jira ticket."""
+        return int(self.key) if self.source == "github" else None
+
+
+@dataclass(frozen=True, slots=True)
+class Ticket:
+    """An open issue or ticket, as its tracker gave it. Its text is written by anyone who can open one: it is data."""
+
+    ref: IssueRef
+    title: str
+    text: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +114,7 @@ class Job:
     number: int = 0
     """The job's place in its project, as ``hello-world #3``. 0 until the store saves the job for the first time."""
     issue: IssueRef | None = None
-    """The GitHub issue the job was made from. None for a job made by hand."""
+    """The issue or ticket the job was made from. None for a job made by hand."""
     branch: str | None = None
     """The branch the job's builds commit to, ``factory/<project>-<number>``. None until the first build commits."""
     head_sha: str | None = None

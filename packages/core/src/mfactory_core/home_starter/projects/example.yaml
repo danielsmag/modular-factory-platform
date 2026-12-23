@@ -8,6 +8,7 @@
 #   teams     GitHub teams, as org/team-slug
 #   owners    GitHub usernames
 #   branch    where to read pipes and settings from (default: the repository's default branch)
+#   jira      make jobs of a Jira project's labelled tickets, as {project: ABC} (needs a jira_default connection)
 #
 # Edit this file, or delete it.
 

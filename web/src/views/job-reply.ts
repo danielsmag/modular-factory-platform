@@ -19,11 +19,11 @@ export function replyPanel(job: JobDetail): HTMLElement | null {
     person ? el("p", { class: "sub", text: job.ask ? sentence(job.ask)
       : job.manual ? `No worker runs the ${job.step} step, so a person does it. Do it, then answer here.`
         : `Answer the ${job.step} step.` }) : null,
-    person && job.issue && whoText(job.who).split(", ").includes("author")
+    person && job.issue?.source === "github" && whoText(job.who).split(", ").includes("author")
       ? el("p", { class: "sub" },
         `Replies come from the issue: the first reply by @${job.issue.author} after the question answers this step`,
         job.outcomes.includes("REJECT") ? ", and closing the issue rejects the job" : "", ". You can still answer here.")
-      : person && job.issue && whoText(job.who).split(", ").includes("maintainer")
+      : person && job.issue?.source === "github" && whoText(job.who).split(", ").includes("maintainer")
         ? el("p", { class: "sub" },
           "Or answer on the issue: a reply that starts with ", el("code", { text: "/mfactory" }),
           " and says what you want in your own words, by someone who can push to the repository, moves the job.")

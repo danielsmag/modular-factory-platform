@@ -10,7 +10,7 @@ import { noPanel } from "../lib/side-panel";
 import { tableBox } from "../lib/table-box";
 import type { Choice } from "../lib/table-box";
 import { keepTraces } from "../lib/trace-view";
-import { BLOCKED, STATUS, displayStatus, failure, field, issueLink, jobLabel, look, notice, prLink, statusPill } from "./job-common";
+import { BLOCKED, STATUS, displayStatus, failure, field, issueLink, issueText, jobLabel, look, notice, prLink, statusPill } from "./job-common";
 import type { Shown } from "./job-common";
 import * as data from "./job-data";
 import type { Job, Listing, ProjectChoice, Slot, Status } from "./job-data";
@@ -42,7 +42,7 @@ function openPr(job: Job): boolean {
 function rowMatches(job: Job, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return [jobLabel(job), job.issue ? `issue #${job.issue.number}` : "", job.title, job.project, job.pipe, job.step, job.note, look(job).text].some((t) => t.toLowerCase().includes(q));
+  return [jobLabel(job), issueText(job.issue), job.title, job.project, job.pipe, job.step, job.note, look(job).text].some((t) => t.toLowerCase().includes(q));
 }
 
 function newJobForm(choices: ProjectChoice[], options: Options): HTMLElement {
@@ -145,7 +145,7 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
     id: "jobs",
     title: "Jobs",
     items: jobs,
-    text: (job) => `${jobLabel(job)} ${job.issue ? `issue #${job.issue.number}` : ""} ${job.title} ${job.note ?? ""}`,
+    text: (job) => `${jobLabel(job)} ${issueText(job.issue)} ${job.title} ${job.note ?? ""}`,
     picks: [
       { key: "project", label: "Project", all: "all projects", values: (job) => [job.project] },
       { key: "pipe", label: "Pipe", all: "all pipes", values: (job) => [job.pipe] },

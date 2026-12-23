@@ -20,7 +20,7 @@ from mfactory_connections.base import (
 )
 from mfactory_connections.github_app import GitHubAppTokens
 from mfactory_connections.github_token import GITHUB_CONNECTION, GitHubConnectionTokens
-from mfactory_connections.jira_boards import JIRA_CONNECTION, JiraConnectionBoards
+from mfactory_connections.jira_boards import JIRA_CONNECTION, JiraConnectionBoards, JiraConnectionTickets
 from mfactory_connections.model_keys import KEY_ENV, ModelKey, ModelKeys, advice, default_key_id, needs_key
 from mfactory_connections.sdk_resolver import SdkConnections
 from mfactory_connections.service import Connections, ConnectionsState, Listed, build_connections, connections_state
@@ -60,6 +60,7 @@ __all__ = [
     "HttpResponse",
     "JiraConnection",
     "JiraConnectionBoards",
+    "JiraConnectionTickets",
     "Listed",
     "LlmConnection",
     "ModelKey",

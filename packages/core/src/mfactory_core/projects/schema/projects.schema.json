@@ -94,6 +94,41 @@
               }
             }
           ]
+        },
+        "jira": {
+          "description": "Open tickets of a Jira project with a label become jobs too. The site and account are the jira_default connection's.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "project"
+          ],
+          "properties": {
+            "project": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]+$",
+              "description": "Must be the Jira project's key, as ABC in ABC-12: capital letters, digits and underscores."
+            },
+            "label": {
+              "type": "string",
+              "pattern": "^\\S+$",
+              "description": "Must be a label with no spaces, as Jira's are. Default: [issues] label in platform.toml."
+            },
+            "sprint": {
+              "enum": [
+                "open"
+              ],
+              "description": "`open` takes only tickets in an open sprint, not the backlog. For a Scrum board."
+            },
+            "from": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Only tickets in one of these statuses start a job. Default: any status that is not done."
+            }
+          }
         }
       }
     }

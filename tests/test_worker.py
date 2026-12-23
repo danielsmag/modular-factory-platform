@@ -366,7 +366,7 @@ def test_build_commits_to_the_jobs_branch_and_opens_a_draft_pr(tmp_path: Path) -
     clock = Clock()
     jobs = MemoryJobStore(clock)
     pipe: Pipeline = load_pipes(tmp_path).get("default")
-    issue = IssueRef(7, "https://github.com/acme/shop/issues/7", "noa")
+    issue = IssueRef("7", "https://github.com/acme/shop/issues/7", "noa")
     new: Job = start(pipe, project="shop", title="Printing fails", text="Page 2 is blank.", issue=issue)
     spec: Job = move(move(new, pipe, "ACCEPT"), pipe, "DONE")
     at_build: Job = move(spec, pipe, "APPROVE", by="noa")  # a person approved the spec

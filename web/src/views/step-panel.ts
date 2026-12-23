@@ -7,7 +7,7 @@ import { ago, between, tokensShort, usd, when } from "../lib/format";
 import { mdMode, mdModeBar, mdPreview } from "../lib/markdown-view";
 import { sidePanel } from "../lib/side-panel";
 import { traceView } from "../lib/trace-view";
-import { byText, byPerson, statusPill, tokenTotal } from "./job-common";
+import { byText, byPerson, issueAuthor, issueName, statusPill, tokenTotal } from "./job-common";
 import type { GraphStep, JobDetail } from "./job-data";
 import { filesOf, stepFiles } from "./job-files";
 import { replyPanel } from "./job-reply";
@@ -204,7 +204,7 @@ export function jobPanel(job: JobDetail, deps: Deps): HTMLElement {
         ["Branch", job.branch ? mono(job.branch) : null],
         ["Head commit", job.head_sha ? mono(job.head_sha.slice(0, 12)) : null],
         ["Pull request", job.pr ? el("a", { href: job.pr.url ?? "#", target: "_blank", rel: "noopener noreferrer", text: `#${job.pr.number}` }) : null],
-        ["Issue", job.issue ? el("a", { href: job.issue.url, target: "_blank", rel: "noopener noreferrer", text: `#${job.issue.number} by @${job.issue.author}` }) : null],
+        ["Issue", job.issue ? el("a", { href: job.issue.url, target: "_blank", rel: "noopener noreferrer", text: [issueName(job.issue), issueAuthor(job.issue)].filter(Boolean).join(" by ") }) : null],
         ["Note", job.note],
       ]),
       requestSection(job, deps.redraw)))],
