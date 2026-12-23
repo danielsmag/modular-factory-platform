@@ -1,8 +1,9 @@
 // Static markup only. The imperative views find these nodes by id and update them, so React must
 // never re-render this component: it takes no props and is memoised.
 import { memo } from "react";
+import type { User } from "../lib/session";
 
-function SidebarView() {
+function SidebarView({ user }: { user: User | null }) {
   return (
     <aside className="side" id="side">
       <a className="brand" href="#/overview" aria-label="mfactory, overview">
@@ -28,12 +29,15 @@ function SidebarView() {
           </div>
         </div>
         <a href="#/planner" data-view="planner" title="Planner"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7z"/></svg><span className="nav-label">Planner</span><span id="planner-badge" className="planner-badge" hidden aria-label="Planner findings"><span className="dot" id="planner-dot"></span><span id="planner-count">0</span></span></a>
-        {/* Settings has a flyout too, as Airflow's Admin menu: Connections. */}
+        {/* Settings has a flyout too, as Airflow's Admin menu. Without sign-in there are no people pages. */}
         <div className="nav-fly">
           <a href="#/config/connections" data-view="config" title="Settings" aria-haspopup="true"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg><span className="nav-label">Settings</span><svg className="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
           <div className="fly">
             <div className="fly-panel">
-              <a href="#/config/connections" data-view="config">Connections</a>
+              <a href="#/config/connections" data-view="config" data-page="connections">Connections</a>
+              {user?.org_admin && <a href="#/config/users" data-view="config" data-page="users">Users</a>}
+              {user && <a href="#/config/teams" data-view="config" data-page="teams">Teams</a>}
+              {user && <a href="#/config/account" data-view="config" data-page="account">Account</a>}
             </div>
           </div>
         </div>

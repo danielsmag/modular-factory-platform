@@ -8,7 +8,7 @@ function ShellView({ user }: { user: User | null }) {
   return (
     <>
       <div className="app">
-        <Sidebar />
+        <Sidebar user={user} />
         {/* The Pipelines view's files sidebar; the legacy renderer fills it and shows it. */}
         <aside className="side2" id="side2" aria-label="Files" hidden />
         <div className="shell">
@@ -34,12 +34,12 @@ function Dashboard({ user }: { user: User | null }) {
     // starts only after the shell is in the document.
     let cancelled = false;
     void import("./legacy/dashboard").then((legacy) => {
-      if (!cancelled) legacy.start();
+      if (!cancelled) legacy.start(user);
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [user]);
   return <Shell user={user} />;
 }
 

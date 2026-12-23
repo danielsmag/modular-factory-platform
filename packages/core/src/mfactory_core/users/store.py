@@ -13,7 +13,7 @@ import psycopg
 
 from mfactory_core.db import DatabaseSchema
 from mfactory_core.errors import DatabaseError
-from mfactory_core.users.model import User, UserStoreError
+from mfactory_core.users.model import Member, Provider, Team, User, UserStoreError
 
 _URL_ENV: Final = "MFACTORY_DATABASE_URL"
 _USER: Final = "u.id, u.username, u.name, u.org_admin, u.active"
@@ -39,6 +39,44 @@ class UserStore(Protocol):
         ...
 
     def drop_session(self, token_hash: str) -> None: ...
+
+    def end_sessions(self, user_id: int, keep: str | None = None) -> None:
+        """Sign the user out everywhere, but for the session ``keep`` names."""
+        ...
+
+    def users(self) -> list[User]: ...
+
+    def update_user(self, user: User) -> None:
+        """Keep the name, ``org_admin`` and ``active`` of ``user``."""
+        ...
+
+    def set_password(self, user_id: int, password_hash: str) -> None: ...
+
+    def teams(self) -> list[Team]: ...
+
+    def create_team(self, slug: str, name: str) -> Team | None:
+        """Add a team to the organization. None when the slug is taken."""
+        ...
+
+    def delete_team(self, team_id: int) -> None: ...
+
+    def members(self, team_id: int) -> list[Member]: ...
+
+    def memberships(self, user_id: int) -> dict[str, bool]:
+        """The slug of each team the user is in, and whether they are its admin."""
+        ...
+
+    def set_member(self, team_id: int, user_id: int, *, admin: bool) -> None:
+        """Add the user to the team, or change whether they are its admin."""
+        ...
+
+    def remove_member(self, team_id: int, user_id: int) -> None: ...
+
+    def accounts(self, user_id: int) -> dict[Provider, str]: ...
+
+    def set_account(self, user_id: int, provider: Provider, account: str) -> bool:
+        """Link the account, or with "" unlink it. False when another user has that account."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,3 +160,110 @@ class PostgresUserStore:
     def drop_session(self, token_hash: str) -> None:
         with self._db() as db:
             db.execute("DELETE FROM mfactory_sessions WHERE token_hash = %s", (token_hash,))
+
+    def end_sessions(self, user_id: int, keep: str | None = None) -> None:
+        with self._db() as db:
+            db.execute(
+                "DELETE FROM mfactory_sessions WHERE user_id = %s AND token_hash IS DISTINCT FROM %s", (user_id, keep)
+            )
+
+    def users(self) -> list[User]:
+        with self._db() as db:
+            rows = db.execute(f"SELECT {_USER} FROM mfactory_users u ORDER BY u.username").fetchall()
+        return [User(*row) for row in rows]
+
+    def update_user(self, user: User) -> None:
+        with self._db() as db:
+            db.execute(
+                "UPDATE mfactory_users SET name = %s, org_admin = %s, active = %s WHERE id = %s",
+                (user.name, user.org_admin, user.active, user.id),
+            )
+
+    def set_password(self, user_id: int, password_hash: str) -> None:
+        with self._db() as db:
+            db.execute("UPDATE mfactory_users SET password_hash = %s WHERE id = %s", (password_hash, user_id))
+
+    def teams(self) -> list[Team]:
+        with self._db() as db:
+            rows = db.execute("SELECT id, slug, name FROM mfactory_teams ORDER BY slug").fetchall()
+        return [Team(*row) for row in rows]
+
+    def create_team(self, slug: str, name: str) -> Team | None:
+        with self._db() as db:
+            row = db.execute(
+                """
+                INSERT INTO mfactory_teams (org_id, slug, name) SELECT id, %s, %s FROM mfactory_orgs ORDER BY id LIMIT 1
+                ON CONFLICT (org_id, slug) DO NOTHING
+                RETURNING id, slug, name
+                """,
+                (slug, name),
+            ).fetchone()
+        return Team(*row) if row else None
+
+    def delete_team(self, team_id: int) -> None:
+        with self._db() as db:
+            db.execute("DELETE FROM mfactory_teams WHERE id = %s", (team_id,))
+
+    def members(self, team_id: int) -> list[Member]:
+        with self._db() as db:
+            rows = db.execute(
+                f"""
+                SELECT {_USER}, m.admin FROM mfactory_team_members m JOIN mfactory_users u ON u.id = m.user_id
+                WHERE m.team_id = %s ORDER BY u.username
+                """,
+                (team_id,),
+            ).fetchall()
+        return [Member(User(*row[:-1]), row[-1]) for row in rows]
+
+    def memberships(self, user_id: int) -> dict[str, bool]:
+        with self._db() as db:
+            rows = db.execute(
+                """
+                SELECT t.slug, m.admin FROM mfactory_team_members m JOIN mfactory_teams t ON t.id = m.team_id
+                WHERE m.user_id = %s ORDER BY t.slug
+                """,
+                (user_id,),
+            ).fetchall()
+        return {slug: admin for slug, admin in rows}
+
+    def set_member(self, team_id: int, user_id: int, *, admin: bool) -> None:
+        with self._db() as db:
+            db.execute(
+                """
+                INSERT INTO mfactory_team_members (team_id, user_id, admin) VALUES (%s, %s, %s)
+                ON CONFLICT (team_id, user_id) DO UPDATE SET admin = excluded.admin
+                """,
+                (team_id, user_id, admin),
+            )
+
+    def remove_member(self, team_id: int, user_id: int) -> None:
+        with self._db() as db:
+            db.execute("DELETE FROM mfactory_team_members WHERE team_id = %s AND user_id = %s", (team_id, user_id))
+
+    def accounts(self, user_id: int) -> dict[Provider, str]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT provider, account FROM mfactory_user_accounts WHERE user_id = %s", (user_id,)
+            ).fetchall()
+        return {provider: account for provider, account in rows}
+
+    def set_account(self, user_id: int, provider: Provider, account: str) -> bool:
+        with self._db() as db:
+            if not account:
+                db.execute(
+                    "DELETE FROM mfactory_user_accounts WHERE user_id = %s AND provider = %s", (user_id, provider)
+                )
+                return True
+            holder = db.execute(
+                "SELECT user_id FROM mfactory_user_accounts WHERE provider = %s AND account = %s", (provider, account)
+            ).fetchone()
+            if holder is not None and holder[0] != user_id:
+                return False
+            db.execute(
+                """
+                INSERT INTO mfactory_user_accounts (user_id, provider, account) VALUES (%s, %s, %s)
+                ON CONFLICT (user_id, provider) DO UPDATE SET account = excluded.account
+                """,
+                (user_id, provider, account),
+            )
+        return True

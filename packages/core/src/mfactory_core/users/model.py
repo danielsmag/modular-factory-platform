@@ -19,3 +19,23 @@ class User:
     """An admin of the organization may do everything."""
     active: bool = True
     """False: the user cannot sign in."""
+
+
+type Provider = str
+"""Where else a person has an account: ``github``, ``jira`` or ``slack``."""
+PROVIDERS: tuple[Provider, ...] = ("github", "jira", "slack")
+
+
+@dataclass(frozen=True, slots=True)
+class Team:
+    id: int
+    slug: str
+    """What a project names its team by."""
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class Member:
+    user: User
+    admin: bool = False
+    """A team's admin adds and removes its members."""

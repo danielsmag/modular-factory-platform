@@ -1,0 +1,211 @@
+"""Managing users, teams and tracker accounts. Each call names who asks, and checks that they may."""
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from typing import Final
+
+from mfactory_core.errors import FactoryError
+from mfactory_core.users.access import Access
+from mfactory_core.users.auth import token_digest
+from mfactory_core.users.model import PROVIDERS, Member, Provider, Team, User
+from mfactory_core.users.passwords import hash_password, verify_password
+from mfactory_core.users.store import UserStore
+
+MIN_PASSWORD: Final = 8
+_NAME: Final = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+"""A username or a team's slug."""
+_GITHUB_LOGIN: Final = re.compile(r"[a-z0-9][a-z0-9-]{0,38}(\[bot\])?")
+
+
+class PeopleError(FactoryError):
+    """What was asked for cannot be done."""
+
+
+class NotAllowedError(PeopleError):
+    """The user may not do this."""
+
+
+class UnknownError(PeopleError):
+    """There is no such user or team."""
+
+
+class TakenError(PeopleError):
+    """The name or the account is someone else's."""
+
+
+@dataclass(frozen=True, slots=True)
+class Profile:
+    """A user with what they belong to."""
+
+    user: User
+    teams: Mapping[str, bool]
+    accounts: Mapping[Provider, str]
+
+
+@dataclass(frozen=True, slots=True)
+class TeamMembers:
+    team: Team
+    members: list[Member]
+    manage: bool
+    """Whether who asks may add and remove members."""
+
+
+@dataclass(frozen=True, slots=True)
+class UserChange:
+    """What an admin changes of a user. None, or an account left out, stays as it is."""
+
+    name: str | None = None
+    org_admin: bool | None = None
+    active: bool | None = None
+    password: str | None = None
+    accounts: Mapping[Provider, str] | None = None
+
+
+class People:
+    def __init__(self, store: UserStore) -> None:
+        self._store = store
+
+    def access(self, user: User) -> Access:
+        return Access(user, self._store.memberships(user.id))
+
+    def profile(self, user: User) -> Profile:
+        return Profile(user, self._store.memberships(user.id), self._store.accounts(user.id))
+
+    def users(self, by: User) -> list[Profile]:
+        self._admin(by)
+        return [self.profile(user) for user in self._store.users()]
+
+    def add_user(self, by: User, username: str, name: str, password: str, *, org_admin: bool = False) -> Profile:
+        self._admin(by)
+        username = _checked_name(username, "username")
+        made: User | None = self._store.create(
+            username, name.strip() or username, _hashed(password), org_admin=org_admin
+        )
+        if made is None:
+            raise TakenError(f'there is already a user "{username}"')
+        return self.profile(made)
+
+    def change_user(self, by: User, username: str, change: UserChange) -> Profile:
+        self._admin(by)
+        user: User = self._user(username)
+        if user.id == by.id and (change.active is False or change.org_admin is False):
+            raise PeopleError("you cannot disable yourself or give up your own admin role: ask another admin")
+        password_hash: str | None = None if change.password is None else _hashed(change.password)
+        changed: User = replace(
+            user,
+            name=user.name if change.name is None else change.name.strip() or user.username,
+            org_admin=user.org_admin if change.org_admin is None else change.org_admin,
+            active=user.active if change.active is None else change.active,
+        )
+        self._link(user, change.accounts or {})
+        self._store.update_user(changed)
+        if password_hash is not None:
+            self._store.set_password(user.id, password_hash)
+        if password_hash is not None or not changed.active:
+            self._store.end_sessions(user.id)
+        return self.profile(changed)
+
+    def change_account(self, by: User, name: str | None, accounts: Mapping[Provider, str]) -> Profile:
+        """A user's own name and linked accounts."""
+        changed: User = replace(by, name=by.name if name is None else name.strip() or by.username)
+        self._link(by, accounts)
+        self._store.update_user(changed)
+        return self.profile(changed)
+
+    def change_password(self, by: User, current: str, new: str, session: str) -> None:
+        """A user's own password. ``session`` is the token they ask with: every other sign-in of theirs ends."""
+        found: tuple[User, str] | None = self._store.credentials(by.username)
+        if found is None or not verify_password(current, found[1]):
+            raise PeopleError("the current password is wrong")
+        self._store.set_password(by.id, _hashed(new))
+        self._store.end_sessions(by.id, keep=token_digest(session))
+
+    def teams(self, by: User) -> list[TeamMembers]:
+        """The organization's teams for its admin, else the teams the user is in."""
+        access: Access = self.access(by)
+        return [
+            TeamMembers(team, self._store.members(team.id), access.manages_team(team.slug))
+            for team in self._store.teams()
+            if access.in_team(team.slug)
+        ]
+
+    def directory(self, by: User) -> list[User]:
+        """Who can be added to a team, for someone who manages one."""
+        return [u for u in self._store.users() if u.active] if self.access(by).manages_a_team else []
+
+    def add_team(self, by: User, slug: str, name: str) -> Team:
+        self._admin(by)
+        slug = _checked_name(slug, "team id")
+        made: Team | None = self._store.create_team(slug, name.strip() or slug)
+        if made is None:
+            raise TakenError(f'there is already a team "{slug}"')
+        return made
+
+    def remove_team(self, by: User, slug: str) -> None:
+        self._admin(by)
+        self._store.delete_team(self._team(slug).id)
+
+    def set_member(self, by: User, slug: str, username: str, *, admin: bool) -> None:
+        team: Team = self._managed(by, slug)
+        self._store.set_member(team.id, self._user(username).id, admin=admin)
+
+    def remove_member(self, by: User, slug: str, username: str) -> None:
+        team: Team = self._managed(by, slug)
+        self._store.remove_member(team.id, self._user(username).id)
+
+    def _admin(self, by: User) -> None:
+        if not self.access(by).manages_people:
+            raise NotAllowedError("only an admin of the organization may do this")
+
+    def _managed(self, by: User, slug: str) -> Team:
+        # Refused before the team is looked up, so the answer does not say which teams there are.
+        if not self.access(by).manages_team(slug):
+            raise NotAllowedError(f'only an admin of the team "{slug}" or of the organization may do this')
+        return self._team(slug)
+
+    def _team(self, slug: str) -> Team:
+        found: Team | None = next((t for t in self._store.teams() if t.slug == slug), None)
+        if found is None:
+            raise UnknownError(f'there is no team "{slug}"')
+        return found
+
+    def _user(self, username: str) -> User:
+        found: tuple[User, str] | None = self._store.credentials(username.strip().lower())
+        if found is None:
+            raise UnknownError(f'there is no user "{username}"')
+        return found[0]
+
+    def _link(self, user: User, accounts: Mapping[Provider, str]) -> None:
+        # All are checked before the first is written.
+        wanted: dict[Provider, str] = {provider: _account(provider, text) for provider, text in accounts.items()}
+        for provider, account in wanted.items():
+            if not self._store.set_account(user.id, provider, account):
+                raise TakenError(f"the {provider} account {account} is linked to another user")
+
+
+def _checked_name(text: str, what: str) -> str:
+    name: str = text.strip().lower()
+    if not _NAME.fullmatch(name):
+        raise PeopleError(f"a {what} is 1 to 64 letters, digits, dots, dashes or underscores")
+    return name
+
+
+def _hashed(password: str) -> str:
+    if len(password) < MIN_PASSWORD:
+        raise PeopleError(f"a password needs at least {MIN_PASSWORD} characters")
+    return hash_password(password)
+
+
+def _account(provider: Provider, text: str) -> str:
+    """The account as the tracker names the person."""
+    if provider not in PROVIDERS:
+        raise PeopleError(f'"{provider}" is not a provider: {", ".join(PROVIDERS)}')
+    account: str = text.strip()
+    if provider == "github":
+        account = account.removeprefix("@").lower()  # GitHub's logins ignore case
+        if account and not _GITHUB_LOGIN.fullmatch(account):
+            raise PeopleError(f'"{text}" is not a GitHub username')
+    if len(account) > 200:
+        raise PeopleError(f"the {provider} account is too long")
+    return account

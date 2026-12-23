@@ -18,6 +18,7 @@ function TopbarView({ user }: { user: User | null }) {
             <div className="fly">
               <div className="fly-panel">
                 <span className="user-who muted">{user.username}{user.org_admin ? ", organization admin" : ""}</span>
+                <a href="#/config/account">Account</a>
                 <button type="button" onClick={() => void signOut()}>Sign out</button>
               </div>
             </div>

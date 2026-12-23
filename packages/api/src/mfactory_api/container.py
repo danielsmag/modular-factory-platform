@@ -30,6 +30,7 @@ from mfactory_api.routes.connections import connections_router
 from mfactory_api.routes.dashboard import dashboard_router
 from mfactory_api.routes.guards import require_user
 from mfactory_api.routes.jobs import jobs_router
+from mfactory_api.routes.people import people_router
 from mfactory_api.routes.trackers import trackers_router
 from mfactory_api.routes.v1 import v1_router
 from mfactory_api.trace_hub import TraceHub
@@ -44,7 +45,7 @@ from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs import JobService, JobStoreState, job_store_state
 from mfactory_core.projects import build_project_loader
 from mfactory_core.trackers import TrackerFeeds
-from mfactory_core.users import Auth, UserStoreState, user_store_state
+from mfactory_core.users import Auth, People, UserStoreState, user_store_state
 from mfactory_mcp import build_mcp, http_app
 
 
@@ -88,6 +89,11 @@ def auth_for(settings: Settings, env: Mapping[str, str], users: UserStoreState) 
     return Auth(users.store, auth.session_days)
 
 
+def people_for(auth: Auth | None, users: UserStoreState) -> People | None:
+    """Users and teams are managed only where people sign in."""
+    return People(users.store) if auth is not None and users.store is not None else None
+
+
 def trace_hub_for(env: Mapping[str, str]) -> TraceHub:
     """The hub that wakes a run's streams: it listens to the platform database, when there is one."""
     return TraceHub(env.get(DATABASE_ENV) or None)
@@ -118,6 +124,9 @@ class Container(containers.DeclarativeContainer):
     auth: Singleton[Auth | None] = providers.Singleton(auth_for, settings=settings, env=env, users=user_store)
     guard = providers.Singleton(require_user, auth=auth)
 
+    people: Singleton[People | None] = providers.Singleton(people_for, auth=auth, users=user_store)
+
+    people_routes: Singleton[APIRouter] = providers.Singleton(people_router, people=people)
     auth_routes: Singleton[APIRouter] = providers.Singleton(auth_router, auth=auth)
     dashboard: Singleton[APIRouter] = providers.Singleton(dashboard_router, source=source)
     trackers_routes: Singleton[APIRouter] = providers.Singleton(trackers_router, feeds=trackers)
@@ -145,7 +154,8 @@ class Container(containers.DeclarativeContainer):
         settings=settings,
         public=providers.List(v1, auth_routes),
         routers=providers.List(
-            dashboard, trackers_routes, connections_routes, agents_routes, bundles_routes, jobs_routes
+            dashboard, trackers_routes, connections_routes, agents_routes, bundles_routes, jobs_routes,
+            people_routes,
         ),
         guard=guard,
         mcp=mcp,

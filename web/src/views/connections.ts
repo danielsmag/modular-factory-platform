@@ -168,7 +168,7 @@ async function test(conn: Conn): Promise<void> {
   rerender();
 }
 
-function input(label: string, value: string, onInput: (v: string) => void, opts: { type?: string; placeholder?: string; disabled?: boolean; help?: string; required?: boolean; multiline?: boolean } = {}): HTMLElement {
+export function input(label: string, value: string, onInput: (v: string) => void, opts: { type?: string; placeholder?: string; disabled?: boolean; help?: string; required?: boolean; multiline?: boolean } = {}): HTMLElement {
   const common = {
     placeholder: opts.placeholder ?? "",
     disabled: opts.disabled ?? false,
@@ -184,7 +184,7 @@ function input(label: string, value: string, onInput: (v: string) => void, opts:
     opts.help ? el("span", { class: "conn-help dim", text: opts.help }) : null);
 }
 
-function select(label: string, value: string, options: { value: string; text: string }[], onChange: (v: string) => void, opts: { disabled?: boolean; placeholder?: string; required?: boolean } = {}): HTMLElement {
+export function select(label: string, value: string, options: { value: string; text: string }[], onChange: (v: string) => void, opts: { disabled?: boolean; placeholder?: string; required?: boolean } = {}): HTMLElement {
   return el("label", { class: "conn-field" },
     el("span", { class: "conn-label" }, label, opts.required ? el("span", { class: "conn-req", text: " *" }) : null),
     el("select", { disabled: opts.disabled ?? false, onchange: (e: Event) => onChange((e.target as HTMLSelectElement).value) },

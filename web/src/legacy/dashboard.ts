@@ -10,6 +10,10 @@ import { refresh as refreshAgentData } from "../views/agent-data";
 import { agentRoute, agentsView } from "../views/agents";
 import { bundleRoute, bundlesSidebar, bundlesView, refreshBundles } from "../views/bundles";
 import { connectionsView, isEditingConnection } from "../views/connections";
+import type { User } from "../lib/session";
+import { accountView, resetAccount } from "../views/account";
+import { resetTeams, teamsView } from "../views/teams";
+import { resetUsers, usersView } from "../views/users";
 import { evalRoute, evalsView } from "../views/evals";
 import { refresh as refreshJobData } from "../views/job-data";
 import { bindFilePanes, bindShellResize } from "../lib/pane-resize";
@@ -3533,8 +3537,22 @@ function pipeBanner(view) {
     el("div", { class: "mono wrap dim", text: (first.who ? first.who + ": " : "") + first.problems[0] }));
 }
 // Settings is the connections page.
+// The page of Settings that is open: "connections", "users", "teams" or "account".
+function settingsPage(hash = location.hash) {
+  const page = hash.replace(/^#\/?/, "").split("/")[1];
+  return ["users", "teams", "account"].includes(page) ? page : "connections";
+}
+// Settings pages with their own data. They redraw themselves, so the timed refresh leaves their forms alone.
+function peoplePage() {
+  return route().view === "config" && settingsPage() !== "connections";
+}
 function configView() {
-  return [el("h1", { text: "Settings" }), ...connectionsView(render)];
+  const page = settingsPage();
+  const content = page === "users" ? usersView(render)
+    : page === "teams" ? teamsView(render, !!currentUser?.org_admin)
+    : page === "account" ? accountView(render)
+    : connectionsView(render);
+  return [el("h1", { text: "Settings" }), ...content];
 }
 
 // ---- shell ----
@@ -3799,7 +3817,9 @@ function render() {
     // A link can stand for more than one view: the Agents entry is current on the Evals page too.
     const views = (a.dataset.views || a.dataset.view).split(" ");
     const current = views.includes(view);
-    if (current) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    // In the Settings flyout only the open page's link is current.
+    const other = a.dataset.page && a.dataset.page !== settingsPage();
+    if (current && !other) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
   paintLive();
   const target = document.getElementById("view");
@@ -3976,7 +3996,7 @@ async function refreshWorkspace() {
   const hadError = state.error;
   state.error = null;
   // An open connection form, or a job form being typed in, is never redrawn under the cursor; the page catches up once it closes.
-  const editing = (route().view === "config" && isEditingConnection()) || (route().view === "jobs" && isEditingJob());
+  const editing = (route().view === "config" && (peoplePage() || isEditingConnection())) || (route().view === "jobs" && isEditingJob());
   if (!editing && (changed || hadError || route().view === "config")) {
     render();
     refetchDrawer();
@@ -3998,7 +4018,7 @@ async function refreshSingle() {
   }
   // Re-drawing only on change keeps selections and scroll positions while you read.
   // An open connection form, or a job form being typed in, is never redrawn under the cursor; the page catches up once it closes.
-  const editing = (route().view === "config" && isEditingConnection()) || (route().view === "jobs" && isEditingJob());
+  const editing = (route().view === "config" && (peoplePage() || isEditingConnection())) || (route().view === "jobs" && isEditingJob());
   if (!editing && (changed || hadError || route().view === "config")) {
     render();
     refetchDrawer();
@@ -4057,9 +4077,12 @@ async function refresh() {
 }
 /* boot */
 let started = false;
-export function start() {
+// The signed-in user, or null where there is no sign-in.
+let currentUser: User | null = null;
+export function start(user: User | null = null) {
   if (started) return;
   started = true;
+  currentUser = user;
   const SIDE_KEY = "mfactory.side.open";
   function sideOpen() {
     return prefs.get(SIDE_KEY, true) !== false;
@@ -4083,6 +4106,12 @@ export function start() {
     else if (e.key === "Escape" && state.drawer && onBoard()) closeDrawer();
   });
   window.addEventListener("hashchange", (e) => {
+    // What a people page loaded and typed is dropped on leaving it, so coming back reads it again.
+    if (settingsPage(new URL(e.oldURL).hash) !== settingsPage() || route().view !== "config") {
+      resetUsers();
+      resetTeams();
+      resetAccount();
+    }
     // A page's search box filters that page only: leaving the page clears it.
     if (new URL(e.oldURL).hash.split("/")[1] !== location.hash.split("/")[1]) state.query = "";
     if (route().view === "config") refresh();
