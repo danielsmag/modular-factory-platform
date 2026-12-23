@@ -96,8 +96,8 @@ class Workspace:
     def delete(self, path: str) -> None:
         self._sandbox.delete_file(self._id, path)
 
-    def run(self, command: str | list[str]) -> CommandResult:
-        return self._sandbox.run(self._id, command)
+    def run(self, command: str | list[str], timeout_seconds: float | None = None) -> CommandResult:
+        return self._sandbox.run(self._id, command, timeout_seconds=timeout_seconds)
 
     def tree(self) -> list[FileEntry]:
         return self._sandbox.tree(self._id)

@@ -10,13 +10,17 @@ make the commit again: the next try opens the workspace at the branch and goes o
 """
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final, Literal, Protocol
 
 from mfactory_agents import AgentResult, AgentRunner
 from mfactory_agents.model import AgentSpec
+from mfactory_agents.project_guides import ProjectGuides, load_guides
+from mfactory_agents.project_hooks import CLAUDE_FILE, CURSOR_FILE, Hook, ProjectHooks, parse_hooks
+from mfactory_agents.project_plugins import ProjectPlugins, find_plugins
+from mfactory_agents.runner import AgentTool
 from mfactory_agents.workspace_tools import workspace_tools
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import GitHubContents, GitHubError, GitHubPulls, PullRequest
@@ -123,8 +127,9 @@ class WorkspaceRuns:
     ) -> Executed:
         """Run ``agent`` in a workspace of ``job``'s repository, and commit what it changed when it is ready.
 
-        ``options`` are the step's keys (``pr``, ``rules``), and ``allowed`` the outcomes the step takes: a change is
-        committed only for an outcome the step would accept. ``trace`` is told what the agent does, and what is made.
+        ``options`` are the step's keys (``pr``, ``rules``, ``skills``, ``hooks``, ``plugins``), and ``allowed``
+        the outcomes the step takes: a change is committed only for an outcome the step would accept. ``trace`` is told
+        what the agent does, and what is made.
         Raises what the workspace, GitHub or the agent raise.
         """
         assert self._sandbox is not None  # `problem` said so before this was called
@@ -139,12 +144,16 @@ class WorkspaceRuns:
             note=trace.note if trace else None,
         )
         try:
-            result: AgentResult = runner.run(
-                agent,
-                text + _rules(options),
-                workspace_tools(workspace, writable=agent.workspace == "write"),
-                listener=trace,
-            )
+            paths: list[str] = [entry.path for entry in workspace.tree()]
+            note: Callable[[str], None] | None = trace.note if trace else None
+            plugins: ProjectPlugins = _plugins(workspace, paths, options, note)
+            guides: str = _guides(workspace, paths, options, plugins, note)
+            tools: list[AgentTool] = workspace_tools(workspace, writable=agent.workspace == "write")
+            hooks: ProjectHooks | None = _hooks(workspace, paths, options, plugins, note)
+            if hooks:
+                guides += hooks.session_start()
+                tools = hooks.around(tools)
+            result: AgentResult = runner.run(agent, text + _rules(options) + guides, tools, listener=trace)
             if agent.workspace != "write" or result.outcome not in allowed or result.outcome == BLOCKED:
                 return Executed(result, job, result.outcome)
             return self._commit(job, subscription, workspace, options, result, worker, trace)
@@ -215,8 +224,67 @@ def _rules(options: Mapping[str, Any]) -> str:
         return ""
     return (
         "\n## Rules files\n\nThe pipe lists these for this step. "
-        f"Read them first, if they are in the repository: {', '.join(files)}\n"
+        f"Read them first, if they are in the repository and not given below: {', '.join(files)}\n"
     )
+
+
+def _plugins(
+    workspace: Workspace, paths: Sequence[str], options: Mapping[str, Any], note: Callable[[str], None] | None
+) -> ProjectPlugins:
+    """The plugins the repository holds. The step's ``plugins`` names the folders of the ones to use."""
+    found: ProjectPlugins = find_plugins(paths, workspace.read, options.get("plugins"))
+    if note:
+        for problem in found.problems:
+            note(problem)
+        if found.plugins:
+            note(f"Project plugins: {', '.join(f'{p.name} ({p.root})' for p in found.plugins)}")
+    return found
+
+
+def _guides(
+    workspace: Workspace,
+    paths: Sequence[str],
+    options: Mapping[str, Any],
+    plugins: ProjectPlugins,
+    note: Callable[[str], None] | None,
+) -> str:
+    """The repository's own skills and rules, for the agent's input. The step's ``skills`` names the ones to offer."""
+    guides: ProjectGuides = load_guides(paths, workspace.read, options.get("skills"), plugins)
+    if note:
+        for problem in guides.problems:
+            note(problem)
+        if guides.skills or guides.rules:
+            named: list[str] = [*(s.name for s in guides.skills), *(r.path for r in guides.rules)]
+            note(f"Project skills and rules: {', '.join(named)}")
+    return guides.as_text()
+
+
+def _hooks(
+    workspace: Workspace,
+    paths: Sequence[str],
+    options: Mapping[str, Any],
+    plugins: ProjectPlugins,
+    note: Callable[[str], None] | None,
+) -> ProjectHooks | None:
+    """The repository's own hooks and its plugins', or None when it has none or the step says ``hooks: false``."""
+    if options.get("hooks") is False:
+        return None
+    hooks: list[Hook] = []
+    read: list[tuple[str, tuple[list[Hook], list[str]]]] = [
+        (file, parse_hooks(file, workspace.read(file))) for file in (CLAUDE_FILE, CURSOR_FILE) if file in paths
+    ]
+    for plugin in plugins.plugins:
+        for kept in plugin.hooks:
+            parsed = parse_hooks(kept.file, kept.content, cursor=plugin.is_cursor, plugin_root=plugin.root)
+            read.append((kept.file, parsed))
+    for file, (found, problems) in read:
+        hooks += found
+        if note:
+            for problem in problems:
+                note(problem)
+            if found:
+                note(f"Project hooks: {len(found)} from {file}")
+    return ProjectHooks(hooks, workspace.run, workspace.read, workspace.id, note) if hooks else None
 
 
 def _commit_message(job: Job) -> str:
