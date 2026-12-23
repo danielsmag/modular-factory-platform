@@ -24,6 +24,10 @@ outcomes that is (``replies.py``), the job takes it, and the words are the step'
 issue with how it read the reply, or with what it could not tell, in which case the job waits on. That answer names the
 reply it is about in a hidden marker, so a reply is read once. Such a reply from anyone else is ignored.
 
+An issue also carries one label that says where its job is: ``mfactory: `` and the job's step, or how it ended
+(``mfactory: spec-approval``, ``mfactory: rejected``). The scheduler sets it on each tick and takes the one before it
+off; other labels are left alone. It keeps what it has set in memory, so a restart reads each issue's labels once.
+
 The scheduler also keeps the trace tidy: on start and then once a day it removes the events of the runs that ended
 more than ``[trace] keep_days`` ago (the run itself stays, with its tokens and cost). It is the one copy that holds
 the lock, so it is the one that does it.
@@ -60,6 +64,10 @@ log = logging.getLogger("mfactory.scheduler")
 
 PRUNE_SECONDS: Final = 24 * 60 * 60
 """How often the trace is pruned."""
+STATUS_PREFIX: Final = "mfactory: "
+"""Starts the one label that says where an issue's job is. Labels that start with it belong to the platform."""
+LABEL_MAX: Final = 50
+"""The longest label name GitHub takes."""
 
 
 class SchedulerGitHub(GitHubIssues, GitHubPullState, Protocol):
@@ -101,6 +109,7 @@ class Scheduler:
         self._failing: dict[str, str] = {}  # project -> the last reason it was skipped, so a repeat is not logged again
         self._refused: set[int] = set()  # replies by people who cannot push: asked once, not on every tick
         self._unsent: dict[int, str] = {}  # what to say to a reply that was not clear, until it is on the issue
+        self._labelled: dict[int, str] = {}  # job id -> the status label its issue has
 
     def tick(self) -> list[Job]:
         """Make the jobs that are missing, in every project that takes issues, write the comments that are due, then
@@ -125,6 +134,7 @@ class Scheduler:
         self._write_comments(subscriptions)
         self._read_answers(subscriptions, still_open)
         self._read_pulls(subscriptions)
+        self._label_issues(subscriptions)  # last, so a move made above shows on this tick
         return created
 
     def run_forever(self, stop: threading.Event, interval: float, lock: AdvisoryLock) -> None:
@@ -164,6 +174,35 @@ class Scheduler:
                 log.info("%s #%d: made from issue #%d, %s", subscription.name, job.number, issue.number, issue.url)
                 made.append(job)
         return made, {issue.number for issue in issues}
+
+    def _label_issues(self, subscriptions: Mapping[str, Subscription]) -> None:
+        for subscription in subscriptions.values():
+            key: str = f"{subscription.name} labels"
+            try:
+                for job in self._jobs.jobs(subscription.name, None, 500):
+                    if job.issue is None:
+                        continue
+                    wanted: str = f"{STATUS_PREFIX}{job.step if job.open else job.status}"[:LABEL_MAX]
+                    if self._labelled.get(job.id) != wanted:
+                        self._label_issue(subscription.repo, job.issue.number, wanted)
+                        self._labelled[job.id] = wanted
+                self._failing.pop(key, None)
+            except FactoryError as e:  # no permission, a rate limit, the database: the next tick tries again
+                if self._failing.get(key) != str(e):
+                    log.warning("%s: cannot label its issues: %s", subscription.name, e)
+                self._failing[key] = str(e)
+
+    def _label_issue(self, repo: str, number: int, wanted: str) -> None:
+        try:
+            found: list[str] = self._github.labels(repo, number)
+            if wanted not in found:
+                self._github.add_label(repo, number, wanted)
+            for label in found:
+                if label.startswith(STATUS_PREFIX) and label != wanted:
+                    self._github.remove_label(repo, number, label)
+        except GitHubError as e:
+            if e.status != 410:  # the issue is gone: there is nothing left to label
+                raise
 
     def _write_comments(self, subscriptions: Mapping[str, Subscription]) -> None:
         waiting: set[str] = set()  # projects with a comment that failed this tick: their later comments wait for it
