@@ -19,10 +19,13 @@ def create_app(
     hub: TraceHub | None = None,
     public: Sequence[APIRouter] = (),
     guard: Callable[..., object] | None = None,
+    shared: Sequence[APIRouter] = (),
+    admin_to_write: Callable[..., object] | None = None,
 ) -> FastAPI:
     """Assemble the app from its settings, routers, MCP app and trace hub. The container chooses all of them.
 
-    ``guard`` is a dependency every route of ``routers`` needs; those of ``public`` are open to anyone.
+    ``guard`` is a dependency every route of ``routers`` and ``shared`` needs; those of ``public`` are open to
+    anyone. A route of ``shared`` needs ``admin_to_write`` too.
 
     The MCP app's route (``/mcp``) joins the API's own routes rather than a mount, which would answer
     ``/mcp`` with a redirect to ``/mcp/``. The app's lifespan runs the MCP session manager and the hub.
@@ -48,6 +51,8 @@ def create_app(
         app.include_router(router)
     for router in routers:
         app.include_router(router, dependencies=[Depends(guard)] if guard is not None else [])
+    for router in shared:
+        app.include_router(router, dependencies=[Depends(d) for d in (guard, admin_to_write) if d is not None])
     if mcp is not None:
         app.router.routes.extend(mcp.routes)
     if settings.web_dir is not None:

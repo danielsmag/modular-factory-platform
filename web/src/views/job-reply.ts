@@ -4,6 +4,16 @@ import { byPerson, failure, field, issueAuthor, sentence, whoText } from "./job-
 import * as data from "./job-data";
 import type { JobDetail } from "./job-data";
 
+/** Who, besides the organization's admin, the step's `who` lets answer here. */
+function answeredBy(job: JobDetail): string {
+  const roles = whoText(job.who).split(", ").filter(Boolean);
+  const names: string[] = [];
+  if (roles.includes("author")) names.push("the issue's author");
+  if (!roles.length || roles.some((role) => role !== "author" && role !== "operator"))
+    names.push(job.team ? `the team ${job.team}` : "anyone who sees the project");
+  return names.join(", ") || "nobody else";
+}
+
 export function replyPanel(job: JobDetail): HTMLElement | null {
   if (!job.outcomes.length) return null;
   const reply = data.drafts.reply;
@@ -12,8 +22,14 @@ export function replyPanel(job: JobDetail): HTMLElement | null {
   const sending = data.pendingOf(key)?.state === "sending";
   const person = byPerson(job); // so is a step no worker runs: the pipe says manual, or its executor is not built
   const jira = job.issue?.source === "jira";
+  if (!job.may_answer) {
+    return el("div", { class: "job-reply" },
+      el("h3", { text: person ? `Waiting for ${whoText(job.who) || "a person"}` : `The ${job.step} step is running` }),
+      person && job.ask ? el("p", { class: "sub", text: sentence(job.ask) }) : null,
+      el("p", { class: "sub", text: `You may not answer it. It is for ${answeredBy(job)} and the organization's admin.` }));
+  }
   const send = async (outcome: string): Promise<void> => {
-    if (await data.report(job, outcome, reply.text, data.drafts.by.trim())) reply.text = "";
+    if (await data.report(job, outcome, reply.text)) reply.text = "";
   };
   return el("div", { class: "job-reply" },
     el("h3", { text: person ? `Waiting for ${whoText(job.who) || "a person"}` : `Report how ${job.step} ended` }),
@@ -33,11 +49,6 @@ export function replyPanel(job: JobDetail): HTMLElement | null {
     person ? null : el("p", { class: "sub" }, "A worker runs this step when an agent named ", el("code", { text: job.step_type === "review" ? "reviewer" : job.step }),
       " is deployed. To do the step another way, report the outcome here: it moves the job on."),
     failure(key, "Not sent"),
-    el("div", { class: "conn-grid" },
-      field("Your name", el("input", {
-        type: "text", value: data.drafts.by, maxlength: 80, "data-focus": "job-by", placeholder: "Recorded with the outcome",
-        oninput: (ev: Event) => data.rememberBy((ev.target as HTMLInputElement).value),
-      }))),
     field(`Text (saved as ${job.step}.md for the next steps)`, el("textarea", {
       rows: 4, "data-focus": "job-reply", placeholder: "Optional for most outcomes",
       oninput: (ev: Event) => {

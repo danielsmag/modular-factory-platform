@@ -231,7 +231,7 @@ function testLine(conn: Conn): HTMLElement | null {
   return el("span", { class: tested.ok ? "good" : "error conn-inline", text: (tested.ok ? "ok: " : "failed: ") + tested.message });
 }
 
-function table(listing: Listing): HTMLElement {
+function table(listing: Listing, admin: boolean): HTMLElement {
   if (!listing.connections.length) return el("div", { class: "empty", text: "No connections yet." });
   const writable = new Set(listing.stores.filter((s) => s.writable).map((s) => s.kind));
   const label = (t: string) => typeOf(t)?.label ?? t;
@@ -243,17 +243,17 @@ function table(listing: Listing): HTMLElement {
       el("td", {}, el("span", { class: "src", text: conn.store })),
       el("td", { class: "wrap" }, conn.description, el("div", {}, testLine(conn))),
       el("td", { class: "conn-row-actions" },
-        el("button", { type: "button", class: "btn", onclick: () => void test(conn), text: "Test" }),
-        writable.has(conn.store) ? el("button", { type: "button", class: "btn", onclick: () => openEdit(conn), text: "Edit" }) : null,
-        writable.has(conn.store) ? el("button", { type: "button", class: "btn danger", onclick: () => void remove(conn), text: "Delete" }) : null))))));
+        admin ? el("button", { type: "button", class: "btn", onclick: () => void test(conn), text: "Test" }) : null,
+        admin && writable.has(conn.store) ? el("button", { type: "button", class: "btn", onclick: () => openEdit(conn), text: "Edit" }) : null,
+        admin && writable.has(conn.store) ? el("button", { type: "button", class: "btn danger", onclick: () => void remove(conn), text: "Delete" }) : null))))));
 }
 
 /** The Connections tab. ``redraw`` redraws the page; the view calls it after each load or change. */
-export function connectionsView(redraw: () => void): HTMLElement[] {
+export function connectionsView(redraw: () => void, admin = true): HTMLElement[] {
   rerender = redraw;
   if (!state.listing && !state.loading && !state.loadError) void load();
   const listing = state.listing;
-  const canAdd = !!listing?.configured && writableStores().length > 0 && !state.form && listing.types.length > 0;
+  const canAdd = admin && !!listing?.configured && writableStores().length > 0 && !state.form && listing.types.length > 0;
   const head = el("div", { class: "head" },
     el("div", {}, el("h2", { text: "Connections" }),
       el("p", { class: "sub", text: "Credentials the platform uses. Secret values are never shown here." })),
@@ -271,7 +271,7 @@ export function connectionsView(redraw: () => void): HTMLElement[] {
     if (listing.error) body.push(el("p", { class: "error", text: listing.error }));
     if (state.notice) body.push(el("p", { class: "good", role: "status", text: state.notice }));
     if (state.form) body.push(formView(state.form));
-    body.push(table(listing));
+    body.push(table(listing, admin));
     body.push(el("p", { class: "sub" }, "Looked up in this order, the first store with the id wins: ",
       listing.stores.map((s, i) => [i ? " → " : "", el("span", { class: "src", text: s.kind })]), "."));
   }

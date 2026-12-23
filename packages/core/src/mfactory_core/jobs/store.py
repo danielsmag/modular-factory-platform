@@ -19,7 +19,7 @@ and clears the claim.
 """
 
 import secrets
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -75,7 +75,13 @@ class JobStore(Protocol):
 
     def get(self, job_id: int) -> Job | None: ...
 
-    def jobs(self, project: str | None = None, status: str | None = None, limit: int = 100) -> list[Job]:
+    def jobs(
+        self,
+        project: str | None = None,
+        status: str | None = None,
+        limit: int = 100,
+        projects: Collection[str] | None = None,
+    ) -> list[Job]:
         """Newest first, of one project or all, in one status or any."""
         ...
 
@@ -312,7 +318,13 @@ class PostgresJobStore:
             row = db.execute(f"SELECT {_COLUMNS} FROM {JOBS_TABLE} WHERE id = %s", (job_id,)).fetchone()
         return None if row is None else _job(row)
 
-    def jobs(self, project: str | None = None, status: str | None = None, limit: int = 100) -> list[Job]:
+    def jobs(
+        self,
+        project: str | None = None,
+        status: str | None = None,
+        limit: int = 100,
+        projects: Collection[str] | None = None,
+    ) -> list[Job]:
         where: list[str] = []
         arguments: list[Any] = []
         if project is not None:
@@ -321,6 +333,9 @@ class PostgresJobStore:
         if status is not None:
             where.append("status = %s")
             arguments.append(status)
+        if projects is not None:
+            where.append("project = ANY(%s)")
+            arguments.append(list(projects))
         clause: str = f"WHERE {' AND '.join(where)}" if where else ""
         with self._db() as db:
             rows = db.execute(

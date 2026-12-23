@@ -88,6 +88,9 @@ export type HistoryEntry = { step: string; outcome: string | null; to: string; a
 export type GraphStep = { name: string; type: string; enabled: boolean; skip: string | null; who: unknown; edges: { outcome: string; to: string; max: number | null }[] };
 export type Graph = { pipeline: string; start: string; escalate_to: string; end_states: string[]; steps: GraphStep[] };
 export type JobDetail = Job & {
+  /** The project's team, "" for none, and whether this user may answer the job's step. */
+  team: string;
+  may_answer: boolean;
   text: string;
   pipe_digest: string;
   version: number;
@@ -139,15 +142,9 @@ export function choicesOf(found: { projects: Record<string, unknown>[] }): Proje
 export const drafts = {
   /** The New job form. `open` shows it. */
   job: { open: false, project: "", pipe: "", title: "", text: "" },
-  /** The reply under a job: what is written with an outcome, and who is answering. Kept for the next one. */
+  /** The reply under a job: what is written with an outcome. */
   reply: { jobId: 0, text: "" },
-  by: localStorage.getItem("mfactory.jobs.by") ?? "",
 };
-
-export function rememberBy(by: string): void {
-  drafts.by = by;
-  localStorage.setItem("mfactory.jobs.by", by);
-}
 
 // ---- the two writes ----
 export type Pending = { state: "sending" } | { state: "failed"; message: string };
@@ -177,12 +174,12 @@ export async function createJob(project: string, pipe: string, title: string, te
 }
 
 /** End the job's step with an outcome. `step` is the step the page showed: the API refuses it if the job moved on. */
-export async function report(job: JobDetail, outcome: string, text: string, by: string): Promise<boolean> {
+export async function report(job: JobDetail, outcome: string, text: string): Promise<boolean> {
   const key = `report:${job.id}`;
   pending.set(key, { state: "sending" });
   slots.redraw();
   try {
-    await request<JobDetail>("POST", `${API}/jobs/${job.id}/outcome`, { step: job.step, outcome, text, by: by || null });
+    await request<JobDetail>("POST", `${API}/jobs/${job.id}/outcome`, { step: job.step, outcome, text });
     pending.delete(key);
     refresh();
     slots.redraw();

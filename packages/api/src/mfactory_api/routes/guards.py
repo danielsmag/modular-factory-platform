@@ -45,3 +45,10 @@ def require_user(auth: Auth | None) -> Callable[[Request], None]:
 def require_write_header(x_requested_by: str | None = Header(default=None)) -> None:
     if x_requested_by != WRITE_HEADER:
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"a write needs the header X-Requested-By: {WRITE_HEADER}")
+
+
+def require_admin_to_write(request: Request) -> None:
+    """For what the whole organization shares, such as connections: everyone reads it, its admin changes it."""
+    user: User | None = getattr(request.state, "user", None)
+    if user is not None and not user.org_admin and request.method not in ("GET", "HEAD", "OPTIONS"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "only an admin of the organization may change this")

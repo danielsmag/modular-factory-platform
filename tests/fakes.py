@@ -1,6 +1,6 @@
 """Stand-ins the tests share. ``tests/`` is on the import path, so a test does ``from fakes import MemoryJobStore``."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -53,8 +53,20 @@ class MemoryJobStore:
     def get(self, job_id: int) -> Job | None:
         return self.rows.get(job_id)
 
-    def jobs(self, project: str | None = None, status: str | None = None, limit: int = 100) -> list[Job]:
-        return [j for j in reversed(self.rows.values()) if project in (None, j.project) and status in (None, j.status)]
+    def jobs(
+        self,
+        project: str | None = None,
+        status: str | None = None,
+        limit: int = 100,
+        projects: Collection[str] | None = None,
+    ) -> list[Job]:
+        return [
+            j
+            for j in reversed(self.rows.values())
+            if project in (None, j.project)
+            and status in (None, j.status)
+            and (projects is None or j.project in projects)
+        ]
 
     def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:
         if self.rows[job.id].version != job.version:

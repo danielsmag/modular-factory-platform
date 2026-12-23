@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 from mfactory_agents.store import AgentStoreState, Deployment
 from mfactory_api import Container, build_app
 from mfactory_core import DashboardSource, Planner, Projects, Queue
-from mfactory_core.jobs import JobStoreState
+from mfactory_core.jobs import IssueRef, JobStoreState, Ticket
+from mfactory_core.pipes import Pipeline, PipeSet, load_pipes
 from mfactory_core.users import UserStoreState, hash_password
 
 
@@ -306,7 +307,7 @@ def test_jobs_are_created_and_moved_through_the_api(tmp_path: Path) -> None:
 
     # The intake step's outcome reported by hand, with its text, which later steps read as intake.md.
     outcome = f"/api/v1/jobs/{job['id']}/outcome"
-    report = {"step": "intake", "outcome": "NEEDS-INFO", "text": "Which printer?", "by": "ana"}
+    report = {"step": "intake", "outcome": "NEEDS-INFO", "text": "Which printer?"}
     moved = client.post(outcome, json=report, headers=write).json()
     assert (moved["step"], moved["status"], moved["who"], moved["files"][0]["name"]) == (
         "ask-author",
@@ -323,7 +324,7 @@ def test_jobs_are_created_and_moved_through_the_api(tmp_path: Path) -> None:
     listed = client.get("/api/v1/jobs", params={"status": "waiting"}).json()
     assert [(j["id"], j["step"]) for j in listed["jobs"]] == [(1, "ask-author")]
     shown = client.get("/api/v1/jobs/1").json()
-    assert [(e["step"], e["outcome"], e["by"]) for e in shown["history"]] == [("intake", "NEEDS-INFO", "ana")]
+    assert [(e["step"], e["outcome"], e["by"]) for e in shown["history"]] == [("intake", "NEEDS-INFO", None)]
     assert TestClient(build_app({}), base_url="http://127.0.0.1").get("/api/v1/jobs").json()["error"] == (
         "jobs need the platform database: set MFACTORY_DATABASE_URL"
     )
@@ -377,3 +378,56 @@ def test_a_team_admin_manages_their_own_team_and_no_other() -> None:
     assert dana.put("/api/v1/account", json={"accounts": {"github": "@Dana"}}).json()["accounts"] == {"github": "dana"}
     taken = signed_in("noa", "s3cret-pw").put("/api/v1/account", json={"accounts": {"github": "dana"}})
     assert taken.status_code == 409
+
+
+class TeamSource(FakeSource):
+    """Two projects, one of the team ``web`` and one of ``pay``, both on the pipes in ``folder``."""
+
+    def __init__(self, folder: Path) -> None:
+        self._pipes: PipeSet = load_pipes(folder)
+
+    def projects(self) -> Projects:
+        return Projects(projects=[{"id": name, "team": team} for name, team in self.project_teams().items()])
+
+    def project_teams(self) -> dict[str, str]:
+        return {"shop": "web", "bank": "pay"}
+
+    def pipeline(self, project: str, name: str | None = None) -> Pipeline:
+        return self._pipes.get(name or "default")
+
+
+def test_a_user_sees_and_answers_only_their_teams_jobs(tmp_path: Path) -> None:
+    users = MemoryUserStore()
+    users.create("admin", "Administrator", hash_password("s3cret-pw"), org_admin=True)
+    dana = users.create("dana", "Dana", hash_password("s3cret-pw"))
+    web = users.create_team("web", "Web")
+    assert dana is not None and web is not None
+    users.create_team("pay", "Pay")
+    users.set_member(web.id, dana.id, admin=False)
+    container = Container(env={})
+    container.user_store.override(providers.Object(UserStoreState(users)))
+    container.job_store.override(providers.Object(JobStoreState(MemoryJobStore())))
+    container.source.override(providers.Object(TeamSource(tmp_path)))
+
+    def signed_in(username: str) -> TestClient:
+        client = TestClient(container.app(), base_url="http://127.0.0.1", headers={"X-Requested-By": "mfactory"})
+        body: dict[str, str] = {"username": username, "password": "s3cret-pw"}
+        assert client.post("/api/v1/auth/login", json=body).status_code == 200
+        return client
+
+    admin, member = signed_in("admin"), signed_in("dana")
+    # The shop's job comes from someone else's issue, so only they answer what it asks its author.
+    issue = Ticket(IssueRef("1", "https://github.com/acme/shop/issues/1", "someone"), "Broken", "")
+    assert container.jobs().create_from_issue("shop", None, issue) is not None
+    assert admin.post("/api/v1/jobs", json={"project": "bank", "title": "Broken"}).status_code == 201
+
+    assert [p["id"] for p in member.get("/projects.json").json()["projects"]] == ["shop"]
+    assert [j["project"] for j in member.get("/api/v1/jobs").json()["jobs"]] == ["shop"]
+    report: dict[str, str] = {"step": "intake", "outcome": "NEEDS-INFO"}
+    assert member.get("/api/v1/jobs/2").status_code == 404
+    assert member.post("/api/v1/jobs/2/outcome", json=report).status_code == 404
+    moved = member.post("/api/v1/jobs/1/outcome", json=report).json()
+    assert (moved["history"][0]["by"], moved["history"][0]["by_name"]) == ("user:dana", "Dana")
+    assert moved["may_answer"] is False  # the job now waits for its author
+    assert member.post("/api/v1/jobs/1/outcome", json={"step": moved["step"], "outcome": "ANSWER"}).status_code == 403
+    assert member.post("/api/v1/connections", json={"conn_id": "x", "conn_type": "http"}).status_code == 403

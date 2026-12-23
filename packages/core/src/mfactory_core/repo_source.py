@@ -152,6 +152,9 @@ class RepoDashboardSource:
     def file(self, project: str, path: str) -> bytes | None:
         return read_factory_file(self._repo, path) if project == self._repo.name else None
 
+    def project_teams(self) -> None:
+        return None
+
     def repo(self, project: str) -> str:
         if project != self._repo.name:
             raise ProjectNotFoundError(f'no project is named "{project}". Projects: {self._repo.name}')
