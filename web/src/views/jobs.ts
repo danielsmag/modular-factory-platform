@@ -20,7 +20,14 @@ export { displayStatus, jobsRoute };
 export type { JobsRoute, Shown };
 export { jobFilesSidebar } from "./job-files";
 
-type Options = { query: string; filter: string; setFilter: (filter: string) => void; rerender: () => void };
+type Options = {
+  query: string;
+  filter: string;
+  setFilter: (filter: string) => void;
+  rerender: () => void;
+  /** Whether the bundle filter shows a project's jobs. */
+  inBundle: (project: string) => boolean;
+};
 
 const ORDER: Shown[] = ["running", "blocked", "waiting", "done", "failed", "rejected"];
 
@@ -104,7 +111,8 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
     } }));
   if (slot.state === "loading") return [head(""), el("p", { class: "dim", text: "Loading…" })];
   if (slot.state === "failed") return [head(""), el("p", { class: "error", text: `Could not load jobs: ${slot.message}` })];
-  const { jobs, error } = slot.data;
+  const { error } = slot.data;
+  const jobs = slot.data.jobs.filter((job) => options.inBundle(job.project));
   const count = (status: Shown): number => jobs.filter((j) => displayStatus(j) === status).length;
   const running = count("running");
   const blocked = count("blocked");
@@ -138,7 +146,7 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
     ? el("div", { class: "scroll" }, el("table", { class: "jobs jobs-table" },
       el("thead", {}, el("tr", {}, ["Job", "Project", "Pipe", "Step", "Status", "Made"].map((t) => el("th", { scope: "col", text: t })))),
       el("tbody", {}, body)))
-    : el("div", { class: "empty", text: jobs.length ? "No job matches." : "No jobs yet. Make one with New job." });
+    : el("div", { class: "empty", text: jobs.length ? "No job matches." : slot.data.jobs.length ? "No job in this bundle." : "No jobs yet. Make one with New job." });
   const form_ = form.open ? projectsForm(options) : null;
   return [
     head(`${plural(jobs.length, "job")} · ${running} running${blocked ? ` · ${blocked} blocked` : ""} · ${waiting} waiting for a person`),

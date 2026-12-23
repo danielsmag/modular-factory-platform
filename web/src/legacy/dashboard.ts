@@ -3510,7 +3510,9 @@ function evals() {
 // Jobs read /api/v1/jobs themselves too: the jobs of every project, kept by the platform in its database.
 function jobsPage() {
   const setFilter = (filter) => { state.jobFilter = filter; prefs.set("mfactory.jobs.filter", filter); render(); };
-  return jobListView(jobsRoute(location.hash), { query: state.query, filter: state.jobFilter || "all", setFilter, rerender: render });
+  const shown = new Set(visibleProjects().map((project) => project.id));
+  const inBundle = (project) => !state.workspace || state.selected === "all" || shown.has(project);
+  return jobListView(jobsRoute(location.hash), { query: state.query, filter: state.jobFilter || "all", setFilter, rerender: render, inBundle });
 }
 function pipeProblems() {
   // Each project whose pipes have problems, with its label when the workspace has more than one.
