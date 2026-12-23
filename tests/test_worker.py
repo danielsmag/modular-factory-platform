@@ -4,6 +4,7 @@ An agent with a workspace works on the job's repository in the sandbox, and what
 """
 
 import io
+import json
 import tarfile
 import threading
 from collections.abc import Iterator, Sequence
@@ -428,3 +429,155 @@ def test_build_commits_to_the_jobs_branch_and_opens_a_draft_pr(tmp_path: Path) -
         blocked: Job = jobs.rows[idle.id]
         assert (blocked.step, blocked.history[-1].reason) == ("escalated", "the build changed no file")
         assert len(github.commits) == 1 and blocked.branch is None
+
+
+class Guided:
+    """Stands in for the model: makes the calls the project's hooks look at, and keeps the answers."""
+
+    def __init__(self) -> None:
+        self.text = ""
+        self.answers: list[str] = []
+
+    def run(
+        self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = (), listener: RunListener | None = None
+    ) -> AgentResult:
+        named = {tool.__name__: tool for tool in tools}
+        self.text = text
+        self.answers = [
+            str(named["write_file"](path="secret.env", content="A=1")),
+            str(named["delete_file"](path="README.md")),
+            str(named["write_file"](path="big.txt", content="x" * 200_000)),  # more than one argument can hold
+            str(named["run"](command="curl example.com")),
+            str(named["run"](command="echo fine")),
+            str(named["read_file"](path="README.md")),
+            str(named["run"](command="rm x")),
+        ]
+        return AgentResult("Done.\nOUTCOME: READY", "READY")
+
+
+def test_an_agent_follows_the_projects_skills_rules_and_hooks(tmp_path: Path) -> None:
+    guard = (
+        "import json, sys\n"
+        "call = json.load(sys.stdin)['tool_input']\n"
+        "if call.get('file_path', '').endswith('.env') or 'README' in call.get('command', ''):\n"
+        "    print('protected file', file=sys.stderr)\n"
+        "    sys.exit(2)\n"
+    )
+    settings = {
+        "enabledPlugins": {"ship@shop": True, "off@shop": False, "far@elsewhere": True},
+        "hooks": {
+            "SessionStart": [{"hooks": [{"type": "command", "command": "echo Use tabs here."}]}],
+            "PreToolUse": [
+                {"matcher": "Write|Bash", "hooks": [{"type": "command", "command": "python3 .claude/guard.py"}]}
+            ],
+            "PostToolUse": [
+                {
+                    "matcher": "Write",
+                    "hooks": [
+                        {"type": "command", "command": 'touch "$CLAUDE_PROJECT_DIR/formatted"; echo lint >&2; exit 2'}
+                    ],
+                }
+            ],
+            "Stop": [{"hooks": [{"type": "command", "command": "true"}]}],
+        }
+    }
+    deny = """echo '{"permission": "deny", "agent_message": "no network"}'"""
+    edited = "import json, sys; e = json.load(sys.stdin); open('edits', 'a').write(e['edits'][0]['new_string'][:3])"
+    cursor_hooks = {
+        "sessionStart": [{"command": """echo '{"additional_context": "Ask Noa."}'"""}],
+        "beforeShellExecution": [{"command": deny, "matcher": "curl|wget"}],
+        "beforeReadFile": [{"command": "exit 1", "failClosed": True}],
+        "afterFileEdit": [{"command": f'python3 -c "{edited}"'}],
+        "stop": [{"command": "true"}],
+    }
+    market = {"name": "shop", "metadata": {"pluginRoot": "./plugins"}}
+    market["plugins"] = [{"name": "ship", "source": "ship"}, {"name": "off", "source": "./plugins/off"}]
+    refuse = {"command": "sh no.sh", "matcher": "rm"}
+    greet = {"type": "command", "command": 'cat "${CLAUDE_PLUGIN_ROOT}/greeting"'}
+    github = FakeGitHub()
+    github.FILES = {
+        "README.md": b"# Shop\n",
+        ".claude/settings.json": json.dumps(settings).encode(),
+        ".cursor/hooks.json": json.dumps({"version": 1, "hooks": cursor_hooks}).encode(),
+        ".claude-plugin/marketplace.json": json.dumps(market).encode(),
+        "plugins/ship/.claude-plugin/plugin.json": b'{"name": "ship"}',
+        "plugins/ship/skills/pack/SKILL.md": b"---\nname: pack\ndescription: How to pack.\n---\n",
+        "plugins/ship/hooks/hooks.json": json.dumps({"hooks": {"SessionStart": [{"hooks": [greet]}]}}).encode(),
+        "plugins/ship/greeting": b"Pack it well.",
+        "plugins/off/skills/no/SKILL.md": b"---\nname: no\ndescription: Turned off.\n---\n",
+        ".claude/skills/kit/.claude-plugin/plugin.json": b'{"name": "kit"}',
+        ".claude/skills/kit/skills/cut/SKILL.md": b"---\nname: cut\ndescription: How to cut.\n---\n",
+        "tools/cur/.cursor-plugin/plugin.json": b'{"name": "cur"}',
+        "tools/cur/hooks/hooks.json": json.dumps({"hooks": {"beforeShellExecution": [refuse]}}).encode(),
+        "tools/cur/no.sh": b"exit 2\n",
+        "tools/cur/rules/tidy.mdc": b"---\nalwaysApply: true\n---\nSweep up.",
+        "AGENTS.md": b"Run the tests.",
+        "CLAUDE.md": b"@AGENTS.md\n",
+        ".cursorrules": b"Speak plainly.",
+        "api/CLAUDE.md": b"Only for the api.",
+        ".claude/guard.py": guard.encode(),
+        ".claude/skills/release/SKILL.md": b"---\nname: release\ndescription: How to cut a release.\n---\nSteps.",
+        ".claude/skills/broken/SKILL.md": b"---\nname: [\n---\n",
+        ".cursor/skills/release/SKILL.md": b"---\nname: release\ndescription: A copy.\n---\n",
+        "web/.cursor/skills/ui/SKILL.md": b"---\nname: ui\ndescription: How the pages look.\n---\n",
+        ".cursor/rules/always.mdc": b"---\ndescription:\nglobs:\nalwaysApply: true\n---\nKeep it small.",
+        ".cursor/rules/ts.mdc": b"---\nglobs: **/*.{ts,tsx}, *.js\nalwaysApply: false\n---\nNo any.",
+        ".cursor/rules/db.mdc": b"---\ndescription: Changing the schema\nalwaysApply: false\n---\nWrite a migration.",
+        ".cursor/rules/manual.mdc": b"---\nalwaysApply: false\n---\nOnly by hand.",
+        ".claude/rules/style.md": b"Name things well.",
+        ".claude/rules/api.md": b"---\npaths: ['api/**']\n---\nVersion every route.",
+    }
+    jobs, traces, runner = MemoryJobStore(Clock()), MemoryTraceStore(), Guided()
+    pipe: Pipeline = load_pipes(tmp_path).get("default")
+    spec: Job = move(move(start(pipe, project="shop", title="T", text="t"), pipe, "ACCEPT"), pipe, "DONE")
+    job: Job | None = jobs.create(move(spec, pipe, "APPROVE", by="noa"))
+    assert job is not None
+    run: Run = traces.start_run(job.id, step="build", visit=1, attempt=1, agent="build", model="m", worker="w1")
+    build: AgentSpec = AgentLoader().load(None).get("build")
+    with serving(tmp_path / "workspaces") as sandbox:
+        runs = WorkspaceRuns(sandbox, github, github, Shop(), jobs)
+        options = pipe.steps["build"].options
+        runs.run(job, build, options, "The request.", runner, ["READY"], "w1", TraceWriter(traces, run))  # type: ignore[arg-type]
+
+        # Skills are listed, a rule is given whole, one for some files is named, and a hook's words are added.
+        assert "**release** (`.claude/skills/release/SKILL.md`): How to cut a release." in runner.text
+        assert "Name things well." in runner.text and "Use tabs here." in runner.text
+        assert "api/**" in runner.text and "Version every route." not in runner.text
+
+        # Cursor's are read too: a skill in both is listed once, one in a folder is for it, and each kind of rule.
+        assert "A copy." not in runner.text
+        assert "**ui** (`web/.cursor/skills/ui/SKILL.md`, for web/**): How the pages look." in runner.text
+        assert "Keep it small." in runner.text and "manual.mdc" not in runner.text
+        assert "`.cursor/rules/ts.mdc`: read it before you work on files that match **/*.{ts,tsx}, *.js" in runner.text
+        assert "`.cursor/rules/db.mdc`: read it when it is about your task: Changing the schema" in runner.text
+
+        # A guard refuses a call before it runs, a delete too; what a later hook says is in the tool's answer.
+        written, deleted, big, fetched, echoed, read, removed = runner.answers
+        assert "refused" in written and "protected file" in written and "protected file" in deleted
+        assert big.startswith("wrote big.txt") and "lint" in big
+        assert [e.path for e in github.trees[0][1]] == ["big.txt", "edits", "formatted"]
+
+        # Cursor's hooks run beside them, with Cursor's events; one that must not fail refuses the call when it does.
+        assert "Ask Noa." in runner.text
+        assert "no network" in fetched and "fine" in echoed and "refused" in read and "exit code 1" in read
+
+        # The files of standing instructions are given once, and one in a folder is named for that folder.
+        assert runner.text.count("Run the tests.") == 1 and "### CLAUDE.md" not in runner.text
+        assert "Speak plainly." in runner.text and "Only for the api." not in runner.text
+        assert "`api/CLAUDE.md`: read it before you work on files in api/" in runner.text
+
+        # So is every plugin in the repository, Claude Code's and Cursor's, but one the settings turn off.
+        assert "**ship:pack**" in runner.text and "`plugins/ship`" in runner.text and "Pack it well." in runner.text
+        assert runner.text.count("How to cut.") == 1 and "**kit:cut**" in runner.text
+        assert "Sweep up." in runner.text and "Turned off." not in runner.text
+        assert "refused" in removed  # its hook runs in the plugin's own folder, where no.sh is
+
+        # The trace says what could not be used, and a step can turn the hooks off and choose its skills.
+        notes = str([e.data for e in traces.events(run.id) if e.kind == "note"])
+        assert "Stop hooks are not supported" in notes and "stop hooks are not supported" in notes
+        assert "far@elsewhere is not in the repository" in notes
+        assert "Project hooks: 4 from .cursor/hooks.json" in notes
+        assert "broken/SKILL.md cannot be read" in notes
+        runs.run(job, build, {**options, "hooks": False, "skills": [], "plugins": []}, "", runner, ["READY"], "w1")  # type: ignore[arg-type]
+        assert runner.answers[0].startswith("wrote secret.env") and "Project skills" not in runner.text
+        assert "Sweep up." not in runner.text

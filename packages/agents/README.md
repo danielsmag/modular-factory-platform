@@ -95,6 +95,34 @@ The default **`build`** agent is the one that makes a change: `workspace: write`
 steps, 30 minutes, 2 million tokens. To change it, make `agents/build/` in the home with `extends: build`: an `extra_prompt`
 with the project's way of working, another `model`, or other caps.
 
+### A project's own skills, rules and hooks
+
+An agent with a workspace follows what the job's repository already keeps for Claude Code, Cursor and tools like them:
+
+| In the repository | What the agent gets |
+| --- | --- |
+| `<name>/SKILL.md` under `.claude/skills/`, `.cursor/skills/` or `.agents/skills/`, at the root or in a folder (then it is for that folder) | Each skill's name, description and path in its input; it reads the file when its task matches. One with `disable-model-invocation: true` is left out, and one kept in several of these is listed once |
+| `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md` | The text in its input, once when several are the same. `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` in a folder is named, to read before working there. What a tool remembers outside the repository, or in a file git ignores (`CLAUDE.local.md`), is not there to read |
+| `.claude/rules/**/*.md` | The rule's text in its input (40,000 characters in all with the files above; the rest are named). A rule with `paths` is named with them, to read before working on those files |
+| `.cursor/rules/**/*.mdc` | The same: `alwaysApply: true` is given whole, one with `globs` or a `description` is named with it, and one with none of these is left out |
+| `hooks` in `.claude/settings.json` | `SessionStart`, `PreToolUse` and `PostToolUse` commands, run in the sandbox around the workspace tools |
+| `.cursor/hooks.json` | The same for `sessionStart`, `preToolUse`, `postToolUse`, `beforeShellExecution`, `afterShellExecution`, `beforeReadFile` and `afterFileEdit` |
+
+A hook sees the names and fields of the tool it was written for. For Claude Code `run` and `delete_file` are `Bash`, `write_file` is `Write`, `edit_file` is
+`Edit`, `read_file` is `Read`, `search` is `Grep` and `list_files` is `LS`; for Cursor `run` is `Shell`, `write_file` and
+`edit_file` are `Write`, and `delete_file` is `Delete`. Exit code 2, or a `deny` or `ask` decision,
+refuses the call and gives the model the reason; any other failure lets it go on, unless a Cursor hook has `failClosed`. What a hook changes in the files, such
+as a formatter, is part of the commit. Other events (`Stop` among them), hooks that are not a `command`, ones with `if` or
+`args`, and `updatedInput` are not supported, nor is `env` from `sessionStart`. A hook's program must be in the sandbox image.
+
+**Plugins** kept in the repository add their skills (named `<plugin>:<skill>`), hooks and Cursor rules. All of them are used:
+each folder with a `.claude-plugin/plugin.json` or `.cursor-plugin/plugin.json`, and each folder a `marketplace.json` in the
+repository lists. `"<name>@<marketplace>": false` in `enabledPlugins` of `.claude/settings.json` turns one off. One that must
+be downloaded is not used, and neither are a plugin's commands, agents and MCP servers; the trace says so.
+
+Everything here is on unless a step of the pipe narrows it. Its `skills: [name]` offers only those skills (`[]`
+none), `plugins: [tools/lint]` uses only the plugins in those folders (`[]` none), and `hooks: false` runs no hook.
+
 The model's **key** is looked up when a run starts, not written in the file: the connection named by `key:`, else the
 connection `<provider>_default` (`anthropic_default`, `openai_default`), else the provider's environment variable
 (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`). A connection is an `anthropic` one, or an `llm` one with a `provider` (`openai`),
@@ -159,6 +187,9 @@ LangGraph. Running them is the `run` extra, `mfactory-agents[run]`, which `mfact
 | `tools.py` | tool names and problems with `ast` (safe); importing the functions (runner only) |
 | `runner.py` | the `AgentRunner` protocol (a run takes tools of its own), `AgentResult` with its `usage`, `OUTCOME:` parsing |
 | `langgraph_runner.py` | `LangGraphRunner`: the only module that imports LangGraph. Checks the caps between steps |
+| `project_guides.py` | a repository's own skills and rules, as text for an agent's input |
+| `project_plugins.py` | the plugins a repository holds |
+| `project_hooks.py` | a repository's own hooks, run around the workspace tools |
 | `workspace_tools.py` | the tools of an agent with a `workspace`, over a `WorkspaceAccess` the worker provides |
 | `evals.py` | `EvalRunner`, `EvalReport`, and the `Judge` and `TrajectoryChecker` protocols |
 | `records.py` | an eval report as JSON: what the CLI posts and the platform stores |

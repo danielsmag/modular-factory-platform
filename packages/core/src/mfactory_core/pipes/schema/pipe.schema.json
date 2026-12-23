@@ -280,6 +280,8 @@
           "writes",
           "skills",
           "rules",
+          "hooks",
+          "plugins",
           "tools",
           "context",
           "port",
@@ -310,6 +312,14 @@
         "writes": {
           "type": "string",
           "minLength": 1
+        },
+        "plugins": {
+          "$ref": "#/$defs/stringList",
+          "description": "The plugins to use, as folders of the repository. All that are in it when not given; none for an empty list."
+        },
+        "hooks": {
+          "type": "boolean",
+          "description": "Run the repository's own hooks (.claude/settings.json, .cursor/hooks.json) around the agent's tools. On unless false."
         },
         "skills": {
           "$ref": "#/$defs/stringList"
@@ -477,6 +487,8 @@
           "writes",
           "skills",
           "rules",
+          "hooks",
+          "plugins",
           "tools",
           "context",
           "port",

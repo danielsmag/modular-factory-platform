@@ -45,7 +45,9 @@ An agent with `workspace: read` or `write` in its `agent.yaml` (the default `bui
 
 1. opens a **workspace** in the sandbox at the job's branch `factory/<project>-<number>`, else the project's branch, else the
    repository's default branch;
-2. runs the agent with the workspace tools, and the step's `rules` files named in its input;
+2. runs the agent with the workspace tools, the step's `rules` files named in its input, and the repository's own
+   instructions, skills, rules, hooks and plugins ([packages/agents](../agents/README.md#a-projects-own-skills-rules-and-hooks)); the run's
+   trace says which it found, and which it could not use;
 3. for `write`, when the agent says anything but `BLOCKED` and changed files, commits them to the job's branch through
    GitHub's API, and keeps the branch and the commit on the job as soon as they exist;
 4. the first time, opens a pull request from the branch, as the step's `pr` says (`draft`, the default, `ready` or
