@@ -127,6 +127,15 @@
                 "minLength": 1
               },
               "description": "Only tickets in one of these statuses start a job. Default: any status that is not done."
+            },
+            "move": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "The Jira status a ticket gets when its job enters a step: a step of the pipe, or `done`, `rejected` or `failed`, to a status name. At a step that is not here the ticket stays where it is."
             }
           }
         }

@@ -37,7 +37,12 @@ Every `[refresh] seconds` (60 by default) it:
    ([ADR 0008](../../docs/adr/0008-free-text-replies.md)). Steps for anyone else are answered on the page.
    On a Jira ticket the author is the ticket's reporter, moving the ticket to a done status is what closing the issue is,
    and **anyone who can comment on the ticket** may answer a maintainer's step with `/mfactory`.
-   An answer written on GitHub or Jira reaches an agent inside a fence, marked as data.
+   An answer written on GitHub or Jira reaches an agent inside a fence, marked as data;
+7. **follows each open job's pull request.** Closed without merging, it ends the job. Merged on GitHub, the job takes
+   `MERGED` at the first person's step it is in, by whoever merged;
+8. **shows where each job is**: a label on its issue, and on Jira, for a project with `jira: {move: ...}`, the ticket's
+   status. The ticket is moved once each time its job enters a named step, by a transition its workflow allows. One that
+   cannot move stays, and the job's page says why ([ADR 0012](../../docs/adr/0012-jira-moves.md)).
 
 An issue gives one job, ever, so a second poll, a second copy, or a label taken off and put on again makes nothing.
 The job's title and text are copied from the issue when it is made, and an agent is given them inside a fence marked
@@ -57,7 +62,7 @@ the image). It has no health check and no port.
 | File | What |
 | --- | --- |
 | `scheduler.py` | `Scheduler`: one `tick` (the jobs that are missing, the comments that are due, then the answers), and the loop that ticks while the lock is held |
-| `sources.py` | `TicketSource`: a tracker's open labelled issues, the replies on them, and the comments and status label a job writes there. `GitHubSource` and `JiraSource` |
+| `sources.py` | `TicketSource`: a tracker's open labelled issues, the replies on them, and the comments and status label a job writes there. `GitHubSource` and `JiraSource`, which also moves tickets |
 | `replies.py` | `AgentReplyReader`: asks the `read-reply` agent what a maintainer's reply means |
 | `lock.py` | `AdvisoryLock`: the session-level lock, taken again if the connection is lost |
 | `__main__.py` | `mfactory-scheduler`: builds the above from the home, the environment and the database |

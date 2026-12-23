@@ -82,7 +82,14 @@ projects:
       label: factory       # optional: [issues] label unless given
       sprint: open         # optional: only tickets in an open sprint (Scrum)
       from: [Selected]     # optional: only tickets in these statuses (Kanban)
+      move:                # optional: a step of the pipe, or done, rejected or failed -> the ticket's Jira status
+        build: In Development
+        review: Code Review
+        done: Done
 ```
+
+Name in `move` only the steps you want: at any other the ticket stays where it is, so a board with 14 columns may need
+five of them ([ADR 0012](../../docs/adr/0012-jira-moves.md)).
 
 In Python:
 

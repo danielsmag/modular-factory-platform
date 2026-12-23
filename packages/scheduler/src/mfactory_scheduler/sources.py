@@ -5,15 +5,16 @@ the Jira project its ``jira:`` key names, with the ``jira_default`` connection.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Final, Protocol
 
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import GitHubError, GitHubIssues, Issue
-from mfactory_core.jira import JiraError, JiraTickets
+from mfactory_core.jira import JiraError, JiraStatus, JiraTickets
 from mfactory_core.jobs import Asked, IssueRef, IssueSource, Outgoing, Ticket
 from mfactory_core.jobs.comments import hidden_marker, marker, render, shown_marker
+from mfactory_core.pipes.graph import END_STATES
 from mfactory_core.projects import JiraFollow, Subscription
 
 log = logging.getLogger("mfactory.scheduler")
@@ -197,10 +198,33 @@ class JiraSource:
         return True  # whoever Jira lets comment on the ticket
 
     def dropped(self, subscription: Subscription, issue: IssueRef) -> Dropped | None:
-        status: str | None = self._client().done(issue.key)
-        if status is None:
+        status: JiraStatus = self._client().status(issue.key)
+        if not status.done:
             return None  # it only left the label, the sprint or the statuses its project follows
-        return Dropped(f"The ticket was moved to {status} in Jira, so the job was rejected.")
+        moves: Mapping[str, str] = subscription.jira.move if subscription.jira is not None else {}
+        if any(_same(status.name, to) for step, to in moves.items() if step not in END_STATES):
+            return None  # the platform itself puts tickets of open jobs there
+        return Dropped(f"The ticket was moved to {status.name} in Jira, so the job was rejected.")
+
+    def move(self, key: str, status: str) -> str:
+        """Give the ticket ``status``, by a transition its workflow allows.
+
+        Returns "" when the ticket has it, or why it cannot. Raises FactoryError when a later try may work.
+        """
+        jira: JiraTickets = self._client()
+        try:
+            now: JiraStatus = jira.status(key)
+            if _same(now.name, status):
+                return ""
+            transition = next((t for t in jira.transitions(key) if _same(t.to, status)), None)
+            if transition is None:
+                return f"Jira does not let the jira_default account move {key} from {now.name} to {status}"
+            jira.move(key, transition.id)
+        except JiraError as e:
+            if e.status in (400, 404, 422):  # the transition needs a field, or the ticket is gone
+                return f"{key} was not moved to {status}: {e}"
+            raise
+        return ""
 
     def show_status(self, subscription: Subscription, key: str, status: str) -> None:
         jira: JiraTickets = self._client()
@@ -221,3 +245,8 @@ class JiraSource:
         if jira is None:
             raise JiraError("Jira is not connected: add a jira_default connection in Settings")
         return jira
+
+
+def _same(status: str, other: str) -> bool:
+    """Whether two status names are one: Jira does not let two differ only in case."""
+    return status.strip().casefold() == other.strip().casefold()

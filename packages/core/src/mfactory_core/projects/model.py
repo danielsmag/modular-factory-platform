@@ -35,6 +35,9 @@ class JiraFollow:
     """True: only tickets in an open sprint, not the backlog."""
     statuses: tuple[str, ...] = ()
     """Only tickets in one of these statuses. Empty: in any that is not done."""
+    move: Mapping[str, str] = field(default_factory=dict)
+    """The status a ticket gets when its job enters a step, or ends: ``{"build": "In Development"}``. At a step that is
+    not here the ticket stays where it is."""
 
 
 @dataclass(frozen=True, slots=True)

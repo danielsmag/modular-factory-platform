@@ -150,6 +150,7 @@ class JobService:
             "branch": job.branch,
             "pr": None if job.pr_number is None else {"number": job.pr_number, "url": job.pr_url},
             "note": job.note,
+            "issue_note": job.issue_note,
             "attempts": job.attempts,
             "created_at": job.created_at.isoformat(),
             "finished_at": job.finished_at.isoformat() if job.finished_at else None,

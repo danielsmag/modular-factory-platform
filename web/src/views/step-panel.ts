@@ -206,6 +206,7 @@ export function jobPanel(job: JobDetail, deps: Deps): HTMLElement {
         ["Pull request", job.pr ? el("a", { href: job.pr.url ?? "#", target: "_blank", rel: "noopener noreferrer", text: `#${job.pr.number}` }) : null],
         ["Issue", job.issue ? el("a", { href: job.issue.url, target: "_blank", rel: "noopener noreferrer", text: [issueName(job.issue), issueAuthor(job.issue)].filter(Boolean).join(" by ") }) : null],
         ["Note", job.note],
+        ["Ticket not moved", job.issue_note],
       ]),
       requestSection(job, deps.redraw)))],
     close: () => go(jobHref(job.id), true),

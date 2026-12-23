@@ -115,6 +115,22 @@ class JiraComment:
     created_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class JiraStatus:
+    name: str
+    done: bool
+    """True when it is in Jira's Done category, whatever its name."""
+
+
+@dataclass(frozen=True, slots=True)
+class JiraTransition:
+    """A move the ticket's workflow allows the account from the status the ticket is in."""
+
+    id: str
+    to: str
+    """The name of the status it leads to."""
+
+
 class JiraTickets(Protocol):
     """What the scheduler reads and writes tickets with."""
 
@@ -134,8 +150,14 @@ class JiraTickets(Protocol):
 
     def labels(self, key: str) -> list[str]: ...
 
-    def done(self, key: str) -> str | None:
-        """The ticket's status when it is one of Jira's Done category, else None."""
+    def status(self, key: str) -> JiraStatus: ...
+
+    def transitions(self, key: str) -> list[JiraTransition]:
+        """The moves the ticket can make now. None when the account may not move it."""
+        ...
+
+    def move(self, key: str, transition: str) -> None:
+        """Make the transition with that id."""
         ...
 
     def change_labels(self, key: str, add: Sequence[str], remove: Sequence[str]) -> None:
@@ -373,9 +395,16 @@ class HttpJiraTickets(_HttpJira):
         found: Any = self._get(f"/rest/api/3/issue/{key}", fields="labels")
         return [str(label) for label in found["fields"].get("labels") or []]
 
-    def done(self, key: str) -> str | None:
+    def status(self, key: str) -> JiraStatus:
         status: dict[str, Any] = self._get(f"/rest/api/3/issue/{key}", fields="status")["fields"]["status"]
-        return str(status["name"]) if status["statusCategory"]["key"] == "done" else None
+        return JiraStatus(str(status["name"]), status["statusCategory"]["key"] == "done")
+
+    def transitions(self, key: str) -> list[JiraTransition]:
+        found: Any = self._get(f"/rest/api/3/issue/{key}/transitions")
+        return [JiraTransition(str(row["id"]), str(row["to"]["name"])) for row in found.get("transitions") or []]
+
+    def move(self, key: str, transition: str) -> None:
+        self._send("POST", f"/rest/api/3/issue/{key}/transitions", {}, {"transition": {"id": transition}})
 
     def change_labels(self, key: str, add: Sequence[str], remove: Sequence[str]) -> None:
         changes: list[dict[str, str]] = [{"add": label} for label in add] + [{"remove": label} for label in remove]
