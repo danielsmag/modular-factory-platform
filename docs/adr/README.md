@@ -27,6 +27,8 @@ it costs.
   the job
 - [0013-jira-any-project.md](0013-jira-any-project.md): a labelled ticket of any Jira project becomes a job, and says or
   is asked which project it is for
+- [0014-people-and-roles.md](0014-people-and-roles.md): the platform has its own users, who sign in with a
+  password; the first is made by `mfactory-init`
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

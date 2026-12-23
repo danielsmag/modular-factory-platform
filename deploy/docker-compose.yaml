@@ -16,6 +16,8 @@
 #   MFACTORY_UID           the user that writes files in this folder: yours, so you own them
 #   MFACTORY_FERNET_KEY    encrypts saved connections. Losing it loses them; changing it makes them unreadable
 #   MFACTORY_SANDBOX_TOKEN the password between the worker and the sandbox (the only secret the sandbox has)
+#   MFACTORY_ADMIN_PASSWORD the password of the first user, admin. mfactory-init makes one and writes it here when
+#                          this is empty. Changing it later changes nothing
 #   MFACTORY_GITHUB_TOKEN  reads private repositories, and more than GitHub's 60 requests an hour. An organization
 #                          that allows only GitHub Apps adds a github_app connection in Settings instead
 #   ANTHROPIC_API_KEY      lets the worker run the default agents. Without it (or an anthropic_default or
@@ -65,6 +67,9 @@ services:
   mfactory-init:
     <<: *mfactory-common
     command: mfactory-init
+    environment:
+      <<: *mfactory-env
+      MFACTORY_ADMIN_PASSWORD: ${MFACTORY_ADMIN_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy

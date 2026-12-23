@@ -21,6 +21,7 @@ from mfactory_core.jobs import (
 )
 from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
 from mfactory_core.usage import TokenUsage
+from mfactory_core.users import User
 
 
 class MemoryJobStore:
@@ -236,3 +237,34 @@ class MemoryTraceStore:
     def events(self, run_id: int, after_rev: int = 0, limit: int = 1000) -> list[TraceEvent]:
         found = sorted((e for e in self._events.get(run_id, {}).values() if e.rev > after_rev), key=lambda e: e.rev)
         return found[:limit]
+
+
+class MemoryUserStore:
+    """``UserStore`` in a dictionary."""
+
+    def __init__(self) -> None:
+        self.users: dict[str, tuple[User, str]] = {}
+        self.sessions: dict[str, tuple[int, datetime]] = {}
+
+    def count(self) -> int:
+        return len(self.users)
+
+    def create(self, username: str, name: str, password_hash: str, *, org_admin: bool = False) -> User | None:
+        if username in self.users:
+            return None
+        user = User(len(self.users) + 1, username, name, org_admin)
+        self.users[username] = (user, password_hash)
+        return user
+
+    def credentials(self, username: str) -> tuple[User, str] | None:
+        return self.users.get(username)
+
+    def add_session(self, token_hash: str, user_id: int, expires_at: datetime) -> None:
+        self.sessions[token_hash] = (user_id, expires_at)
+
+    def session_user(self, token_hash: str, now: datetime) -> User | None:
+        user_id, expires_at = self.sessions.get(token_hash, (0, now))
+        return next((u for u, _ in self.users.values() if u.id == user_id and expires_at > now), None)
+
+    def drop_session(self, token_hash: str) -> None:
+        self.sessions.pop(token_hash, None)

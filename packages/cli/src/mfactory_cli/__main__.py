@@ -37,7 +37,9 @@ from mfactory_agents import (
 from mfactory_cli.changed import changed_agent_names
 from mfactory_cli.platform import (
     DEFAULT_URL,
+    PASSWORD_ENV,
     URL_ENV,
+    USERNAME_ENV,
     Deployed,
     HttpPlatformApi,
     PlatformApi,
@@ -209,7 +211,9 @@ def _app(
 
     def load() -> tuple[Path, AgentSet, PlatformApi]:
         home: Path = find_home(cwd or Path.cwd(), env)
-        platform: PlatformApi = api or HttpPlatformApi(env.get(URL_ENV, DEFAULT_URL))
+        platform: PlatformApi = api or HttpPlatformApi(
+            env.get(URL_ENV, DEFAULT_URL), env.get(USERNAME_ENV, ""), env.get(PASSWORD_ENV, "")
+        )
         return home, AgentLoader().load(home), platform
 
     @agents_app.command("list", help="the default agents and the home's, with any problems")

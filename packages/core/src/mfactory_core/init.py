@@ -1,9 +1,9 @@
 """``mfactory-init``: get a home ready before the platform starts, as ``airflow-init`` does.
 
 The compose file runs it once per ``docker compose up``, and the API starts only after it exits 0.
-It writes the starter files missing from the home, adds the sandbox's token to ``.env`` when that file has none, and
-brings the platform database to the latest schema. Each step changes nothing when there is nothing to do, so it is safe
-to run every time.
+It writes the starter files missing from the home, adds the sandbox's token to ``.env`` when that file has none, brings
+the platform database to the latest schema, and makes the first user, ``admin``, when there is none. Each step changes
+nothing when there is nothing to do, so it is safe to run every time.
 """
 
 import os
@@ -16,9 +16,12 @@ from typing import Final
 from mfactory_core.db import DatabaseSchema
 from mfactory_core.errors import FactoryError
 from mfactory_core.home import HOME_ENV, init_home
+from mfactory_core.users import UserStore, hash_password, user_store_state
 
 DATABASE_ENV: Final = "MFACTORY_DATABASE_URL"
 SANDBOX_TOKEN_ENV: Final = "MFACTORY_SANDBOX_TOKEN"
+ADMIN_PASSWORD_ENV: Final = "MFACTORY_ADMIN_PASSWORD"
+ADMIN: Final = "admin"
 ENV_FILE: Final = ".env"
 
 
@@ -46,6 +49,40 @@ def ensure_sandbox_token(home: Path) -> str:
     )
 
 
+def _in_env_file(home: Path, name: str) -> str:
+    """``name``'s value in the home's ``.env``, or ""."""
+    path: Path = home / ENV_FILE
+    lines: list[str] = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    values: list[str] = [line.partition("=")[2].strip() for line in lines if line.partition("=")[0].strip() == name]
+    return values[-1] if values else ""
+
+
+def ensure_admin(home: Path, env: Mapping[str, str], users: UserStore) -> str:
+    """Make ``admin``, an admin of the organization, when there is no user at all. Says what it did, in one line.
+
+    Its password is ``MFACTORY_ADMIN_PASSWORD``; when that is not set, one is made and written to ``.env``. The
+    password is never printed: the log of this service is kept.
+    """
+    if users.count():
+        return "users: there are users"
+    password: str = env.get(ADMIN_PASSWORD_ENV) or _in_env_file(home, ADMIN_PASSWORD_ENV)
+    where: str = ADMIN_PASSWORD_ENV
+    if not password:
+        path: Path = home / ENV_FILE
+        if not path.is_file():
+            return f"users: none yet: set {ADMIN_PASSWORD_ENV} and run this again to make {ADMIN}"
+        password = secrets.token_urlsafe(12)
+        kept: list[str] = [
+            line
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.partition("=")[0].strip() != ADMIN_PASSWORD_ENV
+        ]
+        path.write_text("\n".join([*kept, f"{ADMIN_PASSWORD_ENV}={password}"]) + "\n", encoding="utf-8")
+        where = f"{ADMIN_PASSWORD_ENV} in {ENV_FILE}"
+    users.create(ADMIN, "Administrator", hash_password(password), org_admin=True)
+    return f"users: made {ADMIN}; its password is {where}"
+
+
 def run(env: Mapping[str, str]) -> list[str]:
     """Do each step and return what was done, one line each. Raises FactoryError on a bad database."""
     home: Path = Path(env.get(HOME_ENV) or ".").expanduser().resolve()
@@ -56,6 +93,9 @@ def run(env: Mapping[str, str]) -> list[str]:
     if url:
         DatabaseSchema(url).upgrade()
         lines.append("database: at the latest schema")
+        users: UserStore | None = user_store_state(env).store
+        if users is not None:
+            lines.append(ensure_admin(home, env, users))
     else:
         lines.append(f"database: {DATABASE_ENV} is not set, nothing to migrate")
     return lines

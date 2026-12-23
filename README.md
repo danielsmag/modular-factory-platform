@@ -29,6 +29,9 @@ echo "MFACTORY_SANDBOX_TOKEN=$(openssl rand -hex 32)" >> .env
 docker compose up -d        # http://127.0.0.1:4747
 ```
 
+The page asks you to sign in: the user is `admin`, and the first `up` writes its password to `.env` as
+`MFACTORY_ADMIN_PASSWORD` (`[auth] login = false` in `platform.toml` turns sign-in off).
+
 The first `up` writes the starter `platform.toml`, `projects/`, `bundles/_example/` and `.gitignore` (the `mfactory-init`
 service). `.env` holds the secrets, and git ignores it; the top of `docker-compose.yaml` lists what
 else it can set. To upgrade, download the newer release's compose file and run `docker compose up -d`.
