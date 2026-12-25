@@ -158,6 +158,11 @@ class MemoryJobStore:
         found = {job.issue.key for job in self.rows.values() if job.issue and job.issue.source == "jira"}
         return found & set(keys)
 
+    def issued(self, project: str, source: str, keys: Sequence[str]) -> set[str]:
+        jobs = (job for job in self.rows.values() if job.project == project)
+        found = {job.issue.key for job in jobs if job.issue and job.issue.source == source}
+        return found & set(keys)
+
     def unmoved(self, project: str) -> list[Job]:
         return [
             job for job in self.rows.values()

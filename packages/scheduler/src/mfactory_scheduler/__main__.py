@@ -71,7 +71,12 @@ def main() -> int:
         jira=JiraConnectionTickets(connections),
         jira_settings=settings.jira,
         people=None if users is None else People(users),
+        authors=settings.issues.authors,
     )
+    if users is None and settings.issues.authors != "anyone":
+        logging.getLogger("mfactory.scheduler").warning(
+            "[issues] authors = %r is ignored: it needs [auth] login", settings.issues.authors
+        )
     stop = threading.Event()
 
     def stop_now(signum: int, frame: FrameType | None) -> None:

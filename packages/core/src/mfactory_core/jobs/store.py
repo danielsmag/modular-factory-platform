@@ -37,6 +37,7 @@ from mfactory_core.jobs.model import (
     Asked,
     HistoryEntry,
     IssueRef,
+    IssueSource,
     Job,
     JobConflictError,
     JobError,
@@ -155,6 +156,10 @@ class JobStore(Protocol):
 
     def ticketed(self, keys: Sequence[str]) -> set[str]:
         """Those of the Jira tickets ``keys`` that have a job, in any project."""
+        ...
+
+    def issued(self, project: str, source: IssueSource, keys: Sequence[str]) -> set[str]:
+        """Those of the issues or tickets ``keys`` of ``source`` that have a job in the project."""
         ...
 
     def unmoved(self, project: str) -> list[Job]:
@@ -502,6 +507,15 @@ class PostgresJobStore:
             rows = db.execute(
                 f"SELECT DISTINCT issue_key FROM {JOBS_TABLE} WHERE issue_source = 'jira' AND issue_key = ANY(%s)",
                 (list(keys),),
+            ).fetchall()
+        return {row[0] for row in rows}
+
+    def issued(self, project: str, source: IssueSource, keys: Sequence[str]) -> set[str]:
+        with self._db() as db:
+            rows = db.execute(
+                f"""SELECT issue_key FROM {JOBS_TABLE}
+                WHERE project = %s AND issue_source = %s AND issue_key = ANY(%s)""",
+                (project, source, list(keys)),
             ).fetchall()
         return {row[0] for row in rows}
 

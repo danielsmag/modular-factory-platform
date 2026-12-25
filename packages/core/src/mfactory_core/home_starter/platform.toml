@@ -32,6 +32,8 @@ schema = 1
 # label = "factory"   # an open issue with this label becomes a job (`mfactory-scheduler` polls every [refresh] seconds).
 #                     # A project in projects/ may set issues: {label: "other"}, or issues: false
 # public_url = ""     # the page's address, as http://127.0.0.1:4747: the platform's comments on an issue link to it
+# authors = "anyone"  # or "users", "team": whose issues and tickets become jobs (it takes [auth] login). Another
+#                     # author's gets one comment, and a team admin starts it with a `/mfactory` reply
 
 [jira]
 # With a jira_default connection (Settings > Connections), a ticket labelled "factory" becomes a job, in any Jira project

@@ -6,11 +6,12 @@ less text, never an error.
 
 ``from_markdown`` is for the platform's comments. It knows what agents write: headings, paragraphs, lists, code, quotes,
 rules, tables (kept as they are, in a code block), bold and links to web addresses. Anything else stays the text it is.
-It makes no mention and loads no image, so a comment cannot be made to notify someone.
+It loads no image and makes no mention from the text, so the text cannot make a comment notify someone: only the
+accounts the caller names are mentioned.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, Final
 
 MAX_DEPTH: Final = 40
@@ -119,9 +120,19 @@ def _linked(node: dict[str, Any]) -> str:
     return text
 
 
-def from_markdown(text: str) -> dict[str, Any]:
-    """The document a comment is sent as."""
-    return {"version": 1, "type": "doc", "content": _parse(text.splitlines(), 0)}
+def from_markdown(text: str, mentions: Sequence[str] = ()) -> dict[str, Any]:
+    """The document a comment is sent as.
+
+    ``mentions`` are Jira account ids to notify, in a paragraph before the last block: the comment's marker stays last.
+    """
+    content: list[dict[str, Any]] = _parse(text.splitlines(), 0)
+    if mentions:
+        told: list[dict[str, Any]] = []
+        for account in mentions:
+            told += [{"type": "text", "text": " "}] if told else []
+            told.append({"type": "mention", "attrs": {"id": account}})
+        content.insert(max(len(content) - 1, 0), {"type": "paragraph", "content": told})
+    return {"version": 1, "type": "doc", "content": content}
 
 
 def _parse(lines: list[str], depth: int) -> list[dict[str, Any]]:

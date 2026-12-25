@@ -29,6 +29,9 @@ it costs.
   is asked which project it is for
 - [0014-people-and-roles.md](0014-people-and-roles.md): the platform has its own users, who sign in with a
   password; the first is made by `mfactory-init`
+- [0015-people-on-trackers.md](0015-people-on-trackers.md): with sign-in on, a `/mfactory` reply is taken from the
+  project's team
+- [0016-issue-authors.md](0016-issue-authors.md): whose issues become jobs, and who a question mentions
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

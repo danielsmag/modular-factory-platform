@@ -141,8 +141,8 @@ class JiraTickets(Protocol):
         """The ticket's comments, in the order they were written."""
         ...
 
-    def comment(self, key: str, markdown: str) -> int:
-        """Write a comment, and return Jira's id for it."""
+    def comment(self, key: str, markdown: str, mentions: Sequence[str] = ()) -> int:
+        """Write a comment that mentions the accounts ``mentions``, and return Jira's id for it."""
         ...
 
     def labels(self, key: str) -> list[str]: ...
@@ -382,8 +382,8 @@ class HttpJiraTickets(_HttpJira):
         rows, _ = self._pages(f"/rest/api/3/issue/{key}/comment", "comments", MAX_COMMENTS, orderBy="-created")
         return [_comment(row) for row in reversed(rows)]
 
-    def comment(self, key: str, markdown: str) -> int:
-        body: dict[str, Any] = {"body": from_markdown(markdown)}
+    def comment(self, key: str, markdown: str, mentions: Sequence[str] = ()) -> int:
+        body: dict[str, Any] = {"body": from_markdown(markdown, mentions)}
         return int(self._send("POST", f"/rest/api/3/issue/{key}/comment", {}, body)["id"])
 
     def labels(self, key: str) -> list[str]:

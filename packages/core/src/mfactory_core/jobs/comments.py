@@ -6,7 +6,8 @@ a comment never describes a move that was not saved. The scheduler writes it (``
 marker, which the text built here leaves out) and marks it sent.
 
 The text is built from a pipe's ``ask`` and a step's file, which an agent wrote after reading an issue, so its
-``@`` mentions are made inert: a comment cannot be made to notify someone. The file is shown whole, between two rules
+``@`` mentions are made inert: that text cannot make a comment notify someone. A question does mention the people who
+may answer it, whom the platform's database names (``render``). The file is shown whole, between two rules
 and not as a quotation (GitHub greys those out), so it can be read and answered on the issue; only a file near
 GitHub's limit for a comment is cut.
 
@@ -20,7 +21,7 @@ push to the repository, or on a Jira ticket anyone who can comment on it.
 """
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Final
 
 from mfactory_core.jobs.engine import outcomes
@@ -42,12 +43,16 @@ _WHO_ANSWERS: Final[Mapping[IssueSource, str]] = {
 _MENTION: Final = re.compile(r"@(?=[A-Za-z0-9])")
 _ADDRESSED: Final = re.compile(r"/mfactory(?![\w/-])[\s:,]*", re.IGNORECASE)
 _ENDED: Final[dict[str, str]] = {"done": "is done", "rejected": "was rejected", "failed": "failed"}
-_MARKER: Final = re.compile(r"<!-- mfactory (?:job \d+ v\d+ [0-9a-f]+|read \d+|which-project) -->")
+_MARKER: Final = re.compile(r"<!-- mfactory (?:job \d+ v\d+ [0-9a-f]+|read \d+|which-project|not-a-user) -->")
 _READ: Final = re.compile(r"<!-- mfactory read (\d+) -->")
-_HIDDEN_LINE: Final = re.compile(r"<!-- (mfactory (?:(?:job|read) .*|which-project)) -->\s*\Z")
-_SHOWN_LINE: Final = re.compile(r"^(mfactory (?:job \d+ v\d+ \w+|read \d+|which-project))\s*\Z", re.MULTILINE)
+_HIDDEN_LINE: Final = re.compile(r"<!-- (mfactory (?:(?:job|read) .*|which-project|not-a-user)) -->\s*\Z")
+_SHOWN_LINE: Final = re.compile(
+    r"^(mfactory (?:job \d+ v\d+ \w+|read \d+|which-project|not-a-user))\s*\Z", re.MULTILINE
+)
 WHICH_PROJECT: Final = "<!-- mfactory which-project -->"
 """The marker of the comment that asks which project a Jira ticket is for, before it has a job."""
+NOT_A_USER: Final = "<!-- mfactory not-a-user -->"
+"""The marker of the comment that says why an issue did not become a job: who opened it (``[issues] authors``)."""
 
 
 def answered_by(body: str, source: IssueSource, who: str) -> str:
@@ -202,9 +207,13 @@ def is_ours(body: str) -> bool:
     return bool(lines) and _MARKER.fullmatch(lines[-1].strip()) is not None
 
 
-def render(entry: Outgoing, public_url: str) -> str:
-    """The text to write: the body, a link to the job's page when ``public_url`` says where it is, and the marker."""
+def render(entry: Outgoing, public_url: str, mentions: Sequence[str] = ()) -> str:
+    """The text to write: the body, a link to the job's page when ``public_url`` says where it is, and the marker.
+
+    ``mentions`` are GitHub logins to notify. They come from the platform's users, never from an agent's text.
+    """
     link: str = ""
     if public_url.startswith(("http://", "https://")):
         link = f"\n\n[Open {name_of(entry.project, entry.number)}]({public_url.rstrip('/')}/#/jobs/{entry.job_id})"
-    return f"{entry.body}{link}\n\n{marker(entry)}"
+    told: str = "\n\n" + " ".join(f"@{login}" for login in mentions) if mentions else ""
+    return f"{entry.body}{link}{told}\n\n{marker(entry)}"
