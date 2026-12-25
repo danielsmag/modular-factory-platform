@@ -41,7 +41,10 @@ jobs:
             echo "$VERSION already published"
             exit 0
           fi
-          gh release create "$VERSION" --target "$SHA" --title "$VERSION" --generate-notes
+          # Notes start at the last release, never at one of tag.yml's build- tags.
+          previous="$(gh release view --json tagName --jq .tagName)"
+          gh release create "$VERSION" --target "$SHA" --title "$VERSION" --generate-notes \
+            --notes-start-tag "$previous"
 
   # The wheels of the projects published to PyPI (the `pypi` job below), attached to the GitHub release.
   # `mfactory-sdk` is what pipe and project files import, so authors install it where their editor and
