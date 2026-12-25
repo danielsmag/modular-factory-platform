@@ -8,8 +8,10 @@ on:
 permissions:
   contents: read
 
+# A new push cancels a pull request's older run. A run on master has a group of its own and is never
+# cancelled or dropped, so each merge that passes gets its tag.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -70,9 +72,37 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -c "import mfactory_agents.langgraph_runner, mfactory_agents.scorers"
           "$RUNNER_TEMP/venv/bin/python" -m pytest -o addopts="" tests/test_agents.py tests/test_core.py tests/test_pipes.py tests/test_sdk.py tests/test_settings.py
 
+  # Every merge to master that passes gets a plain git tag, build-X.Y.Z-N: VERSION at that commit and this
+  # workflow's run number. It publishes nothing. The tag must not start with `v`, which `dispatch` reads as a
+  # release.
+  tag:
+    needs: [lint, test, cli-wheel]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          NUMBER: ${{ github.run_number }}
+        run: |
+          set -eu
+          tag="build-$(tr -d '[:space:]' < VERSION)-$NUMBER"
+          # A rerun keeps its run number and finds the tag.
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "$tag already exists"
+            exit 0
+          fi
+          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$SHA" >/dev/null
+          echo "Tagged $SHA as $tag"
+
   # A release happens only when VERSION names a version that has no tag yet: raise VERSION in a pull request
-  # to promote one. Keyed on the missing tag, not on VERSION changing in this push, so a run that was
-  # cancelled by a newer push is made up for by the next green run. The release workflow's run title is
+  # to promote one. Keyed on the missing tag, not on VERSION changing in this push, so a run that
+  # failed or was cancelled is made up for by the next green run. The release workflow's run title is
   # fixed when it starts, so pass the version in.
   dispatch:
     needs: [lint, test, cli-wheel]

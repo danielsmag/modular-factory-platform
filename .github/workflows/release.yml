@@ -41,7 +41,7 @@ jobs:
             echo "$VERSION already published"
             exit 0
           fi
-          # Notes start at the last release, never at one of tag.yml's build- tags.
+          # Notes start at the last release, never at one of ci.yml's build- tags.
           previous="$(gh release view --json tagName --jq .tagName)"
           gh release create "$VERSION" --target "$SHA" --title "$VERSION" --generate-notes \
             --notes-start-tag "$previous"

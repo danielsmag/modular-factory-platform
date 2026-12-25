@@ -81,4 +81,4 @@ The title names the change: a conventional prefix, then an imperative sentence f
 
 Only a person promotes a version. Do not edit `VERSION` in an ordinary change. To release, open a pull request that raises `VERSION` and nothing else, titled `chore: release 0.37.0.`. After it merges and CI passes on `master`, CI sees a `VERSION` with no tag, and the release workflow tags `vX.Y.Z` at that commit and publishes the GitHub release (notes are the pull requests merged since the last tag), the images, the compose file and the wheels. The Actions run is named with that tag. A merge that leaves `VERSION` alone finds its tag and releases nothing.
 
-Every merge to `master`, release or not, also gets a plain git tag `build-X.Y.Z-N` from `.github/workflows/tag.yml` (the `VERSION` at that commit and the workflow's run number). It publishes nothing.
+Every merge to `master`, release or not, also gets a plain git tag `build-X.Y.Z-N` from the `tag` job in `.github/workflows/ci.yml` once lint, tests and the CLI wheel pass (the `VERSION` at that commit and the workflow's run number). It publishes nothing.
