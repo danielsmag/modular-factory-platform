@@ -77,6 +77,18 @@ class People:
         user: User | None = self._store.account_user(provider, _account(provider, account)) if account else None
         return None if user is None else self.access(user)
 
+    def team_accounts(self, slug: str, provider: Provider) -> list[str]:
+        """The ``provider`` accounts of the team's active members, for those who linked one. Empty for no team."""
+        team: Team | None = next((t for t in self._store.teams() if t.slug == slug), None)
+        if team is None:
+            return []
+        found: list[str | None] = [
+            self._store.accounts(member.user.id).get(provider)
+            for member in self._store.members(team.id)
+            if member.user.active
+        ]
+        return [account for account in found if account]
+
     def team_slugs(self) -> set[str]:
         """Every team's id, for checking the ones projects name."""
         return {team.slug for team in self._store.teams()}

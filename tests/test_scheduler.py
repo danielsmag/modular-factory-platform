@@ -689,6 +689,43 @@ def test_with_users_only_the_projects_team_answers_on_the_issue(tmp_path: Path) 
     assert (jobs.get(made.id).step, last.by, last.by_name) == ("build", "github:Noa", "Dana")
 
 
+def test_an_outsiders_issue_waits_for_a_team_admin_and_the_question_mentions_the_team(tmp_path: Path) -> None:
+    home: Path = tmp_path / "home"
+    (home / FOLDER).mkdir(parents=True)
+    (home / FOLDER / "followed.yaml").write_text("projects:\n  shop:\n    repo: acme/shop\n    team: web\n")
+    github = FakeGitHub({"acme/shop": [(issue("acme/shop", 7, "Add dark mode"), {"factory"})]})  # opened by ana
+    users = MemoryUserStore()
+    dana = users.create("dana", "Dana", "")
+    web = users.create_team("web", "Web")
+    assert dana is not None and web is not None
+    users.set_member(web.id, dana.id, admin=True)
+    users.set_account(dana.id, "github", "noa")
+    jobs = JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(MemoryJobStore()))
+    loader = build_project_loader(home)
+    scheduler = Scheduler(
+        lambda: loader.load(home / FOLDER, home),
+        github,
+        jobs,
+        Reader(),
+        "factory",
+        people=People(users),
+        authors="team",
+    )
+
+    assert scheduler.tick() == [] and scheduler.tick() == []
+    assert len(github.posted) == 1 and "is not linked to a member of team `web`" in github.posted[0][2]
+    github.say("acme/shop", 7, "ana", "/mfactory start")  # not an admin of the team
+    assert scheduler.tick() == []
+
+    github.say("acme/shop", 7, "noa", "/mfactory start")
+    [made] = scheduler.tick()
+    jobs.report(made.id, "intake", "ACCEPT")
+    jobs.report(made.id, "spec", "DONE", "Ping @eve.")
+    scheduler.tick()
+    body: str = github.posted[-1][2]
+    assert "\n\n@noa\n\n" in body and "@eve" not in body  # the team from the database, the file's mention inert
+
+
 def test_the_reply_agent_is_asked_with_the_steps_own_outcomes(tmp_path: Path) -> None:
     class Model:
         answers = ["OUTCOME: FEEDBACK", "Do you want it merged?\n\nOUTCOME: UNCLEAR"]

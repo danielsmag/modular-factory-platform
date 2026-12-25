@@ -6,7 +6,7 @@ ticket belongs to no project until ``routing.py`` finds it one.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Final, Protocol
 
@@ -56,8 +56,12 @@ class TicketSource(Protocol):
     @property
     def name(self) -> IssueSource: ...
 
-    def write(self, subscription: Subscription, entry: Outgoing, public_url: str) -> int:
+    def write(
+        self, subscription: Subscription, entry: Outgoing, public_url: str, mentions: Sequence[str] = ()
+    ) -> int:
         """Write the comment, unless the issue already has it: a try that wrote it and then failed to say so.
+
+        ``mentions`` are the accounts it notifies.
 
         Returns the tracker's id for the comment. Raises CommentRefusedError when no later try can write it.
         """
@@ -65,6 +69,10 @@ class TicketSource(Protocol):
 
     def replies(self, subscription: Subscription, key: str, asked: Asked) -> list[Reply]:
         """The issue's comments since the question or before it, in the order they were written."""
+        ...
+
+    def comments(self, subscription: Subscription, key: str) -> list[Reply]:
+        """All of the issue's comments, in the order they were written."""
         ...
 
     def reply(self, subscription: Subscription, key: str, body: str) -> None:
@@ -103,13 +111,15 @@ class GitHubSource:
             for issue in sorted(issues, key=lambda i: i.number)
         ]
 
-    def write(self, subscription: Subscription, entry: Outgoing, public_url: str) -> int:
+    def write(
+        self, subscription: Subscription, entry: Outgoing, public_url: str, mentions: Sequence[str] = ()
+    ) -> int:
         repo, number = subscription.repo, int(entry.issue_key)
         try:
             for comment in self._github.comments(repo, number, entry.created_at):
                 if marker(entry) in comment.body:
                     return comment.id
-            return self._github.comment(repo, number, render(entry, public_url))
+            return self._github.comment(repo, number, render(entry, public_url, mentions))
         except GitHubError as e:
             if e.status == 410:  # the issue is gone
                 raise CommentRefusedError(str(e)) from e
@@ -117,6 +127,10 @@ class GitHubSource:
 
     def replies(self, subscription: Subscription, key: str, asked: Asked) -> list[Reply]:
         found = self._github.comments(subscription.repo, int(key), asked.at)
+        return [Reply(comment.id, comment.author, comment.body) for comment in found]
+
+    def comments(self, subscription: Subscription, key: str) -> list[Reply]:
+        found = self._github.comments(subscription.repo, int(key))
         return [Reply(comment.id, comment.author, comment.body) for comment in found]
 
     def reply(self, subscription: Subscription, key: str, body: str) -> None:
@@ -167,19 +181,24 @@ class JiraSource:
         open_sprint: bool = self._settings.sprint == "open"
         return jira.tickets(self._label, open_sprint=open_sprint, statuses=self._settings.statuses)
 
-    def write(self, subscription: Subscription, entry: Outgoing, public_url: str) -> int:
+    def write(
+        self, subscription: Subscription, entry: Outgoing, public_url: str, mentions: Sequence[str] = ()
+    ) -> int:
         jira: JiraTickets = self._client()
         try:
             for comment in jira.comments(entry.issue_key):
                 if marker(entry) in hidden_marker(comment.body):
                     return comment.id
-            return jira.comment(entry.issue_key, shown_marker(render(entry, public_url)))
+            return jira.comment(entry.issue_key, shown_marker(render(entry, public_url)), mentions)
         except JiraError as e:
             if e.status in (400, 404, 413):  # not a comment it takes, the ticket is gone, or it is too long
                 raise CommentRefusedError(str(e)) from e
             raise
 
     def replies(self, subscription: Subscription, key: str, asked: Asked) -> list[Reply]:
+        return self.thread(key)
+
+    def comments(self, subscription: Subscription, key: str) -> list[Reply]:
         return self.thread(key)
 
     def reply(self, subscription: Subscription, key: str, body: str) -> None:

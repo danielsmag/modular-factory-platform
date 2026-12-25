@@ -4,6 +4,7 @@ It only reads and writes the trackers and calls ``JobService``: a job is made by
 engine's rules apply as they do to a job made by hand. An issue gives one job, ever: the store refuses a second job
 for the same issue, so a second poll, a second copy of the scheduler, or a label taken off and put on again makes
 nothing. The labelled tickets of any Jira project become jobs too, each in the project it is for (``routing.py``).
+With ``[issues] authors``, only some authors' issues do (``authors.py``).
 A project that cannot be read (not found, rate limit, its pipe broken) is logged and skipped; the others go on.
 
 A job from an issue that waits for a person, or ends, owes its issue a comment. The store keeps it in the outbox with
@@ -58,7 +59,17 @@ from mfactory_core.errors import FactoryError
 from mfactory_core.github import GitHubIssues, GitHubPullState
 from mfactory_core.home import JiraSettings
 from mfactory_core.jira import JiraError, JiraTicket, JiraTickets
-from mfactory_core.jobs import Asked, IssueSource, Job, JobConflictError, JobService, Ticket, TraceStore, outcomes
+from mfactory_core.jobs import (
+    Asked,
+    IssueSource,
+    Job,
+    JobConflictError,
+    JobService,
+    Outgoing,
+    Ticket,
+    TraceStore,
+    outcomes,
+)
 from mfactory_core.jobs.comments import (
     TRACKERS,
     addressed,
@@ -76,6 +87,7 @@ from mfactory_core.jobs.engine import MERGED_BY_HAND
 from mfactory_core.pipes.graph import END_STATES
 from mfactory_core.projects import ProjectSet, Subscription
 from mfactory_core.users import Access, People
+from mfactory_scheduler.authors import AuthorGate
 from mfactory_scheduler.lock import AdvisoryLock
 from mfactory_scheduler.replies import Reading, ReplyReader
 from mfactory_scheduler.routing import TicketRouter
@@ -91,6 +103,8 @@ from mfactory_scheduler.sources import (
 
 log = logging.getLogger("mfactory.scheduler")
 
+MAX_MENTIONS: Final = 10
+"""The most people one question notifies."""
 PRUNE_SECONDS: Final = 24 * 60 * 60
 """How often the trace is pruned."""
 
@@ -115,6 +129,7 @@ class Scheduler:
         jira: Callable[[], JiraTickets | None] = lambda: None,
         jira_settings: JiraSettings | None = None,
         people: People | None = None,
+        authors: str = "anyone",
     ) -> None:
         """``projects`` is asked on every tick, so a project added to the home is followed at once.
 
@@ -125,12 +140,18 @@ class Scheduler:
         ``jira`` gives the reader of Jira's tickets, or None while Jira is not connected. ``jira_settings`` is the
         platform's ``[jira]``: which of them become jobs, and where they move.
         ``people`` says which user a tracker's account is. None: sign-in is off, and the tracker says who may answer.
+        ``authors`` is ``[issues] authors``: whose issues become jobs. It takes ``people``.
         """
         self._projects = projects
         self._github = github
         self._jobs = jobs
         self._reader = reader
         self._people = people
+        self._gate: AuthorGate | None = (
+            AuthorGate(people, "team" if authors == "team" else "users")
+            if people is not None and authors != "anyone"
+            else None
+        )
         jira_settings = jira_settings or JiraSettings()
         self._moves: Mapping[str, str] = jira_settings.move
         self._jira = JiraSource(jira, label, jira_settings)
@@ -167,7 +188,7 @@ class Scheduler:
             key: str = f"{subscription.name} issues"
             try:
                 tickets: list[Ticket] = self._issues.tickets(subscription)
-                created += self._make(subscription, tickets)
+                created += self._make(subscription, self._issues, tickets)
                 still_open[subscription.name, "github"] = {ticket.ref.key for ticket in tickets}
                 self._failing.pop(key, None)
             except FactoryError as e:
@@ -210,15 +231,36 @@ class Scheduler:
         if removed:
             log.info("removed %d trace events of runs that ended more than %d days ago", removed, self._keep_days)
 
-    def _make(self, subscription: Subscription, tickets: list[Ticket]) -> list[Job]:
-        """The jobs of the tickets that had none."""
+    def _make(self, subscription: Subscription, source: TicketSource, tickets: list[Ticket]) -> list[Job]:
+        """The jobs of the tickets that had none, and whose author may start one."""
         made: list[Job] = []
-        for ticket in tickets:
+        for ticket in tickets if self._gate is None else self._allowed(self._gate, subscription, source, tickets):
             job: Job | None = self._jobs.create_from_issue(subscription.name, None, ticket)
             if job is not None:
                 log.info("%s: made from %s", name_of(subscription.name, job.number), ticket.ref.url)
                 made.append(job)
         return made
+
+    def _allowed(
+        self, gate: AuthorGate, subscription: Subscription, source: TicketSource, tickets: list[Ticket]
+    ) -> list[Ticket]:
+        """The tickets without a job that ``[issues] authors`` lets become one. What is wrong with one, such as a locked
+        issue that takes no comment, holds up no other."""
+        have: set[str] = self._jobs.store.issued(subscription.name, source.name, [t.ref.key for t in tickets])
+        allowed: list[Ticket] = []
+        for ticket in tickets:
+            if ticket.ref.key in have:
+                continue
+            key: str = f"{subscription.name} {source.name} {ticket.ref.key} author"
+            try:
+                if gate.allows(subscription, source, ticket):
+                    allowed.append(ticket)
+                self._failing.pop(key, None)
+            except FactoryError as e:
+                if self._failing.get(key) != str(e):
+                    log.warning("%s: %s is skipped: %s", subscription.name, ticket.ref.url, e)
+                self._failing[key] = str(e)
+        return allowed
 
     def _route_tickets(
         self, subscriptions: Mapping[str, Subscription], still_open: dict[tuple[str, IssueSource], set[str]]
@@ -251,7 +293,9 @@ class Scheduler:
         key: str = f"jira ticket {ticket.key}"
         try:
             project: str | None = self._router.project(ticket, subscriptions)
-            made: list[Job] = [] if project is None else self._make(subscriptions[project], [ticket_of(ticket)])
+            made: list[Job] = []
+            if project is not None:
+                made = self._make(subscriptions[project], self._jira, [ticket_of(ticket)])
             self._failing.pop(key, None)
             return made
         except FactoryError as e:
@@ -325,7 +369,9 @@ class Scheduler:
                 if self._people is not None:
                     who: str = f"Only {_answerers(subscription)} answers this way."
                     entry = replace(entry, body=answered_by(entry.body, entry.issue_source, who))
-                comment_id: int = self._sources[entry.issue_source].write(subscription, entry, self._public_url)
+                comment_id: int = self._sources[entry.issue_source].write(
+                    subscription, entry, self._public_url, self._mentions(subscription, entry)
+                )
             except FactoryError as e:
                 final: bool = isinstance(e, CommentRefusedError)
                 self._jobs.store.failed(entry.id, str(e), final=final)
@@ -339,6 +385,19 @@ class Scheduler:
                 self._jobs.store.sent(entry.id, comment_id)
                 self._failing.pop(key, None)
                 log.info("%s: commented on %s", name_of(entry.project, entry.number), issue)
+
+    def _mentions(self, subscription: Subscription, entry: Outgoing) -> list[str]:
+        """Who to notify of a question: the members of the project's team, when its step is a maintainer's."""
+        if self._people is None or entry.kind != "ask":
+            return []
+        job: Job = self._jobs.get(entry.job_id)
+        if job.version != entry.version:  # the job moved on: nobody is waited for
+            return []
+        step = self._jobs.pipeline(job).steps.get(job.step)
+        if step is None or not waits_for_maintainer(step):
+            return []
+        accounts: list[str] = self._people.team_accounts(subscription.team, entry.issue_source)
+        return [a for a in accounts if not a.endswith("[bot]")][:MAX_MENTIONS]
 
     def _read_answers(
         self,

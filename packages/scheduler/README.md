@@ -19,11 +19,15 @@ Every `[refresh] seconds` (60 by default) it:
    answers below work on tickets too ([ADR 0010](../../docs/adr/0010-jira-comments.md),
    [ADR 0011](../../docs/adr/0011-jira-answers.md));
 4. **makes the jobs that are missing**, on the project's default pipe: `JobService.create_from_issue`, which numbers
-   the job within its project (`hello-world #3`) and keeps the issue's number, link and author;
+   the job within its project (`hello-world #3`) and keeps the issue's number, link and author. With `[issues] authors`
+   set to `users` or `team` (and sign-in on), another author's issue gets one comment instead, and a job only when an
+   admin of the project's team replies `/mfactory`, or the account gets linked
+   ([ADR 0016](../../docs/adr/0016-issue-authors.md));
 5. **writes the comments that are due**, oldest first. When a job from an issue reaches a human step, or ends, the store
    writes a row in the outbox (`mfactory_job_outbox`) in the same transaction as the move. The comment says what the
    step asks (`ask`), quotes the file the step `shows` (for `ask-author`, intake's questions), and links to the job's page
-   when `[issues] public_url` is set. Each ends with a hidden marker that the scheduler looks for on the issue before
+   when `[issues] public_url` is set. With sign-in on, a question for a maintainer mentions up to ten members of the
+   project's team who linked an account. Each ends with a hidden marker that the scheduler looks for on the issue before
    writing, so a crash between writing and marking it sent writes nothing twice;
 6. **reads the answers.** For each job from an issue that waits at a step for the author (`who: author`), it reads the
    issue's comments. The first one written after the platform's question (GitHub's comment ids only grow, and the

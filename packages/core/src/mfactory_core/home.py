@@ -73,6 +73,9 @@ class IssuesSettings:
     """An open issue with this label becomes a job. A project may name another label, or take no issues."""
     public_url: str = ""
     """The page's address, which the platform's comments on an issue link to. No link while it is empty."""
+    authors: str = "anyone"
+    """Whose issues and tickets become jobs: ``anyone``; ``users``, someone whose account is linked to a user; or
+    ``team``, a member of the project's team. Another author's issue gets one comment. Needs ``[auth] login``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,6 +270,8 @@ def load_platform_settings(home: Path, env: Mapping[str, str]) -> PlatformSettin
         settings = replace(settings, **{name: _section(sections[name], table, name, HOME_FILE)})
     for name, values in _env_overrides(env, sections).items():
         settings = replace(settings, **{name: replace(getattr(settings, name), **values)})
+    if settings.issues.authors not in ("anyone", "users", "team"):
+        raise HomeError(f'issues.authors must be "anyone", "users" or "team", not {settings.issues.authors!r}')
     if settings.jira.sprint not in ("", "open"):
         raise HomeError(f'jira.sprint must be "open" or left out, not {settings.jira.sprint!r}')
     return settings
