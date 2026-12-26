@@ -73,6 +73,14 @@ class People:
     def access(self, user: User) -> Access:
         return Access(user, self._store.memberships(user.id), self._store.desk_projects(user.id))
 
+    def who_sees(self, team: str, project: str) -> list[User]:
+        """The active users who see ``project``, of ``team``, and its jobs: who a job of it may be assigned to."""
+        return [user for user in self._store.users() if user.active and self.access(user).sees(team, project)]
+
+    def names(self) -> dict[str, str]:
+        """Each username's name."""
+        return {user.username: user.name for user in self._store.users()}
+
     def profile(self, user: User) -> Profile:
         return Profile(user, self._store.memberships(user.id), self._store.accounts(user.id))
 

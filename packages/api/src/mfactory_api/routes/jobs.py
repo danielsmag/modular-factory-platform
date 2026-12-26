@@ -4,7 +4,10 @@ A new job runs the project's pipe as it is now, read through the dashboard sourc
 use the pipe the job started with. Every move goes through ``mfactory_core.jobs.engine``, as the worker's and the
 MCP tools' do; ``JobService`` is what they share.
 
-``GET /jobs?desk=<id>`` is only the jobs of that job desk's projects (see ``desks.py``).
+``GET /jobs?desk=<id>`` is only the jobs of that job desk's projects (see ``desks.py``), and ``?assignee=me`` only
+those assigned to who asks, on every desk or off them.
+
+``PUT /jobs/{id}/assignee`` assigns a job to a user who sees its project, or to nobody. Anyone who sees the job may.
 
 ``POST /jobs/{id}/outcome`` both answers a human step and reports any other step's outcome by hand, such as
 a ``checks`` step no worker runs yet. It names the step it answers, so an answer sent from a page that is out
@@ -43,7 +46,7 @@ from mfactory_core.jobs import (
     TraceEvent,
 )
 from mfactory_core.pipes.model import PipeError, PipeNotFoundError
-from mfactory_core.users import Desks, Viewer
+from mfactory_core.users import Desks, User, UserStoreError, Viewer
 
 
 class NewJob(BaseModel):
@@ -60,6 +63,11 @@ class OutcomeReport(BaseModel):
     outcome: str
     text: str = ""
     """Saved as ``<step>.md``, which later steps read."""
+
+
+class Assignment(BaseModel):
+    username: str
+    """"" for nobody."""
 
 
 def refused(error: Exception) -> HTTPException:
@@ -108,10 +116,19 @@ def jobs_router(
     router = APIRouter(prefix="/api/v1", tags=["jobs"])
     write = [Depends(require_write_header)]
 
+    def assignable(project: str) -> list[User]:
+        try:
+            return viewers.assignable(project)
+        except UserStoreError as e:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e)) from None
+
     def detail(job: Job, viewer: Viewer) -> dict[str, Any]:
+        people: list[User] = [] if viewer.user is None else assignable(job.project)
         try:
             return jobs.detail(job, jobs.files(job.id), jobs.runs(job.id)) | {
                 "team": viewer.team_of(job.project),
+                "assignee_name": viewers.names().get(job.assignee, job.assignee),
+                "assignable": [{"username": u.username, "name": u.name} for u in people],
                 "may_answer": may_answer(viewer, job, jobs),
             }
         except (JobError, PipeError) as e:
@@ -148,15 +165,25 @@ def jobs_router(
         status: str | None = None,
         limit: int = 100,
         desk: int | None = None,
+        assignee: str | None = None,
         viewer: Viewer = Depends(viewers.of),
     ) -> dict[str, Any]:
         response.headers["Cache-Control"] = "no-store"
         only: list[str] | None = viewer.projects() if desk is None else on_desk(desk, viewer)
+        if assignee == "me":
+            if viewer.user is None:
+                raise HTTPException(status.HTTP_409_CONFLICT, "nothing is assigned: sign-in is off")
+            assignee = viewer.user.username
         if jobs.error is not None:
             return {"jobs": [], "error": jobs.error}
         try:
-            found: list[Job] = jobs.jobs(project, status, limit, only)
-            rows: list[dict[str, Any]] = [jobs.summary(job) | {"team": viewer.team_of(job.project)} for job in found]
+            found: list[Job] = jobs.jobs(project, status, limit, only, assignee)
+            names: dict[str, str] = viewers.names()
+            rows: list[dict[str, Any]] = [
+                jobs.summary(job)
+                | {"team": viewer.team_of(job.project), "assignee_name": names.get(job.assignee, job.assignee)}
+                for job in found
+            ]
             return {"jobs": rows, "error": None}
         except JobStoreError as e:
             return {"jobs": [], "error": str(e)}
@@ -251,6 +278,21 @@ def jobs_router(
             visible(job_id, viewer)
             return jobs.file(job_id, name).body
         except JobError as e:
+            raise refused(e) from None
+
+    @router.put("/jobs/{job_id}/assignee", dependencies=write)
+    def assign_job(job_id: int, body: Assignment, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
+        if viewer.user is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "jobs cannot be assigned: sign-in is off")
+        username: str = body.username.strip().lower()
+        try:
+            job: Job = visible(job_id, viewer)
+            if username and username not in {u.username for u in assignable(job.project)}:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT, f'"{username}" is no active user who sees {job.project}'
+                )
+            return detail(jobs.assign(job_id, username), viewer)
+        except (JobError, PipeError) as e:
             raise refused(e) from None
 
     @router.post("/jobs/{job_id}/outcome", dependencies=write)
