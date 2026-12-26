@@ -1,6 +1,6 @@
 # 0007: A bundle binds projects, pipes and connections in one folder of the home
 
-- Status: accepted, 2026-12-21
+- Status: superseded by [0018](0018-no-bundles.md), 2026-12-26
 - Builds on the home repository's `projects/` and on connections.
 
 ## Context

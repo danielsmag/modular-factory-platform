@@ -68,7 +68,8 @@ with `platform.toml`. No secret goes in it: it is meant for git.
 `mfactory_core.projects` reads `projects/` as pipes are read: every `*.yaml`, `*.yml` and `*.py`, a
 name starting with `_` skipped, a broken file reported while the others load. A subscription has a
 `repo` (`owner/name`; the owner is its org), and optional `description`, `branch`, `tags`, `teams`
-(`org/team-slug`) and `owners` (GitHub usernames), and `issues`: `false` to take no issues from the repository,
+(`org/team-slug`) and `owners` (GitHub usernames), `connections` (a connection id by role, `github` or a model
+provider, in place of `github_default` or `<provider>_default`), and `issues`: `false` to take no issues from the repository,
 or `{label: name}` for another label than `[issues] label`. Jira needs nothing here: a labelled ticket of any Jira
 project finds its project ([ADR 0013](../../docs/adr/0013-jira-any-project.md)). The optional settings are the platform's, in
 `platform.toml`:
