@@ -17,6 +17,7 @@ export type ProjectRow = {
   tags?: string[];
   teams?: string[];
   team?: string;
+  team_members?: string[];
   owners?: string[];
   subscription?: string;
   bundle?: string | null;
@@ -135,7 +136,9 @@ function table(rows: ProjectRow[], options: Options): HTMLElement {
       el("td", {},
         row.url ? el("a", { href: row.url, target: "_blank", rel: "noopener noreferrer", class: "mono", text: row.repo ?? row.url }) : el("span", { class: "dim", text: "-" }),
         row.branch ? el("div", { class: "dim mono", text: row.branch }) : null),
-      el("td", { class: "mono" }, row.team || "-"),
+      el("td", {},
+        el("span", { class: "mono", text: row.team || "-" }),
+        row.team_members?.length ? el("div", { class: "dim proj-note", text: row.team_members.join(", ") }) : null),
       el("td", {}, (row.tags ?? []).map((t) => chip(t))),
       el("td", { class: "mono" }, (row.teams ?? []).join(", ") || "-"),
       el("td", { class: "mono" }, (row.owners ?? []).join(", ") || "-"),

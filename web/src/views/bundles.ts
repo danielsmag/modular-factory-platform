@@ -28,7 +28,7 @@ type Bundle = {
   files: BundleFile[];
   connections: Role[];
   default_pipe: string | null;
-  projects: { name: string; repo: string }[];
+  projects: { name: string; repo: string; team: string; team_members: string[] }[];
   pipes: BundlePipe[];
   pipe_problems: string[];
 };
@@ -212,12 +212,15 @@ function propertiesPanel(bundle: Bundle): HTMLElement {
 function projectsPanel(bundle: Bundle, options: BundleOptions): HTMLElement {
   return tableBox({
     id: `bundle:${bundle.name}:projects`, title: "Projects", items: bundle.projects, rerender: options.rerender,
-    empty: "No projects.", text: (p) => `${p.name} ${p.repo}`,
+    empty: "No projects.", text: (p) => `${p.name} ${p.repo} ${p.team} ${p.team_members.join(" ")}`,
     table: (shown) => el("div", { class: "scroll" }, el("table", { class: "proj-table" },
-      el("thead", {}, el("tr", {}, ["Project", "Repository"].map((t) => el("th", { scope: "col", text: t })))),
+      el("thead", {}, el("tr", {}, ["Project", "Repository", "Team"].map((t) => el("th", { scope: "col", text: t })))),
       el("tbody", {}, shown.map((p) => el("tr", {},
         el("td", {}, el("a", { class: "mono plink", href: "#/projects", text: p.name })),
-        el("td", { class: "mono", text: p.repo })))))),
+        el("td", { class: "mono", text: p.repo }),
+        el("td", {},
+          el("span", { class: "mono", text: p.team || "-" }),
+          p.team_members.length ? el("div", { class: "dim proj-note", text: p.team_members.join(", ") }) : null)))))),
   });
 }
 

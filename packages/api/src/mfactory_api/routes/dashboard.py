@@ -26,7 +26,11 @@ def dashboard_router(source: DashboardSource, viewers: Viewers) -> APIRouter:
             for row in found.projects
             if row.get("team") in unknown and viewer.sees(row["id"])
         ]
-        rows = [row for row in found.projects if viewer.sees(row["id"])]
+        rows = [
+            row | {"team_members": viewers.members_of(row["team"])} if row.get("team") else row
+            for row in found.projects
+            if viewer.sees(row["id"])
+        ]
         return replace(found, projects=rows, problems=[*found.problems, *missing])
 
     @router.get("/queue.json")

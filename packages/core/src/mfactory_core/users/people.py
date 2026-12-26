@@ -89,6 +89,13 @@ class People:
         ]
         return [account for account in found if account]
 
+    def team_names(self, slug: str) -> list[str]:
+        """The names of the team's active members. Empty for no team."""
+        team: Team | None = next((t for t in self._store.teams() if t.slug == slug), None)
+        if team is None:
+            return []
+        return [member.user.name for member in self._store.members(team.id) if member.user.active]
+
     def team_slugs(self) -> set[str]:
         """Every team's id, for checking the ones projects name."""
         return {team.slug for team in self._store.teams()}

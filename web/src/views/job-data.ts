@@ -48,9 +48,15 @@ export type Job = {
   attempts: number;
   /** A worker holds the job right now. */
   working: boolean;
+  /** The project's team, "" for none. */
+  team: string;
+  /** The last approval or rejection a person gave, null before one. */
+  decided: Decision | null;
   created_at: string;
   finished_at: string | null;
 };
+export type Decision = { outcome: string; step: string; by: string; by_name: string };
+
 /** What a step's agent used: set when an agent ended the step. */
 export type Usage = {
   input_tokens: number;
@@ -90,8 +96,7 @@ export type HistoryEntry = { step: string; outcome: string | null; to: string; a
 export type GraphStep = { name: string; type: string; enabled: boolean; skip: string | null; who: unknown; edges: { outcome: string; to: string; max: number | null }[] };
 export type Graph = { pipeline: string; start: string; escalate_to: string; end_states: string[]; steps: GraphStep[] };
 export type JobDetail = Job & {
-  /** The project's team, "" for none, and whether this user may answer the job's step. */
-  team: string;
+  /** Whether this user may answer the job's step. */
   may_answer: boolean;
   text: string;
   pipe_digest: string;

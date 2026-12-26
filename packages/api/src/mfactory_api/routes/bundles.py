@@ -59,6 +59,10 @@ def bundles_router(
     router = APIRouter(prefix="/api/v1", tags=["bundles"])
     reader: BundlePipes = pipes or BundlePipes()
 
+    def with_team(project: dict[str, str], viewer: Viewer) -> dict[str, Any]:
+        team: str = viewer.team_of(project["name"])
+        return project | {"team": team, "team_members": viewers.members_of(team)}
+
     @router.get("/bundles")
     def list_bundles(viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
         found: BundleSet = load_bundles(home) if home is not None else BundleSet()
@@ -66,7 +70,7 @@ def bundles_router(
         for bundle in found.bundles.values():
             if shows(viewer, bundle):
                 row: dict[str, Any] = bundle_json(bundle, reader.load(bundle), state)
-                row["projects"] = [p for p in row["projects"] if viewer.sees(p["name"])]
+                row["projects"] = [with_team(p, viewer) for p in row["projects"] if viewer.sees(p["name"])]
                 shown.append(row)
         return {
             "bundles": shown,

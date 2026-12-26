@@ -12,7 +12,7 @@ from typing import Any
 from mfactory_core.dashboard import DashboardSource
 from mfactory_core.jobs.engine import by_a_person, move, outcomes, pr_closed, start
 from mfactory_core.jobs.inputs import input_text, latest_files
-from mfactory_core.jobs.model import Job, JobConflictError, JobFile, JobNotFoundError, Ticket
+from mfactory_core.jobs.model import HistoryEntry, Job, JobConflictError, JobFile, JobNotFoundError, Ticket
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, history_to_json
 from mfactory_core.jobs.trace import Run, TraceEvent
 from mfactory_core.pipes.model import Pipeline
@@ -135,6 +135,7 @@ class JobService:
     @staticmethod
     def summary(job: Job) -> dict[str, Any]:
         """What a table of jobs shows of one job."""
+        decided: HistoryEntry | None = job.decisions[-1] if job.decisions else None
         return {
             "id": job.id,
             "number": job.number,
@@ -160,6 +161,9 @@ class JobService:
             "issue_note": job.issue_note,
             "attempts": job.attempts,
             "working": job.working,
+            "decided": None
+            if decided is None
+            else {"outcome": decided.outcome, "step": decided.step, "by": decided.by, "by_name": decided.by_name},
             "created_at": job.created_at.isoformat(),
             "finished_at": job.finished_at.isoformat() if job.finished_at else None,
         }

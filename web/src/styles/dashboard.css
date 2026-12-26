@@ -753,6 +753,9 @@ pre.file.diff-view { padding: 8px 0; white-space: pre; overflow-wrap: normal; }
 .plink:hover { text-decoration: underline; }
 table.jobs a.plink { color: var(--accent); font-weight: 400; }
 .bad-text { color: color-mix(in srgb, var(--st-failed) 80%, var(--text-2)); font-size: var(--fs-meta); }
+.good-text { color: var(--st-success); }
+.decided { font-size: var(--fs-meta); color: var(--text-2); }
+.decided .bad-text, .decided .good-text { font-size: inherit; }
 .pipe-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pipe-title .pchip { margin-left: 0; }
 .pipe-actions { display: flex; gap: 8px; align-items: center; }
@@ -923,6 +926,7 @@ table.logs-table td.detail { overflow-wrap: anywhere; }
 .desk-note { font-size: var(--fs-meta); color: var(--warn); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .desk-links { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: var(--fs-meta); }
 .desk-links:empty { display: none; }
+.desk-people { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: var(--fs-meta); color: var(--text-2); }
 .desk-answer { margin-left: auto; color: var(--st-waiting); }
 .desk-empty { font-size: var(--fs-meta); color: var(--muted); padding: 0 2px; }
 .desk-more { width: 100%; padding: 4px; font-size: var(--fs-meta); color: var(--text-2); }

@@ -89,10 +89,30 @@ export function whoText(who: JobDetail["who"]): string {
 /** Who moved a job, as the history shows it. `github:ana`, or `jira:<account id>` with a name, is what the
  * scheduler records for a reply or a close on the issue. */
 export function byText(entry: HistoryEntry): string {
+  const user = /^user:(.+)$/.exec(entry.by ?? "")?.[1];
+  if (user) return entry.by_name || user;
   const [, tracker, id] = /^(github|jira):(.+)$/.exec(entry.by ?? "") ?? [];
   if (!tracker) return entry.by ?? "";
   const [who, where] = tracker === "jira" ? [entry.by_name || id, "Jira"] : [`@${id}`, "GitHub"];
   return entry.outcome === "ANSWER" ? `answered on ${where} by ${who}` : `${who} on ${where}`;
+}
+
+/** Who an approval or rejection came from: their name, else what their tracker calls them. */
+export function deciderName(by: string, byName: string): string {
+  const [, kind, id] = /^(user|github|jira):(.+)$/.exec(by) ?? [];
+  return byName || (kind === "github" ? `@${id}` : id ?? by);
+}
+
+const DECIDED: Record<string, { text: string; cls: string }> = {
+  APPROVE: { text: "Approved", cls: "good-text" },
+  REJECT: { text: "Rejected", cls: "bad-text" },
+};
+
+/** "Approved by Dana", colored by which it was. Null for any other outcome, or when no person gave it. */
+export function decisionLine(outcome: string | null, by: string | null, byName: string): HTMLElement | null {
+  const word = DECIDED[outcome ?? ""];
+  if (!word || !by || !/^(user|github|jira):/.test(by)) return null;
+  return el("span", { class: "decided" }, el("span", { class: word.cls, text: word.text }), ` by ${deciderName(by, byName)}`);
 }
 
 /** The tokens a step's agent used, short (`12k`). */
