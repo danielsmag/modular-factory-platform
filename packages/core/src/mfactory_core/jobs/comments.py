@@ -135,6 +135,10 @@ def _waiting(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
     fallback: str = f"does {job.step} by hand" if step is not None and step.type != "human" else "needs a person"
     parts: list[str] = [f"**{name_of(job.project, job.number)}: {options.get('ask') or fallback}**"]
     last: HistoryEntry | None = job.history[-1] if job.history else None
+    # The last move a person or an agent made: a step that is switched off is passed through, not decided.
+    moved: HistoryEntry | None = next((h for h in reversed(job.history) if not h.skipped), None)
+    if moved is not None and moved.is_decision:
+        parts.append(_decided(moved))
     if last is not None and last.reason:
         parts.append(f"Why: {inert(last.reason)}")
     shown: JobFile | None = next((f for f in latest_files(files) if f.name == options.get("shows")), None)
@@ -159,6 +163,8 @@ def _waiting(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
 
 def _ended(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
     parts: list[str] = [f"**{name_of(job.project, job.number)} {_ENDED[job.status]}.**"]
+    if job.decisions:
+        parts.append(_decided(job.decisions[-1]))
     last: HistoryEntry | None = next((h for h in reversed(job.history) if not h.skipped), None)
     if last is not None:
         if last.reason:
@@ -167,6 +173,12 @@ def _ended(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
         if written is not None and written.body.strip():
             parts.append(_shown(written.body, issue.source))
     return "\n\n".join(parts)
+
+
+def _decided(entry: HistoryEntry) -> str:
+    """Who approved or rejected, in words. Their name is theirs to choose, so it mentions nobody."""
+    word: str = "Approved" if entry.outcome == "APPROVE" else "Rejected"
+    return f"{word} by {inert(entry.by_name or (entry.by or '').partition(':')[2])} at {entry.step}."
 
 
 def inert(text: str) -> str:

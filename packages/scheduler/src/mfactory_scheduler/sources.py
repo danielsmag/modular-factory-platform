@@ -25,6 +25,11 @@ STATUS_PREFIX: Final = "mfactory:"
 """Starts the one label that says where an issue's job is. Labels that start with it belong to the platform."""
 LABEL_MAX: Final = 50
 """The longest label name GitHub takes."""
+TEAM_PREFIX: Final = "mfactory-team:"
+"""The label of the project's team. There is one: a new one takes the old one off."""
+APPROVED_PREFIX: Final = "mfactory-approved-by:"
+REJECTED_PREFIX: Final = "mfactory-rejected-by:"
+"""The labels of who approved and who rejected a job. They are only added: each says something that happened."""
 
 
 class CommentRefusedError(FactoryError):
@@ -87,8 +92,11 @@ class TicketSource(Protocol):
         """Whether the issue was closed in a way that answers for its author. None while it was not."""
         ...
 
-    def show_status(self, subscription: Subscription, key: str, status: str) -> None:
-        """Give the issue the one label that says where its job is, and take the one before it off."""
+    def show_status(self, subscription: Subscription, key: str, status: str, tags: Sequence[str] = ()) -> None:
+        """Give the issue the one label that says where its job is, and take the one before it off.
+
+        ``tags`` are the labels of the job's team and of the people who approved or rejected it.
+        """
         ...
 
 
@@ -145,15 +153,18 @@ class GitHubSource:
             return None  # still open, or closed by someone else: a maintainer has the page
         return Dropped("The issue's author closed it on GitHub, so the job was rejected.", closer)
 
-    def show_status(self, subscription: Subscription, key: str, status: str) -> None:
+    def show_status(self, subscription: Subscription, key: str, status: str, tags: Sequence[str] = ()) -> None:
         repo, number = subscription.repo, int(key)
-        wanted: str = f"{STATUS_PREFIX} {status}"[:LABEL_MAX]
+        wanted: list[str] = [label[:LABEL_MAX] for label in (f"{STATUS_PREFIX} {status}", *tags)]
         try:
             found: list[str] = self._github.labels(repo, number)
-            if wanted not in found:
-                self._github.add_label(repo, number, wanted)
+            there: set[str] = {label.casefold() for label in found}  # GitHub's label names ignore case
+            for label in wanted:
+                if label.casefold() not in there:
+                    self._github.add_label(repo, number, label)
+            keep: set[str] = {label.casefold() for label in wanted}
             for label in found:
-                if label.startswith(f"{STATUS_PREFIX} ") and label != wanted:
+                if label.startswith((f"{STATUS_PREFIX} ", TEAM_PREFIX)) and label.casefold() not in keep:
                     self._github.remove_label(repo, number, label)
         except GitHubError as e:
             if e.status != 410:  # the issue is gone: there is nothing left to label
@@ -242,14 +253,18 @@ class JiraSource:
             raise
         return ""
 
-    def show_status(self, subscription: Subscription, key: str, status: str) -> None:
+    def show_status(self, subscription: Subscription, key: str, status: str, tags: Sequence[str] = ()) -> None:
         jira: JiraTickets = self._client()
-        wanted: str = "-".join(f"{STATUS_PREFIX}{status}".split())  # a Jira label has no spaces
+        # A Jira label has no spaces.
+        wanted: list[str] = ["-".join(label.split()) for label in (f"{STATUS_PREFIX}{status}", *tags)]
         try:
             found: list[str] = jira.labels(key)
-            old: list[str] = [label for label in found if label.startswith(STATUS_PREFIX) and label != wanted]
-            if wanted not in found or old:
-                jira.change_labels(key, [] if wanted in found else [wanted], old)
+            add: list[str] = [label for label in wanted if label not in found]
+            old: list[str] = [
+                label for label in found if label.startswith((STATUS_PREFIX, TEAM_PREFIX)) and label not in wanted
+            ]
+            if add or old:
+                jira.change_labels(key, add, old)
         except JiraError as e:
             if e.status not in (400, 404):
                 raise

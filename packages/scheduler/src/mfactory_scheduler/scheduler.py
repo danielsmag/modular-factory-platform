@@ -50,7 +50,7 @@ the lock, so it is the one that does it.
 import logging
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Final, Protocol
@@ -61,6 +61,7 @@ from mfactory_core.home import JiraSettings
 from mfactory_core.jira import JiraError, JiraTicket, JiraTickets
 from mfactory_core.jobs import (
     Asked,
+    HistoryEntry,
     IssueSource,
     Job,
     JobConflictError,
@@ -92,6 +93,9 @@ from mfactory_scheduler.lock import AdvisoryLock
 from mfactory_scheduler.replies import Reading, ReplyReader
 from mfactory_scheduler.routing import TicketRouter
 from mfactory_scheduler.sources import (
+    APPROVED_PREFIX,
+    REJECTED_PREFIX,
+    TEAM_PREFIX,
     CommentRefusedError,
     Dropped,
     GitHubSource,
@@ -170,7 +174,8 @@ class Scheduler:
         # What to say to a reply that was not clear, until it is on the issue.
         self._unsent: dict[tuple[IssueSource, int], str] = {}
         self._unknown: set[tuple[str, str]] = set()  # by project, the names in [jira.move] its pipe lacks
-        self._labelled: dict[int, str] = {}  # job id -> the status its issue's label says
+        # job id -> what its issue's labels were last made from
+        self._labelled: dict[int, tuple[object, ...]] = {}
 
     def tick(self) -> list[Job]:
         """Make the jobs that are missing, in every project that takes issues, write the comments that are due, then
@@ -318,10 +323,14 @@ class Scheduler:
                 try:
                     for job in jobs:
                         status: str = job.step if job.open else job.status
-                        if job.issue is None or job.issue.source != name or self._labelled.get(job.id) == status:
+                        if job.issue is None or job.issue.source != name:
                             continue
-                        source.show_status(subscription, job.issue.key, status)
-                        self._labelled[job.id] = status
+                        decided: tuple[HistoryEntry, ...] = job.decisions
+                        seen: tuple[object, ...] = (status, subscription.team, *((e.outcome, e.by) for e in decided))
+                        if self._labelled.get(job.id) == seen:
+                            continue
+                        source.show_status(subscription, job.issue.key, status, self._tags(subscription, decided))
+                        self._labelled[job.id] = seen
                     self._failing.pop(key, None)
                 except FactoryError as e:  # no permission, a rate limit: the next tick tries again
                     if self._failing.get(key) != str(e):
@@ -463,6 +472,24 @@ class Scheduler:
         self._jobs.pr_closed(job.id, job.step, f"Pull request #{job.pr_number} was closed{who} without merging.", by)
         log.info("%s: pull request #%d closed: rejected", name_of(job.project, job.number), job.pr_number)
 
+    def _tags(self, subscription: Subscription, decided: Iterable[HistoryEntry]) -> list[str]:
+        """The labels of the project's team, and of who approved and who rejected the job."""
+        tags: list[str] = [f"{TEAM_PREFIX}{subscription.team}"] if subscription.team else []
+        for entry in decided:
+            prefix: str = APPROVED_PREFIX if entry.outcome == "APPROVE" else REJECTED_PREFIX
+            tags.append(f"{prefix}{self._username(entry)}")
+        return list(dict.fromkeys(tags))
+
+    def _username(self, entry: HistoryEntry) -> str:
+        """The platform's username of who moved the job, else what their tracker calls them."""
+        kind, _, account = (entry.by or "").partition(":")
+        if kind == "user":
+            return account
+        access: Access | None = None if self._people is None else self._people.access_of_account(kind, account)
+        if access is not None:
+            return access.user.username
+        return entry.by_name or account if kind == "jira" else account
+
     def _merged(self, job: Job, login: str) -> None:
         """Report a merge a person made on GitHub, at the first step that takes it: an agent finishes its step first.
 
@@ -589,7 +616,9 @@ class Scheduler:
 
 def _answerers(subscription: Subscription) -> str:
     """Who may answer a maintainer's step of the project, as a comment names them."""
-    return f"a member of team `{subscription.team}`" if subscription.team else "a user of the platform"
+    if not subscription.team:
+        return "a user of the platform"
+    return f"a member of team `{subscription.team}` or an organization admin"
 
 
 def _after(replies: list[Reply], asked: Asked) -> list[Reply]:
