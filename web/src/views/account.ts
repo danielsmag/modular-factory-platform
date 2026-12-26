@@ -31,6 +31,9 @@ export function accountView(redraw: () => void): HTMLElement[] {
     return [
       el("p", { class: "sub" }, "Signed in as ", el("code", { text: data.username }),
         data.org_admin ? ", organization admin." : ".", teams ? ` Teams: ${teams}.` : " You are in no team."),
+      data.org_admin && !data.accounts.github && !data.accounts.jira
+        ? el("div", { class: "notice", text: "No GitHub or Jira account is linked to you, so your /mfactory replies there are refused. Add yours under Profile." })
+        : null,
       formPanel("Profile", [
         input("Name", mine.name, (v) => { mine.name = v; }),
         ...PROVIDERS.map((p) => input(p.label, mine.accounts[p.key] ?? "", (v) => { mine.accounts[p.key] = v; }, { help: p.help })),

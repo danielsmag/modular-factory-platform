@@ -573,7 +573,8 @@ def test_the_authors_reply_answers_the_job_and_nobody_elses_does(tmp_path: Path)
     scheduler.tick()
     rejected = jobs.get(second.id)
     assert (rejected.status, rejected.history[-1].by) == ("rejected", "github:ana")
-    assert github.tags[("acme/shop", 9)] == ["ui", "mfactory: rejected"]  # the label before it is gone
+    # The label before it is gone, someone's own stays, and the issue says who rejected.
+    assert set(github.tags[("acme/shop", 9)]) == {"ui", "mfactory: rejected", "mfactory-rejected-by:ana"}
     scheduler.tick()  # the comment about the end says why
     assert "closed it on GitHub" in github.posted[-1][2] and github.posted[-1][1] == 9
 
@@ -675,7 +676,7 @@ def test_with_users_only_the_projects_team_answers_on_the_issue(tmp_path: Path) 
     jobs.report(made.id, "intake", "ACCEPT")
     jobs.report(made.id, "spec", "DONE", "The spec.")
     scheduler.tick()
-    assert "Only a member of team `web` answers this way." in github.posted[-1][2]
+    assert "Only a member of team `web` or an organization admin answers this way." in github.posted[-1][2]
 
     github.say("acme/shop", 7, "eve", "/mfactory approve")
     scheduler.tick()
@@ -687,6 +688,8 @@ def test_with_users_only_the_projects_team_answers_on_the_issue(tmp_path: Path) 
     scheduler.tick()
     last = jobs.get(made.id).history[-1]
     assert (jobs.get(made.id).step, last.by, last.by_name) == ("build", "github:Noa", "Dana")
+    # The issue says the team and who approved, in labels beside the job's step.
+    assert set(github.tags[("acme/shop", 7)]) == {"mfactory: build", "mfactory-team:web", "mfactory-approved-by:dana"}
 
 
 def test_an_outsiders_issue_waits_for_a_team_admin_and_the_question_mentions_the_team(tmp_path: Path) -> None:
