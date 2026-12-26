@@ -1092,13 +1092,10 @@ table.logs-table td.detail { overflow-wrap: anywhere; }
 .tbox-input:focus, .tbox-select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .tbox-select { min-width: 0; font: var(--fs-body)/20px var(--sans); color: var(--text); background: var(--field); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 4px 8px; height: 32px; max-width: min(17ch, 100%); }
 .tbox-clear { height: 32px; }
-.tbox-pad { padding: 12px 16px; }
 .trackers-bar { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
 .tbox-note { margin: 0; padding: 14px 16px; }
-.tbox-after { margin: 8px 2px 0; }
 .tbox-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 8px 12px; border-top: 1px solid var(--panel-line); }
 .tbox-gap { margin-left: 8px; font-weight: 600; }
-.tbox-pill { margin-left: 0; }
 .proj-note { font-size: var(--fs-floor); margin-top: 2px; }
 .team-hint, .team-hint code { overflow-wrap: normal; word-break: normal; }
 .proj-inline { margin: 0; }
