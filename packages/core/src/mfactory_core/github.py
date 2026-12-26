@@ -704,7 +704,7 @@ def _explain(
         if token.source == "connection":  # the environment and `gh` are not what this token came from
             return (
                 f"{repo}: GitHub refused the token (401). It may have expired: update the GitHub connection "
-                "in Settings (the one this repository's bundle names, else github_default)"
+                "in Settings (the one this repository's project names, else github_default)"
             )
         return f"{repo}: GitHub refused the token (401). It may have expired: {login}"
     if status in (403, 429) and headers.get("x-ratelimit-remaining") == "0":

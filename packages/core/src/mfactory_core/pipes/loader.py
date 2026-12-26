@@ -9,7 +9,7 @@ Load from the base branch in the main checkout, never from a job's worktree: age
 worktree, and a pipe file in Python is code.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from importlib.resources import as_file, files
 from pathlib import Path
 from typing import Protocol
@@ -54,9 +54,9 @@ class PipeLoader:
             found.append(self._readers[path.suffix].read(path, label))
         return found
 
-    def load(self, folder: Path, repo: Path, inherited: Sequence[PipeFile] = ()) -> PipeSet:
-        """Every pipe in ``folder``, and the project's bundle's pipes in ``inherited`` (see ``resolve``)."""
-        return resolve(self._builtin(), self.read(folder, repo), inherited)
+    def load(self, folder: Path, repo: Path) -> PipeSet:
+        """Every pipe in ``folder`` (see ``resolve``)."""
+        return resolve(self._builtin(), self.read(folder, repo))
 
     def _builtin(self) -> PipeFile:
         resource = files("mfactory_core.pipes").joinpath("builtin/default.yaml")

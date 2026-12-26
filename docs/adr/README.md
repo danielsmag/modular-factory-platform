@@ -16,7 +16,7 @@ it costs.
 - [0006-tracing.md](0006-tracing.md): a run's trace is kept in PostgreSQL, redacted, with LangSmith off; an optional
   OTLP export, metadata only unless asked, goes to any tracing backend
 - [0007-bundles.md](0007-bundles.md): a bundle is one folder in the home that binds projects, pipes and
-  connections
+  connections (superseded by 0018)
 - [0008-free-text-replies.md](0008-free-text-replies.md): a maintainer answers on the issue with `/mfactory` and free
   text, and a model says which outcome it means
 - [0009-jira-jobs.md](0009-jira-jobs.md): a project's labelled Jira tickets become jobs, as its GitHub issues do
@@ -33,6 +33,7 @@ it costs.
   project's team
 - [0016-issue-authors.md](0016-issue-authors.md): whose issues become jobs, and who a question mentions
 - [0017-api-tokens.md](0017-api-tokens.md): scripts and MCP clients sign in with a user's API token
+- [0018-no-bundles.md](0018-no-bundles.md): bundles are gone; a project names its own connections
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

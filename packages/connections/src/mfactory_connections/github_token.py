@@ -1,9 +1,9 @@
 """The token for a repository from its GitHub connection, whichever type it is.
 
-The connection is the repository's bundle's ``github`` role when it has one, else ``github_default``. The API and
-the scheduler read GitHub with it, so both resolve the connection the same way: a ``github`` connection is a token
+The connection is the one the repository's project names for ``github``, else ``github_default``. The API and the
+scheduler read GitHub with it, so both resolve the connection the same way: a ``github`` connection is a token
 for every repository, and a ``github_app`` connection gives the installation token of the repository's owner.
-A bundle that names a connection which is missing, or that cannot give a token, is refused: the repository is never
+A project that names a connection which is missing, or that cannot give a token, is refused: the repository is never
 read with ``github_default`` instead.
 """
 
@@ -23,8 +23,8 @@ GITHUB_CONNECTION: Final = "github_default"
 class GitHubConnectionTokens:
     """Call it with a repository. The connection is looked up each time, so a change in the web applies at once.
 
-    ``conn_id_for`` gives the connection id the repository's bundle names for GitHub, or None when it is in no bundle
-    or its bundle names none: then ``github_default`` is used, and may be missing.
+    ``conn_id_for`` gives the connection id the repository's project names for GitHub, or None when it names none:
+    then ``github_default`` is used, and may be missing.
     """
 
     def __init__(
@@ -44,7 +44,7 @@ class GitHubConnectionTokens:
     def __call__(self, repo: str) -> Token | None:
         """The token, or None: no service, no such connection, or a store that is down (use the environment).
 
-        Raises GitHubError when the App has no token for ``repo``, saying why, and when the repository's bundle names a
+        Raises GitHubError when the App has no token for ``repo``, saying why, and when the repository's project names a
         connection that does not give one.
         """
         named: str | None = self._conn_id_for(repo)
@@ -60,7 +60,7 @@ class GitHubConnectionTokens:
             return None
         if found is None:
             if named is not None:
-                raise GitHubError(f'{repo}: its bundle names the connection "{named}", which does not exist')
+                raise GitHubError(f'{repo}: its project names the connection "{named}", which does not exist')
             return None
         connection = found.connection
         if isinstance(connection, GitHubConnection):

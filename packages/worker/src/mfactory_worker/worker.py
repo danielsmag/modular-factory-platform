@@ -119,7 +119,7 @@ class Worker:
         settings: WorkerSettings | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         keys: ModelKeys | None = None,
-        bundle_key: Callable[[str, str], str | None] | None = None,
+        project_key: Callable[[str, str], str | None] | None = None,
         workspaces: WorkspaceRuns | None = None,
         traces: TraceStore | None = None,
         prices: PriceBook | None = None,
@@ -132,7 +132,7 @@ class Worker:
         self._runner = runner
         self._env = env
         self._keys: ModelKeys = keys or ModelKeys(ConnectionsState(None), env)
-        self._bundle_key = bundle_key
+        self._project_key = project_key
         self._workspaces = workspaces
         self._traces = traces
         self._prices = prices
@@ -220,8 +220,8 @@ class Worker:
         self, job: Job, agent: AgentSpec, pipeline: Pipeline, text: str, allowed: list[str], trace: TraceWriter | None
     ) -> Executed:
         """Run the agent: in a workspace of the job's repository when it has one, else on the text alone."""
-        # The runner finds the model's key from the agent alone, so the bundle's connection goes in as its `key`.
-        agent = replace(agent, key=agent.key or self._bundle_key_for(job, agent))
+        # The runner finds the model's key from the agent alone, so the project's connection goes in as its `key`.
+        agent = replace(agent, key=agent.key or self._project_key_for(job, agent))
         if agent.workspace == "none":
             result = self._runner.run(agent, text, listener=trace)
             return Executed(result, job, result.outcome)
@@ -262,7 +262,7 @@ class Worker:
         """
         secrets: list[str] = env_secrets(self._env)
         try:
-            found = self._keys.find(agent.provider, agent.key, self._bundle_key_for(job, agent)) if agent else None
+            found = self._keys.find(agent.provider, agent.key, self._project_key_for(job, agent)) if agent else None
         except ConnectionsError:  # the step is parked or failed for it elsewhere
             found = None
         if found is not None:
@@ -276,14 +276,14 @@ class Worker:
         if trace is not None:
             trace.finish(status, outcome=outcome, error=error)
 
-    def _bundle_key_for(self, job: Job, agent: AgentSpec) -> str | None:
-        """The connection the job's project's bundle names for the agent's provider, or None."""
-        return self._bundle_key(job.project, agent.provider) if self._bundle_key else None
+    def _project_key_for(self, job: Job, agent: AgentSpec) -> str | None:
+        """The connection the job's project names for the agent's provider, or None."""
+        return self._project_key(job.project, agent.provider) if self._project_key else None
 
     def _key_problem(self, job: Job, agent: AgentSpec) -> str | None:
         """Why the agent's model has no key, with what to do about it, or None."""
         try:
-            found = self._keys.find(agent.provider, agent.key, self._bundle_key_for(job, agent))
+            found = self._keys.find(agent.provider, agent.key, self._project_key_for(job, agent))
         except ConnectionsError as e:
             return f"cannot get its model key: {e}"
         if found is None and needs_key(agent.provider):

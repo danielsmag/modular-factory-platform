@@ -121,8 +121,6 @@ html.side-closed .side-toggle svg { transform: scaleX(-1); }
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 16px; min-height: 48px;
   background: var(--top); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5;
 }
-.top .filters { margin-bottom: 0; flex: 0 1 auto; min-width: 0; max-width: 100%; }
-.top .filters:empty { display: none; }
 .tools { margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: 1 1 240px; min-width: 0; max-width: 100%; }
 kbd { font: 11px/16px var(--mono); color: var(--text-2); border: 1px solid var(--line-2); padding: 0 5px; border-radius: var(--radius); background: var(--panel-2); white-space: nowrap; }
 .cta { display: inline-flex; align-items: center; height: 32px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--btn); color: var(--text); font: 500 var(--fs-body)/20px var(--sans); padding: 0 12px; text-decoration: none; white-space: nowrap; }
@@ -527,9 +525,6 @@ pre.file { font: var(--fs-body)/var(--lh-prose) var(--mono); white-space: pre-wr
 .filters button { font: 500 12px/20px var(--sans); border: 1px solid var(--line); padding: 3px 10px; border-radius: var(--radius); color: var(--text); background: transparent; }
 .filters button:hover { background: var(--hover); }
 .filters button[aria-pressed="true"] { background: transparent; color: var(--text); border-color: var(--accent); }
-.filters-one { font: var(--fs-floor) var(--mono); color: var(--text-2); white-space: nowrap; }
-.filters-pick { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font: var(--fs-floor) var(--mono); color: var(--text-2); white-space: nowrap; }
-.filters-select { font: var(--fs-body)/20px var(--sans); color: var(--text); background: var(--bg); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 4px 8px; height: 32px; max-width: min(28ch, 100%); }
 .src { font: var(--fs-floor) var(--mono); color: var(--text-2); white-space: nowrap; }
 .src.mine { color: var(--accent); }
 
@@ -726,8 +721,6 @@ pre.file.diff-view { padding: 8px 0; white-space: pre; overflow-wrap: normal; }
 .ftree-row:hover { background: var(--hover); }
 .ftree-row[aria-current="page"] { background: var(--nav-on); font-weight: 600; }
 .ftree-all { font-family: var(--sans); font-size: var(--fs-body); margin-bottom: 4px; }
-.ftree-bundle { font-weight: 600; margin-top: 6px; }
-.ftree-bundle + .ftree { margin: 0 0 6px 11px; padding-left: 8px; border-left: 1px solid var(--line-2); }
 .ftree-file { padding-left: 22px; color: var(--text-2); }
 .ftree-file[aria-current="page"], .ftree-file[aria-pressed="true"] { color: var(--text); background: var(--nav-on); font-weight: 600; }
 .ftree-file.bad { color: var(--st-failed); }
@@ -1082,10 +1075,7 @@ table.logs-table td.detail { overflow-wrap: anywhere; }
 .proj-table td { vertical-align: top; }
 .proj-table .chip { margin: 0 4px 4px 0; }
 .proj-name { font-weight: 600; }
-.bundle-section { margin-top: 14px; }
-.bundle-section > .block-title { margin-top: 0; }
-.bundle-count { margin-left: 8px; font: var(--fs-meta) var(--mono); }
-.kv.bundle-kv { font-size: var(--fs-body); gap: 8px 24px; }
+.tbox-count { margin-left: 8px; font: var(--fs-meta) var(--mono); }
 .proj-pill { margin-left: 6px; }
 /* A table in a box, its bar on top (as Lens): title and count left, search and filters right. */
 .tbox { margin-top: 14px; }
@@ -1102,13 +1092,10 @@ table.logs-table td.detail { overflow-wrap: anywhere; }
 .tbox-input:focus, .tbox-select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .tbox-select { min-width: 0; font: var(--fs-body)/20px var(--sans); color: var(--text); background: var(--field); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 4px 8px; height: 32px; max-width: min(17ch, 100%); }
 .tbox-clear { height: 32px; }
-.tbox-pad { padding: 12px 16px; }
 .trackers-bar { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
 .tbox-note { margin: 0; padding: 14px 16px; }
-.tbox-after { margin: 8px 2px 0; }
 .tbox-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 8px 12px; border-top: 1px solid var(--panel-line); }
 .tbox-gap { margin-left: 8px; font-weight: 600; }
-.tbox-pill { margin-left: 0; }
 .proj-note { font-size: var(--fs-floor); margin-top: 2px; }
 .team-hint, .team-hint code { overflow-wrap: normal; word-break: normal; }
 .proj-inline { margin: 0; }

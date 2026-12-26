@@ -26,7 +26,6 @@ from mfactory_agents.store import AgentStoreState, agent_store_state
 from mfactory_api.app import create_app
 from mfactory_api.routes.agents import agents_router
 from mfactory_api.routes.auth import auth_router
-from mfactory_api.routes.bundles import bundles_router
 from mfactory_api.routes.connections import connections_router
 from mfactory_api.routes.dashboard import dashboard_router
 from mfactory_api.routes.guards import require_admin_to_write, require_user
@@ -39,25 +38,25 @@ from mfactory_api.version import package_version
 from mfactory_api.viewer import Viewers
 from mfactory_connections import ConnectionsState, GitHubConnectionTokens, JiraConnectionBoards, connections_state
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
-from mfactory_core.bundles.connections import GITHUB_ROLE, BundleConnections
 from mfactory_core.github import GitHubIssueFeed, HttpGitHubClient
 from mfactory_core.home import AuthSettings, GitHubSettings, load_platform_settings
 from mfactory_core.home_source import build_home_source, github_tokens
 from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs import JobService, JobStoreState, job_store_state
 from mfactory_core.projects import build_project_loader
+from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
 from mfactory_core.trackers import TrackerFeeds
 from mfactory_core.users import Auth, People, User, UserStoreState, Viewer, user_store_state
 from mfactory_mcp import build_mcp, http_app
 
 
 def github_connection_tokens(settings: Settings, connections: ConnectionsState) -> GitHubConnectionTokens:
-    """The GitHub token for a repository: from the connection its bundle names, else ``github_default``."""
+    """The GitHub token for a repository: from the connection its project names, else ``github_default``."""
     home: Path | None = settings.home
     if home is None:
         return GitHubConnectionTokens(connections)
-    bundles = BundleConnections(home, build_project_loader(home))
-    return GitHubConnectionTokens(connections, conn_id_for=lambda repo: bundles.for_repo(repo, GITHUB_ROLE))
+    named = ProjectConnections(home, build_project_loader(home))
+    return GitHubConnectionTokens(connections, conn_id_for=lambda repo: named.for_repo(repo, GITHUB_ROLE))
 
 
 def dashboard_source(settings: Settings, env: Mapping[str, str], github: GitHubConnectionTokens) -> DashboardSource:
@@ -148,9 +147,6 @@ class Container(containers.DeclarativeContainer):
     agents_routes: Singleton[APIRouter] = providers.Singleton(
         agents_router, loader=agent_loader, home=settings.provided.home, state=agent_store, version=version
     )
-    bundles_routes: Singleton[APIRouter] = providers.Singleton(
-        bundles_router, home=settings.provided.home, state=connections, viewers=viewers
-    )
     jobs: Singleton[JobService] = providers.Singleton(JobService, source=source, state=job_store)
     trace_hub: Singleton[TraceHub] = providers.Singleton(trace_hub_for, env=env)
     jobs_routes: Singleton[APIRouter] = providers.Singleton(jobs_router, jobs=jobs, hub=trace_hub, viewers=viewers)
@@ -175,7 +171,7 @@ class Container(containers.DeclarativeContainer):
         settings=settings,
         public=providers.List(v1, auth_routes),
         routers=providers.List(
-            dashboard, trackers_routes, bundles_routes, jobs_routes, people_routes
+            dashboard, trackers_routes, jobs_routes, people_routes
         ),
         shared=providers.List(connections_routes, agents_routes),
         admin_to_write=providers.Object(require_admin_to_write),

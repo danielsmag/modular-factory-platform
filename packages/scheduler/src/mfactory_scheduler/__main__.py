@@ -13,7 +13,6 @@ from mfactory_agents import AgentLoader, AgentSpec
 from mfactory_agents.langgraph_runner import LangGraphRunner
 from mfactory_agents.store import agent_store_state
 from mfactory_connections import GitHubConnectionTokens, JiraConnectionTickets, ModelKey, ModelKeys, connections_state
-from mfactory_core.bundles.connections import GITHUB_ROLE, BundleConnections
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import HttpGitHubClient
 from mfactory_core.home import PlatformSettings, find_home, load_platform_settings
@@ -21,6 +20,7 @@ from mfactory_core.home_source import build_home_source, github_tokens
 from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs import JobService, job_store_state
 from mfactory_core.projects import FOLDER, build_project_loader
+from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
 from mfactory_core.users import People, user_store_state
 from mfactory_scheduler.lock import AdvisoryLock
 from mfactory_scheduler.replies import AgentReplyReader
@@ -40,9 +40,9 @@ def main() -> int:
         print(f"Error: {e}", file=sys.stderr)
         return 1
     loader = build_project_loader(home)  # kept, so a Python project file is run again only when it changes
-    bundles = BundleConnections(home, loader)
+    named = ProjectConnections(home, loader)
     connections = connections_state(home, os.environ)
-    tokens = GitHubConnectionTokens(connections, conn_id_for=lambda repo: bundles.for_repo(repo, GITHUB_ROLE))
+    tokens = GitHubConnectionTokens(connections, conn_id_for=lambda repo: named.for_repo(repo, GITHUB_ROLE))
     github = HttpGitHubClient(settings.github.api_url, github_tokens(os.environ, settings.github.api_url, tokens))
     keys = ModelKeys(connections, os.environ)
 
@@ -56,7 +56,7 @@ def main() -> int:
         deployments.store,
         Path(snapshots.name),
         keys,
-        bundles.for_project,
+        named.for_project,
     )
     users = user_store_state(os.environ).store if settings.auth.login else None
     scheduler = Scheduler(
