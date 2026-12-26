@@ -82,7 +82,7 @@ job; the image and the GitHub release are not affected, and a rerun uploads it l
 | `packages/core` | Settings, the dashboard's read models, pipes, and jobs (the engine and the job store); contracts and rules, python steps later |
 | `packages/api` | FastAPI: the dashboard's routes and `/api/v1` (agents, connections, jobs) now; live updates, webhooks, login and roles later |
 | `packages/connections` | Connections: typed credentials, encrypted in PostgreSQL or in AWS Secrets Manager |
-| `packages/mcp` | The factory as MCP tools, served by the API at `/mcp`: projects, pipes, files and jobs now (`report_outcome` is its one write tool) |
+| `packages/mcp` | The factory as MCP tools, served by the API at `/mcp`: projects, pipes, files and jobs now (`create_job` and `report_outcome` are its write tools) |
 | `packages/agents` | Agents: the defaults the app ships, the ones a home adds or extends, and their evals |
 | `packages/worker` | `mfactory-worker`: runs the deployed agent of each job step with LangGraph; the default `build` agent works on the repository in the sandbox, commits and opens a pull request. A compose service, in the image |
 | `packages/scheduler` | `mfactory-scheduler`: turns open GitHub issues with a label into jobs. A compose service, in the image |

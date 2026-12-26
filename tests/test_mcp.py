@@ -15,6 +15,7 @@ from mfactory_api import Container
 from mfactory_core import Planner, Projects, Queue
 from mfactory_core.jobs import JobStoreState, start
 from mfactory_core.pipes import load_pipes
+from mfactory_core.pipes.model import Pipeline
 from mfactory_core.users import People, UserStoreState
 
 URL = "http://127.0.0.1:4747"
@@ -88,11 +89,13 @@ def test_a_client_lists_the_tools_and_reads_a_project_through_them(tmp_path: Pat
                     "read_job_file",
                     "list_runs",
                     "read_run",
+                    "create_job",
                     "report_outcome",
                 }
-                # Only report_outcome writes.
+                # Only these two write.
                 assert {n for n, t in tools.items() if not (t.annotations and t.annotations.read_only_hint)} == {
-                    "report_outcome"
+                    "create_job",
+                    "report_outcome",
                 }
 
                 projects = await client.call_tool("list_projects", {})
@@ -196,6 +199,12 @@ def test_with_users_a_tool_needs_a_token_and_shows_only_that_users_projects(tmp_
         jobs.create(start(load_pipes(tmp_path).get("default"), project=project, title="Fix it", text="."))
 
     class TwoTeams(FakeSource):
+        def projects(self) -> Projects:
+            return Projects(projects=[{"id": name, "name": name} for name in ("shop", "ops")])
+
+        def pipeline(self, project: str, name: str | None = None) -> Pipeline:
+            return load_pipes(tmp_path).get(name or "default")
+
         def project_teams(self) -> dict[str, str]:
             return {"shop": "web", "ops": "infra"}
 
@@ -219,6 +228,14 @@ def test_with_users_a_tool_needs_a_token_and_shows_only_that_users_projects(tmp_
                 assert hidden.is_error and "there is no job 2" in hidden.content[0].text  # type: ignore[union-attr]
                 await client.call_tool("report_outcome", {"job_id": 1, "step": "intake", "outcome": "ACCEPT"})
                 assert (jobs.rows[1].history[-1].by, jobs.rows[1].history[-1].by_name) == ("mcp:dana", "Dana")
+
+                # A new job starts at its pipe's first step, and only in a project the user sees.
+                made = await client.call_tool("create_job", {"project": "shop", "title": "Add a cart", "text": "Now."})
+                assert made.structured_content and made.structured_content["id"] == 3
+                assert (jobs.rows[3].project, jobs.rows[3].step, jobs.rows[3].text) == ("shop", "intake", "Now.")
+                refused = await client.call_tool("create_job", {"project": "ops", "title": "Add a cart"})
+                assert refused.is_error and "Projects: shop" in refused.content[0].text  # type: ignore[union-attr]
+                assert len(jobs.rows) == 3
 
     asyncio.run(session())
     bare = TestClient(app, base_url=URL)  # refused before the protocol, so no lifespan is needed
