@@ -91,6 +91,8 @@ export function whoText(who: JobDetail["who"]): string {
 export function byText(entry: HistoryEntry): string {
   const user = /^user:(.+)$/.exec(entry.by ?? "")?.[1];
   if (user) return entry.by_name || user;
+  const token = /^mcp:(.+)$/.exec(entry.by ?? "")?.[1];
+  if (token) return `${entry.by_name || token} over MCP`;
   const [, tracker, id] = /^(github|jira):(.+)$/.exec(entry.by ?? "") ?? [];
   if (!tracker) return entry.by ?? "";
   const [who, where] = tracker === "jira" ? [entry.by_name || id, "Jira"] : [`@${id}`, "GitHub"];

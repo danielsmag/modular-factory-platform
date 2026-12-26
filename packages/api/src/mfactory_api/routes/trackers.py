@@ -6,11 +6,12 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
-from mfactory_api.viewer import Viewer, Viewers
+from mfactory_api.viewer import Viewers
 from mfactory_core.dashboard import ProjectNotFoundError
 from mfactory_core.errors import FactoryError
 from mfactory_core.projects import ProjectNotFoundError as SubscriptionNotFoundError
 from mfactory_core.trackers import TrackerFeeds
+from mfactory_core.users import Viewer
 
 
 def trackers_router(feeds: TrackerFeeds, viewers: Viewers) -> APIRouter:

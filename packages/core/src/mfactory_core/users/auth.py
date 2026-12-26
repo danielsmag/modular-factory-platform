@@ -72,5 +72,9 @@ class Auth:
     def user_of(self, token: str) -> User | None:
         return self._store.session_user(token_digest(token), self._clock())
 
+    def user_of_token(self, token: str) -> User | None:
+        """Whose API token it is (``Authorization: Bearer``)."""
+        return self._store.token_user(token_digest(token))
+
     def sign_out(self, token: str) -> None:
         self._store.drop_session(token_digest(token))

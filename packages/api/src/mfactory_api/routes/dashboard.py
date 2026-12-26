@@ -4,8 +4,9 @@ from dataclasses import replace
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from mfactory_api.viewer import Viewer, Viewers
+from mfactory_api.viewer import Viewers
 from mfactory_core import DashboardSource, Planner, Projects, Queue
+from mfactory_core.users import Viewer
 
 
 def dashboard_router(source: DashboardSource, viewers: Viewers) -> APIRouter:

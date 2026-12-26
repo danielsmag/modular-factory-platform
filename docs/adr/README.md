@@ -32,6 +32,7 @@ it costs.
 - [0015-people-on-trackers.md](0015-people-on-trackers.md): with sign-in on, a `/mfactory` reply is taken from the
   project's team
 - [0016-issue-authors.md](0016-issue-authors.md): whose issues become jobs, and who a question mentions
+- [0017-api-tokens.md](0017-api-tokens.md): scripts and MCP clients sign in with a user's API token
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

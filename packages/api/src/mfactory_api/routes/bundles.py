@@ -5,12 +5,13 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from mfactory_api.viewer import Viewer, Viewers
+from mfactory_api.viewer import Viewers
 from mfactory_connections import ConnectionsError, ConnectionsState
 from mfactory_core.bundles import Bundle, BundlePipes, BundleSet, load_bundles
 from mfactory_core.bundles.files import list_files, read_file
 from mfactory_core.pipes import PipeSet
 from mfactory_core.pipes.model import BUILTIN_FILE_LABEL
+from mfactory_core.users import Viewer
 
 
 def connection_exists(state: ConnectionsState | None, conn_id: str) -> bool | None:

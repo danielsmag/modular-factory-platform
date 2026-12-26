@@ -10,6 +10,7 @@ from collections.abc import Callable
 from fastapi import Header, HTTPException, Request, status
 
 from mfactory_core.users import Auth, User, UserStoreError
+from mfactory_mcp import bearer_token
 
 WRITE_HEADER = "mfactory"
 
@@ -21,10 +22,15 @@ def session_cookie(request: Request) -> str:
 
 
 def signed_in(auth: Auth, request: Request) -> User:
-    """Who the request's cookie says is asking, or 401."""
-    token: str | None = request.cookies.get(session_cookie(request))
+    """Who the request's API token, else its cookie, says is asking, or 401."""
+    bearer: str | None = bearer_token(request.headers.get("authorization"))
     try:
-        user: User | None = auth.user_of(token) if token else None
+        user: User | None
+        if bearer is not None:  # a token that is wrong does not fall back to the cookie
+            user = auth.user_of_token(bearer)
+        else:
+            token: str | None = request.cookies.get(session_cookie(request))
+            user = auth.user_of(token) if token else None
     except UserStoreError as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e)) from None
     if user is None:
