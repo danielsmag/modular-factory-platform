@@ -458,3 +458,45 @@ def test_a_user_sees_and_answers_only_their_teams_jobs(tmp_path: Path) -> None:
         {"outcome": "REJECT", "step": moved["step"], "by": "user:admin", "by_name": "Administrator"},
     )
     assert rejected["status"] == "rejected"
+
+
+def test_a_job_desk_opens_its_projects_to_who_is_on_it(tmp_path: Path) -> None:
+    users = MemoryUserStore()
+    users.create("admin", "Administrator", hash_password("s3cret-pw"), org_admin=True)
+    dana = users.create("dana", "Dana", hash_password("s3cret-pw"))
+    noa = users.create("noa", "Noa", hash_password("s3cret-pw"))
+    web = users.create_team("web", "Web")
+    assert dana is not None and noa is not None and web is not None
+    users.create_team("pay", "Pay")
+    users.set_member(web.id, dana.id, admin=True)
+    users.set_member(web.id, noa.id, admin=False)
+    container = Container(env={})
+    container.user_store.override(providers.Object(UserStoreState(users)))
+    container.job_store.override(providers.Object(JobStoreState(MemoryJobStore())))
+    container.source.override(providers.Object(TeamSource(tmp_path)))
+
+    def signed_in(username: str) -> TestClient:
+        client = TestClient(container.app(), base_url="http://127.0.0.1", headers={"X-Requested-By": "mfactory"})
+        body: dict[str, str] = {"username": username, "password": "s3cret-pw"}
+        assert client.post("/api/v1/auth/login", json=body).status_code == 200
+        return client
+
+    admin, lead, member = signed_in("admin"), signed_in("dana"), signed_in("noa")
+    assert admin.post("/api/v1/jobs", json={"project": "bank", "title": "Broken"}).status_code == 201
+    assert member.get("/api/v1/jobs/1").status_code == 404
+
+    # A team's admin shares only what is theirs: the bank is another team's.
+    wanted: dict[str, object] = {"name": "Money", "projects": ["bank"], "users": ["noa"]}
+    assert lead.post("/api/v1/desks", json=wanted).status_code == 403
+    desk = admin.post("/api/v1/desks", json=wanted).json()
+    assert member.post("/api/v1/desks", json={"name": "Mine"}).status_code == 403
+
+    [listed] = member.get("/api/v1/desks").json()["desks"]
+    assert (listed["name"], listed["manage"]) == ("Money", False)
+    assert [j["project"] for j in member.get(f"/api/v1/jobs?desk={desk['id']}").json()["jobs"]] == ["bank"]
+    assert lead.get(f"/api/v1/jobs?desk={desk['id']}").status_code == 404
+    moved = member.post("/api/v1/jobs/1/outcome", json={"step": "intake", "outcome": "ACCEPT"})
+    assert moved.status_code == 200 and moved.json()["history"][0]["by"] == "user:noa"
+
+    assert admin.put(f"/api/v1/desks/{desk['id']}", json=wanted | {"users": []}).status_code == 200
+    assert member.get("/api/v1/jobs/1").status_code == 404

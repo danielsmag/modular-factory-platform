@@ -5,7 +5,7 @@ A session is named by the SHA-256 of its token, so reading the database gives no
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Final, Protocol
 
@@ -13,11 +13,20 @@ import psycopg
 
 from mfactory_core.db import DatabaseSchema
 from mfactory_core.errors import DatabaseError
-from mfactory_core.users.model import ApiToken, Member, Provider, Team, User, UserStoreError
+from mfactory_core.users.model import ApiToken, Desk, Member, Provider, Team, User, UserStoreError
 
 _URL_ENV: Final = "MFACTORY_DATABASE_URL"
 _USER: Final = "u.id, u.username, u.name, u.org_admin, u.active"
 _TOKEN: Final = "id, name, created_at, last_used_at"
+_DESKS: Final = """
+    SELECT d.id, d.name, d.made_by,
+        ARRAY(SELECT p.project FROM mfactory_desk_projects p WHERE p.desk_id = d.id ORDER BY p.project),
+        ARRAY(SELECT t.slug FROM mfactory_desk_teams dt JOIN mfactory_teams t ON t.id = dt.team_id
+              WHERE dt.desk_id = d.id ORDER BY t.slug),
+        ARRAY(SELECT u.username FROM mfactory_desk_users du JOIN mfactory_users u ON u.id = du.user_id
+              WHERE du.desk_id = d.id ORDER BY u.username)
+    FROM mfactory_desks d ORDER BY d.name
+"""
 
 
 class UserStore(Protocol):
@@ -86,6 +95,24 @@ class UserStore(Protocol):
         ...
 
     def remove_member(self, team_id: int, user_id: int) -> None: ...
+
+    def desks(self) -> list[Desk]:
+        """Every job desk, by name."""
+        ...
+
+    def create_desk(self, desk: Desk) -> Desk | None:
+        """Add the desk, whose id is not read. None when the name is taken."""
+        ...
+
+    def update_desk(self, desk: Desk) -> bool:
+        """Keep the name, projects, teams and users of ``desk``. False when another desk has the name."""
+        ...
+
+    def delete_desk(self, desk_id: int) -> None: ...
+
+    def desk_projects(self, user_id: int) -> set[str]:
+        """The projects of the desks the user is on, by name or through a team."""
+        ...
 
     def accounts(self, user_id: int) -> dict[Provider, str]: ...
 
@@ -292,6 +319,58 @@ class PostgresUserStore:
         with self._db() as db:
             db.execute("DELETE FROM mfactory_team_members WHERE team_id = %s AND user_id = %s", (team_id, user_id))
 
+    def desks(self) -> list[Desk]:
+        with self._db() as db:
+            rows = db.execute(_DESKS).fetchall()
+        return [Desk(row[0], row[1], row[2], tuple(row[3]), tuple(row[4]), tuple(row[5])) for row in rows]
+
+    def create_desk(self, desk: Desk) -> Desk | None:
+        with self._db() as db:
+            row = db.execute(
+                """
+                INSERT INTO mfactory_desks (org_id, name, made_by)
+                SELECT id, %s, %s FROM mfactory_orgs ORDER BY id LIMIT 1
+                ON CONFLICT (org_id, name) DO NOTHING
+                RETURNING id
+                """,
+                (desk.name, desk.made_by),
+            ).fetchone()
+            if row is None:
+                return None
+            made: Desk = replace(desk, id=row[0])
+            _fill_desk(db, made)
+        return made
+
+    def update_desk(self, desk: Desk) -> bool:
+        try:
+            with self._db() as db:
+                db.execute("UPDATE mfactory_desks SET name = %s WHERE id = %s", (desk.name, desk.id))
+                for table in ("mfactory_desk_projects", "mfactory_desk_teams", "mfactory_desk_users"):
+                    db.execute(f"DELETE FROM {table} WHERE desk_id = %s", (desk.id,))
+                _fill_desk(db, desk)
+        except psycopg.errors.UniqueViolation:
+            return False
+        return True
+
+    def delete_desk(self, desk_id: int) -> None:
+        with self._db() as db:
+            db.execute("DELETE FROM mfactory_desks WHERE id = %s", (desk_id,))
+
+    def desk_projects(self, user_id: int) -> set[str]:
+        with self._db() as db:
+            rows = db.execute(
+                """
+                SELECT p.project FROM mfactory_desk_projects p WHERE p.desk_id IN (
+                    SELECT desk_id FROM mfactory_desk_users WHERE user_id = %s
+                    UNION
+                    SELECT dt.desk_id FROM mfactory_desk_teams dt
+                    JOIN mfactory_team_members m ON m.team_id = dt.team_id WHERE m.user_id = %s
+                )
+                """,
+                (user_id, user_id),
+            ).fetchall()
+        return {row[0] for row in rows}
+
     def accounts(self, user_id: int) -> dict[Provider, str]:
         with self._db() as db:
             rows = db.execute(
@@ -330,3 +409,17 @@ class PostgresUserStore:
                 (user_id, provider, account),
             )
         return True
+
+
+def _fill_desk(db: psycopg.Connection[Any], desk: Desk) -> None:
+    """Add the desk's projects, teams and users. A team or user removed meanwhile is left out."""
+    for project in desk.projects:
+        db.execute("INSERT INTO mfactory_desk_projects (desk_id, project) VALUES (%s, %s)", (desk.id, project))
+    db.execute(
+        "INSERT INTO mfactory_desk_teams (desk_id, team_id) SELECT %s, id FROM mfactory_teams WHERE slug = ANY(%s)",
+        (desk.id, list(desk.teams)),
+    )
+    db.execute(
+        "INSERT INTO mfactory_desk_users (desk_id, user_id) SELECT %s, id FROM mfactory_users WHERE username = ANY(%s)",
+        (desk.id, list(desk.users)),
+    )

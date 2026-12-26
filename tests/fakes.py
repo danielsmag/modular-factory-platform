@@ -21,7 +21,7 @@ from mfactory_core.jobs import (
 )
 from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
 from mfactory_core.usage import TokenUsage
-from mfactory_core.users import ApiToken, Member, Team, User
+from mfactory_core.users import ApiToken, Desk, Member, Team, User
 
 
 class MemoryJobStore:
@@ -272,6 +272,7 @@ class MemoryUserStore:
         self.member_rows: dict[tuple[int, int], bool] = {}
         self.account_rows: dict[tuple[int, str], str] = {}
         self.token_rows: dict[str, tuple[int, ApiToken]] = {}
+        self.desk_rows: dict[int, Desk] = {}
 
     def count(self) -> int:
         return len(self.users_by_name)
@@ -351,6 +352,30 @@ class MemoryUserStore:
 
     def remove_member(self, team_id: int, user_id: int) -> None:
         self.member_rows.pop((team_id, user_id), None)
+
+    def desks(self) -> list[Desk]:
+        return sorted(self.desk_rows.values(), key=lambda d: d.name)
+
+    def create_desk(self, desk: Desk) -> Desk | None:
+        if any(d.name == desk.name for d in self.desk_rows.values()):
+            return None
+        made = replace(desk, id=max(self.desk_rows, default=0) + 1)
+        self.desk_rows[made.id] = made
+        return made
+
+    def update_desk(self, desk: Desk) -> bool:
+        if any(d.name == desk.name and d.id != desk.id for d in self.desk_rows.values()):
+            return False
+        self.desk_rows[desk.id] = desk
+        return True
+
+    def delete_desk(self, desk_id: int) -> None:
+        self.desk_rows.pop(desk_id, None)
+
+    def desk_projects(self, user_id: int) -> set[str]:
+        username = next(u.username for u, _ in self.users_by_name.values() if u.id == user_id)
+        teams = set(self.memberships(user_id))
+        return {p for d in self.desk_rows.values() if username in d.users or teams & set(d.teams) for p in d.projects}
 
     def accounts(self, user_id: int) -> dict[str, str]:
         return {provider: account for (owner, provider), account in self.account_rows.items() if owner == user_id}

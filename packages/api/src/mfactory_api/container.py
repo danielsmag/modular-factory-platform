@@ -28,6 +28,7 @@ from mfactory_api.routes.agents import agents_router
 from mfactory_api.routes.auth import auth_router
 from mfactory_api.routes.connections import connections_router
 from mfactory_api.routes.dashboard import dashboard_router
+from mfactory_api.routes.desks import desks_router
 from mfactory_api.routes.guards import require_admin_to_write, require_user
 from mfactory_api.routes.jobs import jobs_router
 from mfactory_api.routes.people import people_router
@@ -46,7 +47,7 @@ from mfactory_core.jobs import JobService, JobStoreState, job_store_state
 from mfactory_core.projects import build_project_loader
 from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
 from mfactory_core.trackers import TrackerFeeds
-from mfactory_core.users import Auth, People, User, UserStoreState, Viewer, user_store_state
+from mfactory_core.users import Auth, Desks, People, User, UserStoreState, Viewer, user_store_state
 from mfactory_mcp import build_mcp, http_app
 
 
@@ -95,6 +96,18 @@ def people_for(auth: Auth | None, users: UserStoreState) -> People | None:
     return People(users.store) if auth is not None and users.store is not None else None
 
 
+def desks_for(auth: Auth | None, users: UserStoreState, source: DashboardSource) -> Desks | None:
+    """Job desks are managed only where people sign in."""
+    if auth is None or users.store is None:
+        return None
+
+    def project_teams() -> Mapping[str, str]:
+        teams: Mapping[str, str] | None = source.project_teams()
+        return teams if teams is not None else {str(row["id"]): "" for row in source.projects().projects}
+
+    return Desks(users.store, project_teams)
+
+
 def viewer_of(auth: Auth | None, viewers: Viewers) -> abc.Callable[[User], Viewer] | None:
     """What a user sees, for the MCP tools. None with sign-in off."""
     return None if auth is None else viewers.of_user
@@ -138,6 +151,8 @@ class Container(containers.DeclarativeContainer):
     people: Singleton[People | None] = providers.Singleton(people_for, auth=auth, users=user_store)
 
     people_routes: Singleton[APIRouter] = providers.Singleton(people_router, people=people)
+    desks: Singleton[Desks | None] = providers.Singleton(desks_for, auth=auth, users=user_store, source=source)
+    desks_routes: Singleton[APIRouter] = providers.Singleton(desks_router, desks=desks)
     auth_routes: Singleton[APIRouter] = providers.Singleton(auth_router, auth=auth)
     viewers: Singleton[Viewers] = providers.Singleton(Viewers, people=people, source=source)
     dashboard: Singleton[APIRouter] = providers.Singleton(dashboard_router, source=source, viewers=viewers)
@@ -149,7 +164,9 @@ class Container(containers.DeclarativeContainer):
     )
     jobs: Singleton[JobService] = providers.Singleton(JobService, source=source, state=job_store)
     trace_hub: Singleton[TraceHub] = providers.Singleton(trace_hub_for, env=env)
-    jobs_routes: Singleton[APIRouter] = providers.Singleton(jobs_router, jobs=jobs, hub=trace_hub, viewers=viewers)
+    jobs_routes: Singleton[APIRouter] = providers.Singleton(
+        jobs_router, jobs=jobs, hub=trace_hub, viewers=viewers, desks=desks
+    )
 
     mcp_server: Singleton[MCPServer] = providers.Singleton(
         build_mcp,
@@ -171,7 +188,7 @@ class Container(containers.DeclarativeContainer):
         settings=settings,
         public=providers.List(v1, auth_routes),
         routers=providers.List(
-            dashboard, trackers_routes, jobs_routes, people_routes
+            dashboard, trackers_routes, jobs_routes, people_routes, desks_routes
         ),
         shared=providers.List(connections_routes, agents_routes),
         admin_to_write=providers.Object(require_admin_to_write),

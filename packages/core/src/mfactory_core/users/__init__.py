@@ -2,7 +2,8 @@
 
 from mfactory_core.users.access import Access
 from mfactory_core.users.auth import Auth, SignInError, TooManyTriesError
-from mfactory_core.users.model import PROVIDERS, ApiToken, Member, Team, User, UserStoreError
+from mfactory_core.users.desks import DeskChoices, DeskContent, Desks, DeskSeen
+from mfactory_core.users.model import PROVIDERS, ApiToken, Desk, Member, Team, User, UserStoreError
 from mfactory_core.users.passwords import hash_password, verify_password
 from mfactory_core.users.people import (
     NotAllowedError,
@@ -21,6 +22,11 @@ __all__ = [
     "PROVIDERS",
     "Access",
     "ApiToken",
+    "Desk",
+    "DeskChoices",
+    "DeskContent",
+    "DeskSeen",
+    "Desks",
     "Auth",
     "Member",
     "NotAllowedError",

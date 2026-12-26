@@ -4,6 +4,8 @@ A new job runs the project's pipe as it is now, read through the dashboard sourc
 use the pipe the job started with. Every move goes through ``mfactory_core.jobs.engine``, as the worker's and the
 MCP tools' do; ``JobService`` is what they share.
 
+``GET /jobs?desk=<id>`` is only the jobs of that job desk's projects (see ``desks.py``).
+
 ``POST /jobs/{id}/outcome`` both answers a human step and reports any other step's outcome by hand, such as
 a ``checks`` step no worker runs yet. It names the step it answers, so an answer sent from a page that is out
 of date is refused instead of moving the job twice. With sign-in on, a job of a project the user does not see is
@@ -27,6 +29,7 @@ from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from mfactory_api.routes.guards import require_write_header
+from mfactory_api.routes.people import answered
 from mfactory_api.trace_hub import TraceHub
 from mfactory_api.viewer import Viewers
 from mfactory_core.dashboard import ProjectError, ProjectNotFoundError
@@ -40,7 +43,7 @@ from mfactory_core.jobs import (
     TraceEvent,
 )
 from mfactory_core.pipes.model import PipeError, PipeNotFoundError
-from mfactory_core.users import Viewer
+from mfactory_core.users import Desks, Viewer
 
 
 class NewJob(BaseModel):
@@ -96,10 +99,12 @@ def may_answer(viewer: Viewer, job: Job, jobs: JobService) -> bool:
     if job.issue is not None:
         mine: str = viewer.accounts.get(job.issue.source, "")
         author = bool(mine) and mine.lower() == job.issue.author.lower()
-    return viewer.access.may_answer(_who(job, jobs), viewer.team_of(job.project), author=author)
+    return viewer.access.may_answer(_who(job, jobs), viewer.team_of(job.project), job.project, author=author)
 
 
-def jobs_router(jobs: JobService, viewers: Viewers, hub: TraceHub | None = None) -> APIRouter:
+def jobs_router(
+    jobs: JobService, viewers: Viewers, hub: TraceHub | None = None, desks: Desks | None = None
+) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["jobs"])
     write = [Depends(require_write_header)]
 
@@ -119,6 +124,14 @@ def jobs_router(jobs: JobService, viewers: Viewers, hub: TraceHub | None = None)
             raise JobNotFoundError(f"there is no job {job_id}")
         return job
 
+    def on_desk(desk_id: int, viewer: Viewer) -> list[str]:
+        """The projects of a desk the user sees, those of them they see."""
+        if desks is None or viewer.user is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"there is no desk {desk_id}")
+        with answered():
+            projects = desks.get(viewer.user, desk_id).desk.projects
+        return [project for project in projects if viewer.sees(project)]
+
     @router.post("/jobs", status_code=status.HTTP_201_CREATED, dependencies=write)
     def create_job(body: NewJob, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
         try:
@@ -134,13 +147,15 @@ def jobs_router(jobs: JobService, viewers: Viewers, hub: TraceHub | None = None)
         project: str | None = None,
         status: str | None = None,
         limit: int = 100,
+        desk: int | None = None,
         viewer: Viewer = Depends(viewers.of),
     ) -> dict[str, Any]:
         response.headers["Cache-Control"] = "no-store"
+        only: list[str] | None = viewer.projects() if desk is None else on_desk(desk, viewer)
         if jobs.error is not None:
             return {"jobs": [], "error": jobs.error}
         try:
-            found: list[Job] = jobs.jobs(project, status, limit, viewer.projects())
+            found: list[Job] = jobs.jobs(project, status, limit, only)
             rows: list[dict[str, Any]] = [jobs.summary(job) | {"team": viewer.team_of(job.project)} for job in found]
             return {"jobs": rows, "error": None}
         except JobStoreError as e:

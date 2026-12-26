@@ -676,7 +676,7 @@ def test_with_users_only_the_projects_team_answers_on_the_issue(tmp_path: Path) 
     jobs.report(made.id, "intake", "ACCEPT")
     jobs.report(made.id, "spec", "DONE", "The spec.")
     scheduler.tick()
-    assert "Only a member of team `web` or an organization admin answers this way." in github.posted[-1][2]
+    assert "Only a member of team `web`, someone on a job desk with this project or" in github.posted[-1][2]
 
     github.say("acme/shop", 7, "eve", "/mfactory approve")
     scheduler.tick()

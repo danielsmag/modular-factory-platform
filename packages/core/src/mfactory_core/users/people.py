@@ -71,7 +71,7 @@ class People:
         self._store = store
 
     def access(self, user: User) -> Access:
-        return Access(user, self._store.memberships(user.id))
+        return Access(user, self._store.memberships(user.id), self._store.desk_projects(user.id))
 
     def profile(self, user: User) -> Profile:
         return Profile(user, self._store.memberships(user.id), self._store.accounts(user.id))
