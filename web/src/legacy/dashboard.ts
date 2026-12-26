@@ -8,7 +8,6 @@ import { elapsed as elapsedClock } from "../lib/format";
 import { renderMarkdown, splitHeader } from "../lib/markdown";
 import { refresh as refreshAgentData } from "../views/agent-data";
 import { agentRoute, agentsView } from "../views/agents";
-import { bundleRoute, bundlesSidebar, bundlesView, refreshBundles } from "../views/bundles";
 import { connectionsView, isEditingConnection } from "../views/connections";
 import type { User } from "../lib/session";
 import { accountView, resetAccount } from "../views/account";
@@ -37,9 +36,6 @@ const BLOCKS_KEY = "mfactory.board.collapsed";
 const GH_FILTER_KEY = "mfactory.github.filter";
 const GH_FILTER_NAMES = ["all", "mine", "outside"];
 const RUNNING = new Set(["agent", "checks", "review", "merge", "verify"]);
-const CHOICE_KEY = "mfactory.workspace.bundle";
-// The choice for projects that are in no bundle. A bundle name cannot look like this.
-const NO_BUNDLE = "(none)";
 const READ_ONLY = "Read-only here. Copy a reply and run it in your coding tool, or comment on the issue.";
 const FALLBACK = [
   ["intake", ["intake", "ask-author"]],
@@ -50,56 +46,6 @@ const FALLBACK = [
   ["needs-you", ["spec-approval", "escalated"]],
   ["done", ["done", "rejected", "failed"]],
 ];
-function queryBundle() {
-  try {
-    if (typeof location === "undefined") return "";
-    return new URLSearchParams(location.search).get("bundle") || "";
-  } catch (error) {
-    return "";
-  }
-}
-function readChoice() {
-  const chosen = queryBundle();
-  if (chosen) return chosen;
-  try {
-    if (typeof localStorage === "undefined") return "all";
-    return localStorage.getItem(CHOICE_KEY) || "all";
-  } catch (error) {
-    return "all";
-  }
-}
-function writeChoice(id) {
-  try {
-    if (typeof localStorage === "undefined") return;
-    localStorage.setItem(CHOICE_KEY, id);
-  } catch (error) {}
-}
-function projectHref(href, id) {
-  try {
-    const url = new URL(href);
-    if (id === "all") url.searchParams.delete("bundle");
-    else url.searchParams.set("bundle", id);
-    return url.pathname + url.search + url.hash;
-  } catch (error) {
-    return href;
-  }
-}
-function writeUrl(id) {
-  try {
-    if (typeof history === "undefined" || typeof location === "undefined") return;
-    const next = projectHref(location.href, id);
-    const current = location.pathname + location.search + location.hash;
-    if (next !== current) history.replaceState(history.state, "", next);
-  } catch (error) {}
-}
-function chooseBundle(id) {
-  state.selected = id;
-  writeChoice(id);
-  writeUrl(id);
-  render();
-  refreshNow();
-  refreshFeeds(false);
-}
 // View settings kept in this browser, as JSON. Storage can be missing or refuse, so every read has a fallback.
 const prefs = {
   get(key, fallback) {
@@ -141,7 +87,7 @@ function writeSplit(px) {
 }
 const state = {
   index: null, graph: null, config: null, error: null, query: "", range: "30", file: null, source: "all", drawer: null,
-  workspace: false, projects: [], homeProblems: [], selected: readChoice(), queueRows: [], queueErrors: [], queueStale: false,
+  workspace: false, projects: [], homeProblems: [], queueRows: [], queueErrors: [], queueStale: false,
   split: readSplit(), now: {}, nowSeq: 0, nowSeen: {}, raw: false, planUsage: null, unit: null,
   feeds: { jira: {}, github: {} }, jiraPicker: null,
   ghFilter: storedFilter(), collapsed: new Set(storedFolds()),
@@ -152,7 +98,6 @@ const state = {
   cfgPipe: prefs.get("mfactory.cfgPipe", "default"), cfgTab: "dag",
   planner: null, plannerNotify: prefs.get(PLANNER_NOTIFY_KEY, false) === true,
 };
-if (queryBundle()) writeChoice(state.selected);
 
 // An issue as people write it: a GitHub number gets "#", a named key such as PROJ-123 is shown as it is.
 function issueRef(key) {
@@ -227,28 +172,11 @@ function matches(job) {
   return [job.project, job.projectName, job.id, job.title, job.pipeline, issueRef(job.issue), job.step, job.author, ...jobPrs(job).map((p) => "#" + p.number)].some((v) => String(v || "").toLowerCase().includes(q));
 }
 function visibleProjects() {
-  if (!state.workspace) return [];
-  // A bundle's own page shows that bundle whatever the bundle filter says: its Trackers tab is this bundle's.
-  const own = bundlePage();
-  if (own) return state.projects.filter((project) => project.bundle === own);
-  return state.projects.filter((project) => inChoice(project));
+  return state.workspace ? state.projects : [];
 }
-// The bundle whose page is open (#/bundles/<name>), or "".
-function bundlePage() {
-  if (!/^#\/?bundles\//.test(location.hash)) return "";
-  const at = bundleRoute(location.hash);
-  return at.kind === "bundle" ? at.name : "";
-}
-// Whether the page shows the Trackers board: its own view, or the Trackers tab of a bundle's page.
+// Whether the page shows the Trackers board.
 function onBoard() {
-  if (route().view === "board") return true;
-  if (route().view !== "bundles") return false;
-  const at = bundleRoute(location.hash);
-  return at.kind === "bundle" && at.tab === "trackers";
-}
-// The bundle filter: "all", a bundle's name, or NO_BUNDLE for the projects that no bundle declares.
-function inChoice(project) {
-  return state.selected === "all" || (project.bundle || NO_BUNDLE) === state.selected;
+  return route().view === "board";
 }
 function showsProjects() {
   return state.workspace && visibleProjects().length > 1;
@@ -1559,24 +1487,21 @@ function board() {
       : el("p", { class: "kempty", text: "No jobs yet." });
     return withDrawer([head(shown.length + " of " + all.length), ...problemLines(), nowPanel(shown), kanban]);
   }
-  return withDrawer([head(null), ...boardBlocks(all, shown)]);
+  return withDrawer([head(null), boardSearch(all, shown), ...boardBlocks(all, shown)]);
 }
-// The Trackers tab of a bundle's page: the same blocks, for that bundle's projects only, under a search box.
-function bundleTrackers() {
-  const all = jobs();
-  const shown = all.filter(matches);
-  const bar = el("div", { class: "trackers-bar" },
+// The search box over the board, and how many jobs it leaves.
+function boardSearch(all, shown) {
+  return el("div", { class: "trackers-bar" },
     el("label", { class: "tbox-search" }, searchIcon(),
       el("input", {
-        type: "search", class: "tbox-input", placeholder: "Search issues and jobs", value: state.query, "aria-label": "Search this bundle's trackers",
-        "data-focus": "bundle-trackers-search",
+        type: "search", class: "tbox-input", placeholder: "Search issues and jobs", value: state.query, "aria-label": "Search trackers",
+        "data-focus": "trackers-search",
         oninput: (event) => {
           state.query = event.target.value;
           render();
         },
       })),
-    el("span", { class: "dim bundle-count", text: shown.length + " of " + all.length + " jobs" }));
-  return [bar, ...boardBlocks(all, shown), drawer()].filter((node) => node);
+    el("span", { class: "dim tbox-count", text: shown.length + " of " + all.length + " jobs" }));
 }
 function withDrawer(nodes) {
   const panel = drawer();
@@ -2166,7 +2091,7 @@ function ownerOf(job) {
   return "—";
 }
 function overview() {
-  return jobDesk({ rerender: render, inBundle: bundleFilter(), problems: problemLines() });
+  return jobDesk({ rerender: render, problems: problemLines() });
 }
 function stepPanel(all, split) {
   const plan = planByStep(all);
@@ -2306,7 +2231,7 @@ function pipeline() {
     openFiles: () => setFilesOpen(true),
   });
 }
-// The second sidebar: the factory/ folder of each shown project on Pipelines, a job's files, or the bundles' folders. Closed with its button.
+// The second sidebar: the factory/ folder of each shown project on Pipelines, or a job's files. Closed with its button.
 const FILES_KEY = "mfactory.files.open";
 function filesOpen() {
   return prefs.get(FILES_KEY, false) === true; // closed until a person opens it
@@ -2323,8 +2248,7 @@ function paintFiles(view) {
   const job = view === "jobs" ? jobsRoute(location.hash) : null;
   const onJob = !!(job && job.kind === "job");
   const onPipe = view === "pipeline" && state.workspace;
-  const onBundles = view === "bundles";
-  const on = (onPipe || onJob || onBundles) && filesOpen();
+  const on = (onPipe || onJob) && filesOpen();
   document.documentElement.classList.toggle("side2-on", !!on);
   side.hidden = !on;
   if (!on) { side.replaceChildren(); return; }
@@ -2332,9 +2256,7 @@ function paintFiles(view) {
   const token = active && side.contains(active) ? focusToken(active) : "";
   const scroll = side.scrollTop;
   const close = () => setFilesOpen(false);
-  side.replaceChildren(...(onBundles
-    ? bundlesSidebar(bundleRoute(location.hash), close)
-    : onJob
+  side.replaceChildren(...(onJob
     ? jobFilesSidebar(job.id, close)
     : filesSidebar(visibleProjects(), pipelineRoute(location.hash), { label: projectLabel, close })));
   side.scrollTop = scroll;
@@ -3172,11 +3094,6 @@ function projects() {
     return [el("h1", { text: "Projects" }), el("div", { class: "notice", text: "This server shows one project. Projects come from a home repository: run the platform with docker compose up in one, or set MFACTORY_HOME." })];
   }
   return projectsView(state.projects, state.homeProblems, {
-    choose: (id) => {
-      const found = state.projects.find((project) => project.id === id);
-      chooseBundle(found && found.bundle ? found.bundle : NO_BUNDLE);
-      location.hash = "#/overview";
-    },
     rerender: render,
   });
 }
@@ -3190,12 +3107,7 @@ function evals() {
 // Jobs read /api/v1/jobs themselves too: the jobs of every project, kept by the platform in its database.
 function jobsPage() {
   const setFilter = (filter) => { state.jobFilter = filter; prefs.set("mfactory.jobs.filter", filter); render(); };
-  return jobListView(jobsRoute(location.hash), { query: state.query, filter: state.jobFilter || "all", setFilter, rerender: render, inBundle: bundleFilter() });
-}
-// Whether the bundle filter shows a project's jobs: for the Jobs page and the Job desk.
-function bundleFilter() {
-  const shown = new Set(visibleProjects().map((project) => project.id));
-  return (project) => !state.workspace || state.selected === "all" || shown.has(project);
+  return jobListView(jobsRoute(location.hash), { query: state.query, filter: state.jobFilter || "all", setFilter, rerender: render });
 }
 function pipeProblems() {
   // Each project whose pipes have problems, with its label when the workspace has more than one.
@@ -3239,50 +3151,11 @@ function configView() {
 // ---- shell ----
 function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter((part) => part.length);
-  const view = ["board", "pipeline", "jobs", "overview", "config", "planner", "projects", "bundles", "agents", "evals"].includes(parts[0]) ? parts[0] : "overview";
+  const view = ["board", "pipeline", "jobs", "overview", "config", "planner", "projects", "agents", "evals"].includes(parts[0]) ? parts[0] : "overview";
   if (view === "jobs" && state.workspace && parts.length >= 3) {
     return { view, project: decodeURIComponent(parts[1]), id: decodeURIComponent(parts[2]) };
   }
   return { view, project: null, id: view === "jobs" && parts[1] ? decodeURIComponent(parts[1]) : null };
-}
-function normalizeSelection() {
-  if (!state.workspace || !state.projects.length) return;
-  if (state.selected !== "all" && !state.projects.some((project) => (project.bundle || NO_BUNDLE) === state.selected)) {
-    state.selected = "all";
-    writeChoice("all");
-    writeUrl("all");
-  }
-}
-function renderFilters() {
-  const box = document.getElementById("filters");
-  if (!box) return;
-  if (!state.workspace || !state.projects.length) {
-    box.replaceChildren();
-    return;
-  }
-  // One choice per bundle, and one for the projects in no bundle. A home with no bundle has nothing to filter by.
-  const names = [...new Set(state.projects.map((project) => project.bundle).filter((name) => name))].sort();
-  const choices = state.projects.some((project) => !project.bundle) ? [...names, NO_BUNDLE] : names;
-  if (!names.length) {
-    box.replaceChildren();
-    return;
-  }
-  if (choices.length === 1) {
-    box.replaceChildren(el("span", { class: "filters-one", text: "bundle: " + choices[0] }));
-    return;
-  }
-  const select = el("select", {
-    class: "filters-select",
-    onchange: (event) => chooseBundle(event.target.value),
-  }, [
-    el("option", { value: "all", text: "all bundles", selected: state.selected === "all" }),
-    ...choices.map((name) => el("option", {
-      value: name,
-      text: name === NO_BUNDLE ? "no bundle" : name,
-      selected: state.selected === name,
-    })),
-  ]);
-  box.replaceChildren(el("label", { class: "filters-pick" }, "Bundle ", select));
 }
 function connectionLabel() {
   const loaded = state.workspace ? state.projects.length > 0 : !!state.index;
@@ -3446,11 +3319,6 @@ function paintNowElapsed() {
     node.textContent = durationLabel((Date.now() - started) / 1000);
   });
 }
-function workspaceTitle() {
-  const projects = visibleProjects();
-  if (state.selected !== "all") return state.selected;
-  return "all";
-}
 function workspaceFoot() {
   const projects = visibleProjects();
   const versions = [...new Set(projects.map((project) => project.version).filter((version) => version))];
@@ -3487,8 +3355,6 @@ function footLine(view) {
   return totals.running + " running · " + money(totals.cost);
 }
 function render() {
-  normalizeSelection();
-  renderFilters();
   paintSide();
   const { view, id, project } = route();
   if (state.drawer && state.drawer.inline && !(view === "jobs" && id)) state.drawer = null;
@@ -3523,13 +3389,13 @@ function render() {
   } else if (state.workspace) {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = workspaceFoot();
-    document.title = "factory · " + workspaceTitle();
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "bundles" ? bundlesView(bundleRoute(location.hash), { rerender: render, filesClosed: !filesOpen(), openFiles: () => setFilesOpen(true), trackers: bundleTrackers }) : view === "agents" ? agents() : view === "evals" ? evals() : board();
+    document.title = "factory";
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
   } else {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = `factory ${state.index.version} · ${state.index.tools.join(", ")}`;
     document.title = `factory · ${state.index.repo}`;
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "bundles" ? bundlesView(bundleRoute(location.hash), { rerender: render, filesClosed: !filesOpen(), openFiles: () => setFilesOpen(true), trackers: bundleTrackers }) : view === "agents" ? agents() : view === "evals" ? evals() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
   }
   const banners = ready ? [homeBanner(state.homeProblems, view), pipeBanner(view)].filter(Boolean) : [];
   if (banners.length) content = [...banners, ...content];
@@ -3810,7 +3676,6 @@ export function start(user: User | null = null) {
     const view = route().view;
     if (view === "agents" || view === "evals") refreshAgentData();
     if (view === "jobs" || view === "overview") refreshJobData();
-    if (view === "bundles") refreshBundles(render);
   }, REFRESH_MS);
   setInterval(paintLive, 1000);
 }

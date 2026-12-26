@@ -14,8 +14,6 @@ import { jobHref } from "./job-route";
 
 type Options = {
   rerender: () => void;
-  /** Whether the bundle filter shows a project's jobs. */
-  inBundle: (project: string) => boolean;
   /** What is wrong with the projects in view, shown above the board. */
   problems: HTMLElement[];
 };
@@ -289,7 +287,7 @@ export function jobDesk(options: Options): HTMLElement[] {
   listen();
   data.beginDraw(options.rerender);
   const slot = data.listing();
-  const jobs = slot.state === "ready" ? slot.data.jobs.filter((job) => options.inBundle(job.project)) : [];
+  const jobs = slot.state === "ready" ? slot.data.jobs : [];
   const head = el("div", { class: "head" },
     el("div", {}, el("h1", { text: "Job desk" }), slot.state === "ready" ? summary(jobs) : null),
     el("button", { type: "button", class: "btn primary", "data-focus": "desk-new", text: "New job", onclick: () => {

@@ -20,16 +20,14 @@ export type ProjectRow = {
   team_members?: string[];
   owners?: string[];
   subscription?: string;
-  bundle?: string | null;
   error?: string | null;
   notice?: string | null;
   pipelines?: Pipes;
 };
-type Kind = "bundles" | "team" | "tags" | "orgs" | "teams" | "owners";
-type Options = { choose: (id: string) => void; rerender: () => void };
+type Kind = "team" | "tags" | "orgs" | "teams" | "owners";
+type Options = { rerender: () => void };
 
 const KINDS: { kind: Kind; label: string }[] = [
-  { kind: "bundles", label: "Bundle" },
   { kind: "team", label: "Team" },
   { kind: "tags", label: "Tag" },
   { kind: "orgs", label: "Org" },
@@ -38,7 +36,6 @@ const KINDS: { kind: Kind; label: string }[] = [
 ];
 
 const filters: Record<Kind, Set<string>> & { query: string } = {
-  bundles: new Set(),
   team: new Set(),
   tags: new Set(),
   orgs: new Set(),
@@ -49,7 +46,6 @@ const filters: Record<Kind, Set<string>> & { query: string } = {
 
 function valuesOf(row: ProjectRow, kind: Kind): string[] {
   if (kind === "orgs") return row.org ? [row.org] : [];
-  if (kind === "bundles") return row.bundle ? [row.bundle] : [];
   if (kind === "team") return row.team ? [row.team] : [];
   return row[kind] ?? [];
 }
@@ -135,11 +131,11 @@ function teamHint(file: string): HTMLElement {
     el("div", { class: "dim proj-note team-hint" }, "Set ", el("code", { text: "team" }), " in ", el("code", {}, file.split("/").flatMap((part, at) => (at ? ["/", el("wbr", {}), part] : [part])))));
 }
 
-function table(rows: ProjectRow[], options: Options): HTMLElement {
+function table(rows: ProjectRow[]): HTMLElement {
   return el("div", { class: "scroll" }, el("table", { class: "proj-table" },
-    el("thead", {}, el("tr", {}, ["Project", "Repository", "Team", "Tags", "GitHub teams", "Owners", "Pipes", "Status", ""].map((t) => el("th", { scope: "col", text: t })))),
+    el("thead", {}, el("tr", {}, ["Project", "Repository", "Team", "Tags", "GitHub teams", "Owners", "Pipes", "Status"].map((t) => el("th", { scope: "col", text: t })))),
     el("tbody", {}, rows.map((row) => el("tr", {},
-      el("td", {}, el("div", { class: "proj-name", text: row.name ?? row.id }), row.bundle ? el("div", { class: "dim mono", text: `bundle ${row.bundle}` }) : null, row.description ? el("div", { class: "dim", text: row.description }) : null),
+      el("td", {}, el("div", { class: "proj-name", text: row.name ?? row.id }), row.description ? el("div", { class: "dim", text: row.description }) : null),
       el("td", {},
         row.url ? el("a", { href: row.url, target: "_blank", rel: "noopener noreferrer", class: "mono", text: row.repo ?? row.url }) : el("span", { class: "dim", text: "-" }),
         row.branch ? el("div", { class: "dim mono", text: row.branch }) : null),
@@ -150,8 +146,7 @@ function table(rows: ProjectRow[], options: Options): HTMLElement {
       el("td", { class: "mono" }, (row.teams ?? []).join(", ") || "-"),
       el("td", { class: "mono" }, (row.owners ?? []).join(", ") || "-"),
       el("td", {}, String(row.pipelines?.pipelines?.length ?? 0)),
-      el("td", { class: "wrap" }, status(row)),
-      el("td", {}, el("button", { type: "button", class: "btn", text: "Open", title: "Show only this project's bundle on the other views", onclick: () => options.choose(row.id) })))))));
+      el("td", { class: "wrap" }, status(row)))))));
 }
 
 /** The Projects view: every followed project, filtered, and the home's own problems. */
@@ -173,7 +168,7 @@ export function projectsView(rows: ProjectRow[], problems: string[], options: Op
     listed,
     el("div", { class: "panel" },
       filterBar(rows, options.rerender),
-      shown.length ? table(shown, options) : el("div", { class: "empty", text: "No project matches these filters." }),
+      shown.length ? table(shown) : el("div", { class: "empty", text: "No project matches these filters." }),
       shown.length !== rows.length ? el("p", { class: "sub", text: `${shown.length} of ${rows.length} shown.` }) : null),
   ].filter((n) => n !== null);
 }

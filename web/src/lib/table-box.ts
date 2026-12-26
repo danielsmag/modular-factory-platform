@@ -108,7 +108,7 @@ export function tableBox<T>(spec: BoxSpec<T>): HTMLElement {
     : shown.length ? spec.table(rows) : el("p", { class: "dim tbox-note", text: "Nothing matches these filters." });
   return el("section", { class: "panel flush tbox", "aria-label": spec.title },
     el("div", { class: "tbox-bar" },
-      el("h3", { class: "tbox-title" }, spec.title, el("span", { class: "dim bundle-count", text: count })),
+      el("h3", { class: "tbox-title" }, spec.title, el("span", { class: "dim tbox-count", text: count })),
       tools),
     body,
     spec.paged && shown.length ? pager(spec.id, st, shown.length, spec.rerender) : null);
