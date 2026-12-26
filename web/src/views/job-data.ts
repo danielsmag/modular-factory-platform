@@ -5,6 +5,7 @@
 // page is open, so a job moved by the worker or from a coding tool appears without a reload.
 import { ApiError, createSlots, request } from "../lib/slots";
 import type { Slot } from "../lib/slots";
+import type { DeskListing } from "./desks";
 
 const API = "/api/v1";
 const enc = encodeURIComponent;
@@ -122,7 +123,10 @@ export type ProjectChoice = { name: string; pipes: string[]; default: string | n
 const slots = createSlots();
 export const beginDraw = slots.beginDraw;
 
-export const listing = (): Slot<Listing> => slots.ask<Listing>("listing", `${API}/jobs?limit=200`);
+/** The jobs of every project the user sees, or with `desk` those of one job desk. */
+export const listing = (desk: number | null = null): Slot<Listing> =>
+  slots.ask<Listing>(`listing:${desk ?? "all"}`, `${API}/jobs?limit=200${desk === null ? "" : `&desk=${desk}`}`);
+export const desks = (): Slot<DeskListing> => slots.ask<DeskListing>("desks", `${API}/desks`);
 export const detail = (id: number): Slot<JobDetail> => slots.ask<JobDetail>(`job:${id}`, `${API}/jobs/${id}`);
 /** The text of a job's file. The API answers it as plain text, so it is read here, not as JSON. */
 export const file = (id: number, name: string): Slot<string> => slots.ask<string>(`file:${id}:${name}`, `${API}/jobs/${id}/files/${enc(name)}`, true);

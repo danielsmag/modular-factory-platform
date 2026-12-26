@@ -1,4 +1,7 @@
-// Job desk, the home page: every job as a card on a board, in a column by its status.
+// Job desk, the home page: jobs as cards on a board, in a column by their status.
+//
+// A desk is some projects a user is on (see desks.ts); the organization's admin also has "All jobs". The address
+// says which is open (#/overview/<id> or #/overview/all), and the browser remembers the last one.
 //
 // Nothing is dragged: a worker or a person's answer moves a job, and the card moves at the next refresh. A dot says
 // what a job is doing, and only the dot of a job a worker holds right now blinks.
@@ -6,17 +9,27 @@
 // What the reader chose (search, filters, the open menu) is kept here, so a redraw keeps it.
 import { el, svg } from "../lib/dom";
 import { ago, plural, when } from "../lib/format";
+import type { User } from "../lib/session";
 import { searchIcon } from "../lib/table-box";
 import { decisionLine, displayStatus, issueLink, issueText, jobLabel, prLink } from "./job-common";
 import * as data from "./job-data";
 import type { Job } from "./job-data";
+import type { Desk } from "./desks";
 import { jobHref } from "./job-route";
 
 type Options = {
   rerender: () => void;
   /** What is wrong with the projects in view, shown above the board. */
   problems: HTMLElement[];
+  /** Null where there is no sign-in: there are no desks then, and the board holds every job. */
+  user: User | null;
 };
+
+/** A desk to choose: its id as the address writes it. */
+type Choice = { key: string; name: string; desk: Desk | null };
+
+const ALL: Choice = { key: "all", name: "All jobs", desk: null };
+const DESK_KEY = "mfactory.desk";
 
 /** One way a column's cards differ, offered in its filter menu. */
 type Group = { label: string; of: (job: Job) => string };
@@ -217,7 +230,54 @@ function columnNode(column: Column, jobs: Job[], rerender: () => void): HTMLElem
     }, `Show ${shown.length - rows.length} more`) : null);
 }
 
+// ---- the desk ----
+let shownDesk = "";
+
+function remembered(): string {
+  try {
+    return localStorage.getItem(DESK_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** The desk the address names, else the last one opened, else the first. */
+function chooseDesk(choices: Choice[]): Choice | null {
+  const asked = location.hash.replace(/^#\/?/, "").split("/")[1] ?? "";
+  const found = [asked, remembered()].map((key) => choices.find((c) => c.key === key)).find(Boolean) ?? choices[0] ?? null;
+  if (!found) return null;
+  if (found.key !== shownDesk) {
+    // What narrowed one desk's board means nothing on another.
+    if (shownDesk) clearFilters();
+    shownDesk = found.key;
+    more.clear();
+    openMenu = "";
+    try {
+      localStorage.setItem(DESK_KEY, found.key);
+    } catch {
+      // the choice is then only in the address
+    }
+  }
+  return found;
+}
+
+function deskPicker(choices: Choice[], chosen: Choice | null): HTMLElement | null {
+  if (!chosen || (chosen.desk === null && choices.length === 1)) return null;
+  if (choices.length === 1) return el("span", { class: "desk-one", text: chosen.name });
+  return el("select", {
+    class: "tbox-select", "aria-label": "Desk", title: "Desk", "data-focus": "desk-pick",
+    onchange: (ev: Event) => {
+      location.hash = `#/overview/${(ev.target as HTMLSelectElement).value}`;
+    },
+  }, choices.map((c) => el("option", { value: c.key, text: c.name, selected: c.key === chosen.key })));
+}
+
 // ---- the toolbar ----
+function clearFilters(): void {
+  Object.assign(top, { query: "", team: "", project: "", pipe: "", tracker: "" });
+  ticked.clear();
+}
+
 const trackerOf = (job: Job): string => job.issue?.source ?? "manual";
 
 const PICKS = [
@@ -262,8 +322,7 @@ function toolbar(jobs: Job[], rerender: () => void): HTMLElement {
     active ? el("button", {
       type: "button", class: "btn tbox-clear", text: "Clear",
       onclick: () => {
-        Object.assign(top, { query: "", team: "", project: "", pipe: "", tracker: "" });
-        ticked.clear();
+        clearFilters();
         rerender();
       },
     }) : null);
@@ -286,16 +345,32 @@ function summary(jobs: Job[]): HTMLElement {
 export function jobDesk(options: Options): HTMLElement[] {
   listen();
   data.beginDraw(options.rerender);
-  const slot = data.listing();
-  const jobs = slot.state === "ready" ? slot.data.jobs : [];
+  const signedIn = options.user !== null;
+  const listed = signedIn ? data.desks() : null;
+  const own: Choice[] = listed?.state === "ready" ? listed.data.desks.map((desk) => ({ key: String(desk.id), name: desk.name, desk })) : [];
+  const choices = !signedIn || options.user?.org_admin ? [ALL, ...own] : own;
+  const chosen = listed?.state === "loading" ? null : chooseDesk(choices);
+  const slot = chosen ? data.listing(chosen.desk?.id ?? null) : null;
+  const jobs = slot?.state === "ready" ? slot.data.jobs : [];
   const head = el("div", { class: "head" },
-    el("div", {}, el("h1", { text: "Job desk" }), slot.state === "ready" ? summary(jobs) : null),
+    el("div", {}, el("div", { class: "desk-title" }, el("h1", { text: "Job desk" }), deskPicker(choices, chosen)),
+      slot?.state === "ready" ? summary(jobs) : null),
     el("button", { type: "button", class: "btn primary", "data-focus": "desk-new", text: "New job", onclick: () => {
       data.drafts.job.open = true;
       location.hash = "#/jobs";
     } }));
   const page = (...kids: (HTMLElement | null)[]): HTMLElement[] => [el("div", { class: "desk" }, head, options.problems, kids)];
-  if (slot.state === "loading") return page(el("p", { class: "dim", text: "Loading…" }));
+  const note = (...kids: (Node | string)[]): HTMLElement => el("p", { class: "dim" }, ...kids);
+  if (listed?.state === "failed") return page(el("p", { class: "error", text: `Could not load your desks: ${listed.message}` }));
+  if (listed?.state === "loading") return page(note("Loading…"));
+  if (!chosen || !slot) {
+    return page(note("You are on no job desk yet. An admin adds you to one. Everything you may see is on the ",
+      el("a", { href: "#/jobs", text: "Jobs page" }), "."));
+  }
+  if (chosen.desk && !chosen.desk.projects.length) {
+    return page(note("This desk has no projects yet. ", el("a", { href: "#/config/desks", text: "Job desks" }), "."));
+  }
+  if (slot.state === "loading") return page(note("Loading…"));
   if (slot.state === "failed") return page(el("p", { class: "error", text: `Could not load jobs: ${slot.message}` }));
   const { error } = slot.data;
   const shown = jobs.filter(matches);
@@ -303,7 +378,7 @@ export function jobDesk(options: Options): HTMLElement[] {
     error ? el("div", { class: "banner bad", "aria-label": "Jobs database" },
       el("div", {}, el("strong", { text: "Jobs are not available" }), el("span", { text: ". They are kept in the platform database." })),
       el("div", { class: "mono wrap dim", text: error })) : null,
-    !error && !slot.data.jobs.length ? el("p", { class: "dim", text: "No jobs yet. Make one with New job, or label an issue of a followed repository." }) : null,
+    !error && !jobs.length ? note(chosen.desk ? "No jobs on this desk yet." : "No jobs yet. Make one with New job, or label an issue of a followed repository.") : null,
     jobs.length ? toolbar(jobs, options.rerender) : null,
     el("div", { class: "desk-board", "data-scroll-key": "desk" }, COLUMNS.map((column) => columnNode(column, shown, options.rerender))));
 }
