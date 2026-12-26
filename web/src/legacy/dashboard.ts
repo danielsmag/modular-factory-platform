@@ -17,7 +17,8 @@ import { resetUsers, usersView } from "../views/users";
 import { evalRoute, evalsView } from "../views/evals";
 import { refresh as refreshJobData } from "../views/job-data";
 import { bindFilePanes, bindShellResize } from "../lib/pane-resize";
-import { displayStatus, isEditingJob, jobFilesSidebar, jobsRoute, jobsView as jobListView, overviewJobs } from "../views/jobs";
+import { jobDesk } from "../views/job-desk";
+import { isEditingJob, jobFilesSidebar, jobsRoute, jobsView as jobListView } from "../views/jobs";
 import { filesSidebar, pipelineRoute, pipelinesView } from "../views/pipelines";
 import { searchIcon } from "../lib/table-box";
 import { homeBanner, projectsView } from "../views/projects";
@@ -150,7 +151,6 @@ const state = {
   jobNode: null, logType: "all", logView: "trace", telemetry: null, pipeView: prefs.get("mfactory.pipeView", "default"),
   cfgPipe: prefs.get("mfactory.cfgPipe", "default"), cfgTab: "dag",
   planner: null, plannerNotify: prefs.get(PLANNER_NOTIFY_KEY, false) === true,
-  hubStatus: "all", hubTracker: "all",
 };
 if (queryBundle()) writeChoice(state.selected);
 
@@ -279,26 +279,6 @@ function jobs() {
     return list;
   }
   return state.index ? state.index.jobs.slice().sort((a, b) => (a.id < b.id ? 1 : -1)) : [];
-}
-// The jobs the platform keeps in its database (/api/v1/jobs), in the shape the Overview draws: the same list the
-// Jobs page shows. The older jobs() above are what a project's own files say, and know nothing of them.
-// A job of the platform's own index as the Overview and Trackers code reads it.
-function platformJob(job) {
-  return {
-    id: job.project + " #" + job.number, href: "#/jobs/" + job.id, project: job.project, projectName: job.project,
-    title: job.title, step: job.step, status: displayStatus(job), pipeline: job.pipe, reason: job.note,
-    issue: job.issue ? job.issue.key : "", author: job.issue ? job.issue.author : "", author_name: job.issue ? job.issue.author_name : "",
-    tracker: job.issue ? job.issue.source : "manual",
-    pr: job.pr ? job.pr.number : null, pr_url: job.pr ? job.pr.url : null,
-    created_at: job.created_at, finished_at: job.finished_at,
-    waiting: job.status === "waiting" ? { who: null } : null,
-  };
-}
-function platformJobs() {
-  const shown = new Set(visibleProjects().map((project) => project.id));
-  return overviewJobs(render)
-    .filter((job) => !state.workspace || shown.has(job.project))
-    .map(platformJob);
 }
 function queueMatches(row) {
   const q = state.query.trim().toLowerCase();
@@ -2086,34 +2066,11 @@ function issueRow(project, issue) {
 }
 
 // ---- overview ----
-function stepSeconds(job) {
-  const out = {};
-  for (const h of job.history || []) {
-    const a = time(h.entered_at), b = time(h.at);
-    if (a && b) out[h.step] = (out[h.step] || 0) + (b - a) / 1000;
-  }
-  return out;
-}
-function statCard(label, value, delta, path, accent, deltaClass) {
-  return el("div", { class: "card" + (accent ? " accent" : "") },
-    el("div", { class: "row" }, el("span", { class: "icon" }, icon(path)), delta ? el("span", { class: "delta " + (deltaClass || ""), text: delta }) : null),
-    el("div", { class: "label", text: label }),
-    el("div", { class: "value", text: value }));
-}
 function days(count) {
   const out = [], today = new Date();
   today.setHours(0, 0, 0, 0);
   for (let i = count - 1; i >= 0; i--) out.push(new Date(today.getTime() - i * 86400000));
   return out;
-}
-function slotNote() {
-  const caps = state.workspace
-    ? visibleProjects().map((project) => Number(project.concurrency)).filter((n) => n > 0)
-    : [Number(state.index && state.index.concurrency)].filter((n) => n > 0);
-  if (!caps.length) return "concurrency unset";
-  const cap = caps.reduce((sum, n) => sum + n, 0);
-  const projects = state.workspace ? visibleProjects().length : 1;
-  return projects > 1 ? "of " + cap + " slots · " + projects + " projects" : "of " + cap + " slots";
 }
 function areaChart(all) {
   const done = all.filter((j) => j.step === "done" && j.finished_at);
@@ -2161,30 +2118,6 @@ function percent(v) {
   if (!v) return "0%";
   return v < 0.1 ? "<0.1%" : (v < 10 ? v.toFixed(1) : Math.round(v)) + "%";
 }
-function resetText(at) {
-  if (at === null || at === undefined || at === "") return "";
-  const d = typeof at === "number" ? new Date(at < 1e12 ? at * 1000 : at) : new Date(at);
-  if (isNaN(d.getTime())) return "";
-  const clock = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  if (d.getTime() - Date.now() < 86400000) return "resets " + clock;
-  return "resets " + d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + " " + clock;
-}
-function planCards() {
-  const snap = state.planUsage;
-  if (!snap || !claudeOn()) return null;
-  const card = (key, label, path) => {
-    const w = snap[key];
-    if (!w || typeof w.used_percentage !== "number") return null;
-    const used = w.used_percentage;
-    return statCard(label, Math.round(used) + "%", resetText(w.resets_at), path, false, used >= 80 ? "hot" : "flat");
-  };
-  const cards = [
-    card("five_hour", "Session (5hr)", "M12 7v5l3 2M12 3a9 9 0 100 18 9 9 0 000-18z"),
-    card("seven_day", "Weekly (7 day)", "M4 6h16M4 6v14h16V6M8 3v6M16 3v6"),
-  ].filter(Boolean);
-  if (!cards.length) return null;
-  return el("div", { class: "cards plan", title: "Claude Code plan usage, as /usage shows it. Seen " + new Date(snap.at).toLocaleString() }, cards);
-}
 function planByStep(all) {
   const measured = all.some((j) => filled(j.plan_by_step));
   const shared = all.some((j) => filled(j.usage_share_by_step));
@@ -2205,21 +2138,6 @@ function planByStep(all) {
   const rows = Object.entries(totals).filter(([, t]) => main(t) > 0 || t.share > 0).sort((a, b) => main(b[1]) - main(a[1]) || b[1].share - a[1].share).slice(0, 6);
   return { measured, rows };
 }
-function byStep(all) {
-  const priced = all.some((j) => j.cost_usd !== null && j.cost_usd !== undefined);
-  const totals = {};
-  for (const job of all) {
-    const source = priced ? job.cost_by_step || {} : stepSeconds(job);
-    for (const [step, v] of Object.entries(source)) {
-      const info = stepOf(step, job);
-      if (!priced && info && info.type === "human") continue;
-      totals[step] = (totals[step] || 0) + v;
-    }
-  }
-  const rows = Object.entries(totals).sort((a, b) => b[1] - a[1]).slice(0, 6);
-  const sum = Object.values(totals).reduce((a, b) => a + b, 0);
-  return { priced, rows, sum };
-}
 function jobTable(list) {
   if (!list.length) return el("div", { class: "empty", text: state.query ? "No job matches the search." : "No jobs yet. " + String(trackerInfo().enqueue || "Label an issue").replace(/`/g, "") + " and run /mfactory run." });
   const body = el("tbody", {}, list.map((job) => el("tr", {
@@ -2237,34 +2155,6 @@ function jobTable(list) {
   return el("div", { class: "scroll" }, el("table", {},
     el("thead", {}, el("tr", {}, ["Job", "Title", "Step", "Round", "PR", "Cost", "Time"].map((t) => el("th", { scope: "col", text: t })))), body));
 }
-function hubPipe() {
-  if (!state.workspace) {
-    const list = staticPipelines();
-    return list.find((pipe) => pipe.name === "default") || list[0] || null;
-  }
-  const projects = visibleProjects();
-  if (!projects.length) return null;
-  const list = pipelinesOf(projects[0]);
-  return list.find((pipe) => pipe.name === "default") || list[0] || null;
-}
-function spineNames(graph) {
-  if (!graph || !Array.isArray(graph.steps)) return [];
-  const steps = new Map(graph.steps.map((step) => [step.name, step]));
-  const spine = [];
-  let name = graph.start;
-  while (name && steps.has(name) && !spine.includes(name)) {
-    const step = steps.get(name);
-    if (step.enabled !== false) spine.push(name);
-    const edges = step.edges || [];
-    const next = step.enabled === false ? edges.find((edge) => edge.outcome === step.skip) : edges.find((edge) => edge.to && !spine.includes(edge.to));
-    name = next ? next.to : null;
-  }
-  if ((graph.end_states || []).includes("done") && !spine.includes("done")) spine.push("done");
-  return spine;
-}
-function touchedAt(job) {
-  return job.updated_at || job.finished_at || job.entered_at || job.created_at;
-}
 function ownerOf(job) {
   const body = state.now && state.now[nowKey(job)];
   if (body && Array.isArray(body.runs)) {
@@ -2275,220 +2165,8 @@ function ownerOf(job) {
   if (job.author) return person(job.author, job.author_name, job.project, job.issue, job.tracker);
   return "—";
 }
-function hubSelect(key, label, value, options) {
-  return el("label", { class: "hub-pick" }, el("span", { class: "sr", text: label }),
-    el("select", {
-      "data-focus": "hub:" + key, "aria-label": label,
-      onchange: (event) => { state[key] = event.target.value; render(); },
-    }, options.map((option) => el("option", { value: option[0], text: option[1], selected: value === option[0] }))));
-}
-function showJobs(filter) {
-  state.jobFilter = filter;
-  prefs.set("mfactory.jobs.filter", filter);
-  const here = route();
-  if (here.view === "jobs" && !here.id) render();
-  else location.hash = "#/jobs";
-}
-function kpiStat(label, value, detail, tone, onclick) {
-  return el(onclick ? "button" : "article", {
-    type: onclick ? "button" : null,
-    class: "kpi" + (tone ? " " + tone : ""),
-    onclick,
-  },
-    el("div", { class: "kpi-label", text: label }),
-    el("div", { class: "kpi-val", text: value }),
-    detail ? el("div", { class: "kpi-detail", text: detail }) : null);
-}
-function overviewSub() {
-  if (!state.workspace) return (state.index.project && state.index.project.description) || "Running slots, merged jobs, and every job";
-  const projects = visibleProjects();
-  if (!projects.length) return "No projects yet";
-  if (projects.length === 1) return projects[0].description || projects[0].path || "Running slots, merged jobs, and every job";
-  return projects.length + " projects";
-}
-function plannerAlerts() {
-  const body = state.planner;
-  const head = el("div", { class: "head" },
-    el("h2", { text: "Planner alerts" }),
-    el("a", { class: "ext", href: "#/planner", text: "Planner" }));
-  const panel = (...kids) => el("section", { class: "panel alerts", "aria-label": "Planner alerts" }, head, kids);
-  if (!body) return panel(el("p", { class: "dim", text: "Loading…" }));
-  if (!body.scanned_at) {
-    return panel(el("p", { class: "dim" }, "No scan yet. Run ", el("code", { text: "/mfactory plan summary" }), " or ", el("code", { text: "mfactory plan scan --force" }), "."));
-  }
-  const levels = ["low", "medium", "high"];
-  const floor = Math.max(levels.indexOf(body.alert_at), 0);
-  const urgent = (body.findings || []).filter((finding) => levels.indexOf(finding.severity) >= floor);
-  if (!urgent.length) return panel(el("p", { class: "dim", text: "No alerts." }));
-  const rows = urgent.map((finding) => {
-    const severity = finding.severity === "high" ? "bad" : finding.severity === "medium" ? "wait" : "off";
-    const command = "mfactory plan approve " + finding.id;
-    return el("tr", {},
-      el("td", {}, el("span", { class: "chip " + severity, text: finding.severity })),
-      el("td", {}, el("div", { text: finding.kind || "" }), el("div", { class: "mono dim", text: finding.id })),
-      el("td", { class: "wrap" }, (finding.tickets || []).map((ticket) => el("div", { class: "finding-ticket" },
-        link(ticket.url, ticket.ref),
-        ticket.title ? el("span", { class: "dim", text: " " + ticket.title }) : null))),
-      el("td", { class: "wrap" }, finding.summary || finding.action || ""),
-      el("td", {}, el("div", { class: "cmd" }, el("code", { text: command }), copyButton(command, true))));
-  });
-  return panel(el("div", { class: "scroll" }, el("table", { class: "hub-table alerts-table" },
-    el("thead", {}, el("tr", {}, ["Severity", "Kind", "Tickets", "Summary", "Approve"].map((title) => el("th", { scope: "col", text: title })))),
-    el("tbody", {}, rows))));
-}
 function overview() {
-  const all = platformJobs();
-  const running = all.filter((job) => statusOf(job) === "running");
-  const blocked = all.filter((job) => statusOf(job) === "blocked");
-  const waiting = all.filter((job) => statusOf(job) === "waiting");
-  const failed = all.filter((job) => statusOf(job) === "failed");
-  const waitingBits = [];
-  const waitingNote = waitingBits.join(" · ") || "needs a person";
-  const openPrs = all.filter((job) => job.pr && !["done", "rejected", "failed"].includes(statusOf(job)));
-  const priced = all.some((job) => job.cost_usd !== null && job.cost_usd !== undefined);
-  const total = all.reduce((sum, job) => sum + (Number(job.cost_usd) || 0), 0);
-  const done = all.filter((job) => job.step === "done");
-  const finished = done.filter((job) => job.finished_at && job.created_at).map((job) => (time(job.finished_at) - time(job.created_at)) / 1000).sort((a, b) => a - b);
-  const median = finished.length ? finished[Math.floor(finished.length / 2)] : null;
-  const kinds = [...new Set(all.map((job) => job.tracker || trackerOfKey(job.issue)).filter(Boolean))];
-  const statusOptions = [["all", "All statuses"]].concat(STATUS_ORDER.filter((status) => all.some((job) => statusOf(job) === status)).map((status) => [status, STATUS_LABEL[status]]));
-  const trackerOptions = [["all", "All trackers"]].concat(kinds.map((kind) => [kind, kind]));
-  const shown = all.filter(matches).filter((job) => state.hubStatus === "all" || statusOf(job) === state.hubStatus).filter((job) => {
-    if (state.hubTracker === "all") return true;
-    return (job.tracker || trackerOfKey(job.issue)) === state.hubTracker;
-  });
-  shown.sort((a, b) => {
-    const rank = { running: 0, blocked: 1, waiting: 2, queued: 3, failed: 4, rejected: 5, done: 6 };
-    const diff = (rank[statusOf(a)] ?? 3) - (rank[statusOf(b)] ?? 3);
-    if (diff) return diff;
-    return (time(touchedAt(b)) || 0) - (time(touchedAt(a)) || 0);
-  });
-  const listed = shown;
-  const pipe = hubPipe();
-  const graph = pipe && pipe.graph;
-  const names = graph ? spineNames(graph) : [];
-  const ends = new Set(["done", "rejected", "failed"]);
-  const many = state.workspace && visibleProjects().length > 1;
-  const pipeName = (pipe && pipe.name) || "default";
-  const openJob = (job) => { location.hash = jobHref(job); };
-  const rows = listed.map((job) => {
-    const tracker = job.tracker || trackerOfKey(job.issue) || "";
-    const pipeLabel = job.pipeline && job.pipeline !== "default" ? job.pipeline : "";
-    return el("tr", {
-      class: "link", tabindex: 0,
-      onclick: (event) => { if (!event.target.closest("a")) openJob(job); },
-      onkeydown: (event) => { if (event.key === "Enter") openJob(job); },
-    },
-      el("td", { class: "mono jid" }, el("a", { href: jobHref(job), title: job.id, text: job.id })),
-      el("td", { class: "issue-cell" },
-        el("div", { class: "mono issue", text: issueRef(job.issue) }),
-        tracker ? el("div", { class: "dim mono", text: tracker }) : null),
-      el("td", { class: "title" }, el("div", { text: job.title || "" })),
-      el("td", { class: "step" },
-        el("div", { class: "mono", text: job.step || "—" }),
-        pipeLabel || job.round ? el("div", { class: "dim mono", text: [pipeLabel, job.round ? "round " + job.round : ""].filter(Boolean).join(" · ") }) : null),
-      el("td", {}, statusPill(job)),
-      el("td", { class: "mono opt" }, job.pr ? prLinks(job, "#") : "—"),
-      el("td", { class: "mono dim opt" }, ageNode(touchedAt(job), "ago")));
-  });
-  const filtered = !!(state.query || state.hubStatus !== "all" || state.hubTracker !== "all");
-  const table = listed.length
-    ? el("div", { class: "scroll" }, el("table", { class: "hub-table" },
-      el("thead", {}, el("tr", {}, ["Job", "Issue", "Title", "Step", "Status", "PR", "Updated"].map((title, index) => el("th", { scope: "col", class: index >= 5 ? "opt" : null, text: title })))),
-      el("tbody", {}, rows)))
-    : el("div", { class: "empty" }, filtered ? "No job matches." : enqueueNodes().concat([" and the scheduler makes the job."]));
-  const approvals = waiting.map((job) => {
-    return el("tr", {
-      class: "link", tabindex: 0,
-      onclick: (event) => { if (!event.target.closest("a, button")) openJob(job); },
-      onkeydown: (event) => { if (event.key === "Enter" && !event.target.closest("a, button")) openJob(job); },
-    },
-      el("td", { class: "mono" }, el("a", { href: jobHref(job), text: issueRef(job.issue) || job.id })),
-      el("td", { class: "wrap" }, el("div", { text: job.title || job.id }),
-        el("div", { class: "dim", text: job.projectName && many ? job.projectName : "" })),
-      el("td", { class: "mono", text: job.step || "" }),
-      el("td", { class: "wrap dim" }, job.reason || ""));
-  });
-  const waitingTable = approvals.length
-    ? el("div", { class: "scroll" }, el("table", { class: "hub-table wait-table" },
-      el("thead", {}, el("tr", {}, ["Issue", "Job", "Step", "Why"].map((title) => el("th", { scope: "col", text: title })))),
-      el("tbody", {}, approvals)))
-    : el("p", { class: "dim", text: "No job is waiting on a person." });
-  const stepsByName = new Map(((graph && graph.steps) || []).map((step) => [step.name, step]));
-  const flow = names.length ? el("div", { class: "flow", role: "list", "aria-label": "Steps on " + pipeName }, names.flatMap((name, index) => {
-    const count = all.filter((job) => job.step === name).length;
-    const step = stepsByName.get(name);
-    const live = count > 0 && !ends.has(name);
-    const cls = "flow-step" + (live ? " on" : count ? " pass" : "");
-    const node = el("div", { class: cls, role: "listitem", title: step && step.type ? step.type : (ends.has(name) ? "end" : "") },
-      el("span", { class: "flow-name", text: name }),
-      el("span", { class: "flow-n", text: String(count) }));
-    return index ? [el("span", { class: "flow-arrow", "aria-hidden": "true", text: "→" }), node] : [node];
-  })) : el("p", { class: "dim", text: "No pipe yet." });
-  const tools = state.workspace ? [...new Set(visibleProjects().flatMap((project) => project.tools || []))] : ((state.index && state.index.tools) || []);
-  const version = state.workspace ? workspaceFoot() : (state.index ? "factory " + state.index.version : "");
-  const fresh = state.workspace
-    ? visibleProjects().map((project) => project.generated_at).filter(Boolean).sort().slice(-1)[0]
-    : (state.index && state.index.generated_at);
-  const split = byStep(all);
-  const pipeWhere = pipeName + (many && visibleProjects()[0] ? " · " + (visibleProjects()[0].name || visibleProjects()[0].id) : "");
-  const spend = priced ? money(total) : (split.sum ? span(split.sum) : "-");
-  const facts = [
-    ["Jobs", String(all.length)],
-    ["Merged", String(done.length)],
-    ["Median to merge", span(median)],
-    [priced ? "Cost" : "Time on steps", spend],
-    ["Tools", tools.join(", ") || "-"],
-    ["Factory", version || "-"],
-  ].map((pair) => el("div", { class: "tele-row" }, el("span", { text: pair[0] }), el("b", { class: "mono", text: pair[1] })));
-  const stepRows = split.rows.slice(0, 5).map(([step, value]) => el("div", { class: "tele-row" },
-    el("span", { class: "mono", text: step }),
-    el("b", { class: "mono", text: split.priced ? money(value) : span(value) })));
-  const stepBlock = stepRows.length
-    ? el("div", { class: "tele-steps" }, el("div", { class: "dim", text: split.priced ? "Cost by step" : "Time by step" }), stepRows)
-    : null;
-  return [el("div", { class: "hub" },
-    el("div", { class: "hub-title" },
-      el("div", { class: "hub-title-row" }, el("h1", { text: "Overview" })),
-      el("p", { class: "sub", text: overviewSub() })),
-    problemLines(),
-    plannerAlerts(),
-    el("div", { class: "hub-kpis" },
-      kpiStat("Running", String(running.length), slotNote(), running.length ? "live" : "", () => showJobs("running")),
-      kpiStat("Waiting", String(waiting.length), waiting.length ? waitingNote : "none", waiting.length ? "hot" : "", () => showJobs("waiting")),
-      kpiStat("Blocked", String(blocked.length), blocked.length ? "needs a person" : "none", blocked.length ? "hot" : "", () => showJobs("blocked")),
-      kpiStat("Failed", String(failed.length), failed.length ? "failed step" : "none", failed.length ? "bad" : "", () => showJobs("failed")),
-      kpiStat("Open PRs", String(openPrs.length), openPrs.length ? "unmerged" : "none", "", () => showJobs("prs"))),
-    el("div", { class: "hub-mid" },
-      el("section", { class: "panel", "aria-label": "Jobs" },
-        el("div", { class: "head" },
-          el("h2", { text: "Jobs (" + shown.length + ")" }),
-          el("a", { class: "ext", href: "#/jobs", text: "All jobs" })),
-        el("div", { class: "hub-tools" },
-          hubSelect("hubStatus", "Status", state.hubStatus, statusOptions),
-          kinds.length > 1 ? hubSelect("hubTracker", "Tracker", state.hubTracker, trackerOptions) : null),
-        table),
-      el("section", { class: "panel", "aria-label": "Waiting on a person" },
-        el("div", { class: "head" },
-          el("h2", { text: "Waiting (" + waiting.length + ")" }),
-          waiting.length ? el("a", { class: "ext", href: "#/jobs", onclick: () => { state.jobFilter = "waiting"; prefs.set("mfactory.jobs.filter", "waiting"); }, text: "All" }) : null),
-        el("p", { class: "approval-note", text: "Open the job to answer it." }),
-        waitingTable)),
-    el("section", { class: "panel", "aria-label": "Pipe" },
-      el("div", { class: "head" },
-        el("div", {},
-          el("h2", { text: "Pipe" }),
-          el("p", { class: "sub", text: (pipe && pipe.description) || "Steps on the default pipe. The count is jobs sitting on that step." })),
-        el("span", { class: "mono dim", text: pipeWhere }),
-        el("a", { class: "ext", href: "#/pipeline", text: "Graph" })),
-      flow),
-    el("div", { class: "hub-bottom" },
-      el("section", { class: "panel", "aria-label": "Runtime" },
-        el("div", { class: "head" }, el("h2", { text: "Runtime" }), fresh ? el("span", { class: "mono dim", text: "index " + ago(fresh) }) : null),
-        planCards(),
-        facts,
-        stepBlock))),
-  ];
+  return jobDesk({ rerender: render, inBundle: bundleFilter(), problems: problemLines() });
 }
 function stepPanel(all, split) {
   const plan = planByStep(all);
@@ -3512,9 +3190,12 @@ function evals() {
 // Jobs read /api/v1/jobs themselves too: the jobs of every project, kept by the platform in its database.
 function jobsPage() {
   const setFilter = (filter) => { state.jobFilter = filter; prefs.set("mfactory.jobs.filter", filter); render(); };
+  return jobListView(jobsRoute(location.hash), { query: state.query, filter: state.jobFilter || "all", setFilter, rerender: render, inBundle: bundleFilter() });
+}
+// Whether the bundle filter shows a project's jobs: for the Jobs page and the Job desk.
+function bundleFilter() {
   const shown = new Set(visibleProjects().map((project) => project.id));
-  const inBundle = (project) => !state.workspace || state.selected === "all" || shown.has(project);
-  return jobListView(jobsRoute(location.hash), { query: state.query, filter: state.jobFilter || "all", setFilter, rerender: render, inBundle });
+  return (project) => !state.workspace || state.selected === "all" || shown.has(project);
 }
 function pipeProblems() {
   // Each project whose pipes have problems, with its label when the workspace has more than one.
@@ -3798,8 +3479,7 @@ function loadingSkeleton() {
   const block = (cls) => el("div", { class: "skel " + cls });
   return [el("div", { class: "skeleton", "aria-busy": "true", "aria-label": "Loading" },
     block("skel-title"),
-    el("div", { class: "hub-kpis" }, block("skel-kpi"), block("skel-kpi"), block("skel-kpi"), block("skel-kpi")),
-    el("div", { class: "hub-mid" }, block("skel-panel"), block("skel-panel")))];
+    el("div", { class: "desk-board" }, block("skel-panel"), block("skel-panel"), block("skel-panel"), block("skel-panel"), block("skel-panel")))];
 }
 function footLine(view) {
   if (view !== "board" && view !== "overview") return "";

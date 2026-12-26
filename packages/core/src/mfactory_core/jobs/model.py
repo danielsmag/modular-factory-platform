@@ -126,6 +126,8 @@ class Job:
     """The pull request the first build opened for ``branch``. None before it, and when the step says ``pr: none``."""
     issue_note: str = ""
     """Why the job's Jira ticket did not move with it. Not in ``note``: the job itself goes on."""
+    working: bool = False
+    """True while a worker holds the job: its claim has not run out. Read from the store, never saved."""
 
     @property
     def open(self) -> bool:

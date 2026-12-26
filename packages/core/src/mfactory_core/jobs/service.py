@@ -159,6 +159,7 @@ class JobService:
             "note": job.note,
             "issue_note": job.issue_note,
             "attempts": job.attempts,
+            "working": job.working,
             "created_at": job.created_at.isoformat(),
             "finished_at": job.finished_at.isoformat() if job.finished_at else None,
         }
