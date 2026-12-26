@@ -5,7 +5,7 @@
 // page is open, so a job moved by the worker or from a coding tool appears without a reload.
 import { ApiError, createSlots, request } from "../lib/slots";
 import type { Slot } from "../lib/slots";
-import type { DeskListing } from "./desks";
+import type { Desk, DeskListing } from "./desks";
 
 const API = "/api/v1";
 const enc = encodeURIComponent;
@@ -47,6 +47,9 @@ export type Job = {
   /** Why the job's Jira ticket did not move with it. The job itself goes on. */
   issue_note: string;
   attempts: number;
+  /** The username of who the job is assigned to, "" for nobody. */
+  assignee: string;
+  assignee_name: string;
   /** A worker holds the job right now. */
   working: boolean;
   /** The project's team, "" for none. */
@@ -99,6 +102,8 @@ export type Graph = { pipeline: string; start: string; escalate_to: string; end_
 export type JobDetail = Job & {
   /** Whether this user may answer the job's step. */
   may_answer: boolean;
+  /** Who the job may be assigned to. Empty with sign-in off. */
+  assignable: { username: string; name: string }[];
   text: string;
   pipe_digest: string;
   version: number;
@@ -123,9 +128,11 @@ export type ProjectChoice = { name: string; pipes: string[]; default: string | n
 const slots = createSlots();
 export const beginDraw = slots.beginDraw;
 
-/** The jobs of every project the user sees, or with `desk` those of one job desk. */
-export const listing = (desk: number | null = null): Slot<Listing> =>
-  slots.ask<Listing>(`listing:${desk ?? "all"}`, `${API}/jobs?limit=200${desk === null ? "" : `&desk=${desk}`}`);
+/** The jobs of every project the user sees; with `desk` those of one job desk, or those assigned to the user. */
+export const listing = (desk: number | "mine" | null = null): Slot<Listing> => {
+  const only = desk === null ? "" : desk === "mine" ? "&assignee=me" : `&desk=${desk}`;
+  return slots.ask<Listing>(`listing:${desk ?? "all"}`, `${API}/jobs?limit=200${only}`);
+};
 export const desks = (): Slot<DeskListing> => slots.ask<DeskListing>("desks", `${API}/desks`);
 export const detail = (id: number): Slot<JobDetail> => slots.ask<JobDetail>(`job:${id}`, `${API}/jobs/${id}`);
 /** The text of a job's file. The API answers it as plain text, so it is read here, not as JSON. */
@@ -157,7 +164,7 @@ export const drafts = {
   reply: { jobId: 0, text: "" },
 };
 
-// ---- the two writes ----
+// ---- the writes ----
 export type Pending = { state: "sending" } | { state: "failed"; message: string };
 const pending = new Map<string, Pending>();
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -202,3 +209,25 @@ export async function report(job: JobDetail, outcome: string, text: string): Pro
     return false;
   }
 }
+
+/** Run a write, saying in `pendingOf(key)` that it goes on or why it failed. */
+async function send(key: string, method: "PUT", path: string, body: unknown): Promise<void> {
+  pending.set(key, { state: "sending" });
+  slots.redraw();
+  try {
+    await request<unknown>(method, path, body);
+    pending.delete(key);
+  } catch (error) {
+    pending.set(key, { state: "failed", message: message(error) });
+  }
+  refresh();
+  slots.redraw();
+}
+
+/** Assign the job to a user, or with "" to nobody. */
+export const assign = (id: number, username: string): Promise<void> =>
+  send(`assign:${id}`, "PUT", `${API}/jobs/${id}/assignee`, { username });
+
+/** Put exactly these users on the desk by name. */
+export const setDeskUsers = ({ id, name, projects, teams }: Desk, users: string[]): Promise<void> =>
+  send(`desk:${id}`, "PUT", `${API}/desks/${id}`, { name, projects, teams, users });

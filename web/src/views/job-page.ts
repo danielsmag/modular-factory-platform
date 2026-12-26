@@ -7,7 +7,8 @@ import { el } from "../lib/dom";
 import { ago, between, plural, tokensShort, when } from "../lib/format";
 import { layoutClass, noPanel } from "../lib/side-panel";
 import { drawTraces } from "../lib/trace-view";
-import { byPerson, byText, issueLink, jobLabel, notice, prLink, statusPill, tokenTotal, whoText } from "./job-common";
+import { byPerson, byText, failure, issueLink, jobLabel, notice, prLink, statusPill, tokenTotal, whoText } from "./job-common";
+import * as data from "./job-data";
 import type { Graph, JobDetail, Slot } from "./job-data";
 import { filesSidebarOpen, setFilesSidebarOpen } from "./job-files";
 import { detailsHref, go, jobHref, stepHref } from "./job-route";
@@ -104,6 +105,19 @@ function summaryLine(job: JobDetail, visits: Visit[]): HTMLElement {
     issue ? [" · from ", issue] : null, pull ? [" · ", pull] : null);
 }
 
+function assigneeSelect(job: JobDetail): HTMLElement | null {
+  if (!job.assignable.length) return null;
+  const people = [...job.assignable];
+  // Who has the job stays listed after they stop seeing its project.
+  if (job.assignee && !people.some((p) => p.username === job.assignee)) people.push({ username: job.assignee, name: job.assignee_name });
+  return el("select", {
+    class: "tbox-select", "aria-label": "Assignee", title: "Assignee", "data-focus": "job-assignee",
+    disabled: data.pendingOf(`assign:${job.id}`)?.state === "sending",
+    onchange: (ev: Event) => void data.assign(job.id, (ev.target as HTMLSelectElement).value),
+  }, el("option", { value: "", text: "Unassigned", selected: !job.assignee }),
+  people.map((p) => el("option", { value: p.username, text: p.name, selected: p.username === job.assignee })));
+}
+
 function waitingBanner(job: JobDetail): HTMLElement | null {
   if (!byPerson(job) || !(job.status === "running" || job.status === "waiting") || !job.outcomes.length) return null;
   return el("div", { class: "banner wait", role: "status" },
@@ -131,12 +145,14 @@ export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, 
       el("div", { class: "head agent-head" },
         el("div", {}, el("div", { class: "pipe-title" }, el("h1", { text: job.title }), statusPill(job)), summaryLine(job, visits)),
         el("div", { class: "job-actions" },
+          assigneeSelect(job),
           filesSidebarOpen() ? null : el("button", { type: "button", class: "btn", "data-focus": "files-open", text: "Files", onclick: () => {
             setFilesSidebarOpen(true);
             redraw();
           } }),
           el("button", { type: "button", class: "btn", "aria-pressed": String(panel?.kind === "job"), "data-focus": "job-details", text: "Details",
             onclick: () => go(panel?.kind === "job" ? jobHref(job.id) : detailsHref(job.id), true) }))),
+      failure(`assign:${job.id}`, "The job was not assigned"),
       job.note ? el("div", { class: "notice", role: "status" }, el("strong", { text: job.status === "running" ? "Not moving: " : "Note: " }), job.note) : null,
       job.issue_note ? el("div", { class: "notice", role: "status" }, el("strong", { text: "Ticket not moved: " }), job.issue_note) : null,
       waitingBanner(job),

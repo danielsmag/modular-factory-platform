@@ -15,7 +15,7 @@ export class ApiError extends Error {
 export type Slot<T> = { state: "loading" } | { state: "ready"; data: T; raw: string } | { state: "failed"; message: string; status: number };
 
 /** One request. `url` is the whole path, such as `/api/v1/agents`. `asText` reads a plain-text answer, such as a file. */
-export async function request<T>(method: "GET" | "POST", url: string, body?: unknown, asText = false): Promise<T> {
+export async function request<T>(method: "GET" | "POST" | "PUT", url: string, body?: unknown, asText = false): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
