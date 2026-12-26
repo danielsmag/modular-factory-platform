@@ -128,6 +128,13 @@ function status(row: ProjectRow): HTMLElement {
     row.notice ? el("div", { class: "dim proj-note", text: row.notice }) : null);
 }
 
+/** A project with no team says which file gives it one: there is no form for it. */
+function teamHint(file: string): HTMLElement {
+  return el("div", { title: "Everyone sees a project with no team. With one, only its members and organization admins do. The ids are in Settings, Teams." },
+    el("span", { class: "dim", text: "No team" }),
+    el("div", { class: "dim proj-note team-hint" }, "Set ", el("code", { text: "team" }), " in ", el("code", {}, file.split("/").flatMap((part, at) => (at ? ["/", el("wbr", {}), part] : [part])))));
+}
+
 function table(rows: ProjectRow[], options: Options): HTMLElement {
   return el("div", { class: "scroll" }, el("table", { class: "proj-table" },
     el("thead", {}, el("tr", {}, ["Project", "Repository", "Team", "Tags", "GitHub teams", "Owners", "Pipes", "Status", ""].map((t) => el("th", { scope: "col", text: t })))),
@@ -137,7 +144,7 @@ function table(rows: ProjectRow[], options: Options): HTMLElement {
         row.url ? el("a", { href: row.url, target: "_blank", rel: "noopener noreferrer", class: "mono", text: row.repo ?? row.url }) : el("span", { class: "dim", text: "-" }),
         row.branch ? el("div", { class: "dim mono", text: row.branch }) : null),
       el("td", {},
-        el("span", { class: "mono", text: row.team || "-" }),
+        row.team || !row.subscription ? el("span", { class: "mono", text: row.team || "-" }) : teamHint(row.subscription),
         row.team_members?.length ? el("div", { class: "dim proj-note", text: row.team_members.join(", ") }) : null),
       el("td", {}, (row.tags ?? []).map((t) => chip(t))),
       el("td", { class: "mono" }, (row.teams ?? []).join(", ") || "-"),

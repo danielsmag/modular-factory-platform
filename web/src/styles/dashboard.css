@@ -1110,6 +1110,7 @@ table.logs-table td.detail { overflow-wrap: anywhere; }
 .tbox-gap { margin-left: 8px; font-weight: 600; }
 .tbox-pill { margin-left: 0; }
 .proj-note { font-size: var(--fs-floor); margin-top: 2px; }
+.team-hint, .team-hint code { overflow-wrap: normal; word-break: normal; }
 .proj-inline { margin: 0; }
 .proj-problems { margin-bottom: 16px; }
 
