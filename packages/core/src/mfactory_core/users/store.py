@@ -13,10 +13,11 @@ import psycopg
 
 from mfactory_core.db import DatabaseSchema
 from mfactory_core.errors import DatabaseError
-from mfactory_core.users.model import Member, Provider, Team, User, UserStoreError
+from mfactory_core.users.model import ApiToken, Member, Provider, Team, User, UserStoreError
 
 _URL_ENV: Final = "MFACTORY_DATABASE_URL"
 _USER: Final = "u.id, u.username, u.name, u.org_admin, u.active"
+_TOKEN: Final = "id, name, created_at, last_used_at"
 
 
 class UserStore(Protocol):
@@ -42,6 +43,20 @@ class UserStore(Protocol):
 
     def end_sessions(self, user_id: int, keep: str | None = None) -> None:
         """Sign the user out everywhere, but for the session ``keep`` names."""
+        ...
+
+    def add_token(self, user_id: int, name: str, token_hash: str) -> ApiToken: ...
+
+    def tokens(self, user_id: int) -> list[ApiToken]:
+        """The user's API tokens, the oldest first."""
+        ...
+
+    def drop_token(self, user_id: int, token_id: int) -> bool:
+        """Remove the user's token. False when they have no such token."""
+        ...
+
+    def token_user(self, token_hash: str) -> User | None:
+        """Whose API token it is, while the user is active. Notes that it was used."""
         ...
 
     def users(self) -> list[User]: ...
@@ -170,6 +185,39 @@ class PostgresUserStore:
             db.execute(
                 "DELETE FROM mfactory_sessions WHERE user_id = %s AND token_hash IS DISTINCT FROM %s", (user_id, keep)
             )
+
+    def add_token(self, user_id: int, name: str, token_hash: str) -> ApiToken:
+        with self._db() as db:
+            row = db.execute(
+                f"INSERT INTO mfactory_api_tokens (user_id, name, token_hash) VALUES (%s, %s, %s) RETURNING {_TOKEN}",
+                (user_id, name, token_hash),
+            ).fetchone()
+        assert row is not None  # INSERT ... RETURNING gives a row
+        return ApiToken(*row)
+
+    def tokens(self, user_id: int) -> list[ApiToken]:
+        with self._db() as db:
+            rows = db.execute(
+                f"SELECT {_TOKEN} FROM mfactory_api_tokens WHERE user_id = %s ORDER BY id", (user_id,)
+            ).fetchall()
+        return [ApiToken(*row) for row in rows]
+
+    def drop_token(self, user_id: int, token_id: int) -> bool:
+        with self._db() as db:
+            done = db.execute("DELETE FROM mfactory_api_tokens WHERE user_id = %s AND id = %s", (user_id, token_id))
+        return done.rowcount > 0
+
+    def token_user(self, token_hash: str) -> User | None:
+        with self._db() as db:
+            row = db.execute(
+                f"""
+                UPDATE mfactory_api_tokens t SET last_used_at = now() FROM mfactory_users u
+                WHERE t.token_hash = %s AND u.id = t.user_id AND u.active
+                RETURNING {_USER}
+                """,
+                (token_hash,),
+            ).fetchone()
+        return User(*row) if row else None
 
     def users(self) -> list[User]:
         with self._db() as db:

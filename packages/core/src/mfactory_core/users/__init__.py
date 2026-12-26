@@ -2,7 +2,7 @@
 
 from mfactory_core.users.access import Access
 from mfactory_core.users.auth import Auth, SignInError, TooManyTriesError
-from mfactory_core.users.model import PROVIDERS, Member, Team, User, UserStoreError
+from mfactory_core.users.model import PROVIDERS, ApiToken, Member, Team, User, UserStoreError
 from mfactory_core.users.passwords import hash_password, verify_password
 from mfactory_core.users.people import (
     NotAllowedError,
@@ -15,10 +15,12 @@ from mfactory_core.users.people import (
     UserChange,
 )
 from mfactory_core.users.store import PostgresUserStore, UserStore, UserStoreState, user_store_state
+from mfactory_core.users.viewer import Viewer
 
 __all__ = [
     "PROVIDERS",
     "Access",
+    "ApiToken",
     "Auth",
     "Member",
     "NotAllowedError",
@@ -37,6 +39,7 @@ __all__ = [
     "UserStore",
     "UserStoreError",
     "UserStoreState",
+    "Viewer",
     "hash_password",
     "user_store_state",
     "verify_password",

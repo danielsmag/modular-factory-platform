@@ -1,6 +1,7 @@
 """Managing users, teams and tracker accounts. Each call names who asks, and checks that they may."""
 
 import re
+import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Final
@@ -8,11 +9,14 @@ from typing import Final
 from mfactory_core.errors import FactoryError
 from mfactory_core.users.access import Access
 from mfactory_core.users.auth import token_digest
-from mfactory_core.users.model import PROVIDERS, Member, Provider, Team, User
+from mfactory_core.users.model import PROVIDERS, ApiToken, Member, Provider, Team, User
 from mfactory_core.users.passwords import hash_password, verify_password
 from mfactory_core.users.store import UserStore
 
 MIN_PASSWORD: Final = 8
+MAX_TOKEN_NAME: Final = 100
+TOKEN_PREFIX: Final = "mfp_"
+"""Starts every API token, so one that leaks can be recognised."""
 _NAME: Final = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 """A username or a team's slug."""
 _GITHUB_LOGIN: Final = re.compile(r"[a-z0-9][a-z0-9-]{0,38}(\[bot\])?")
@@ -148,6 +152,22 @@ class People:
             raise PeopleError("the current password is wrong")
         self._store.set_password(by.id, _hashed(new))
         self._store.end_sessions(by.id, keep=token_digest(session))
+
+    def tokens(self, by: User) -> list[ApiToken]:
+        """A user's own API tokens."""
+        return self._store.tokens(by.id)
+
+    def add_token(self, by: User, name: str) -> tuple[ApiToken, str]:
+        """A new API token of the user's, and its secret, which is shown this once."""
+        name = name.strip()
+        if not 0 < len(name) <= MAX_TOKEN_NAME:
+            raise PeopleError(f"a token needs a name of 1 to {MAX_TOKEN_NAME} characters")
+        secret: str = TOKEN_PREFIX + secrets.token_urlsafe(32)
+        return self._store.add_token(by.id, name, token_digest(secret)), secret
+
+    def remove_token(self, by: User, token_id: int) -> None:
+        if not self._store.drop_token(by.id, token_id):
+            raise UnknownError("you have no such token")
 
     def teams(self, by: User) -> list[TeamMembers]:
         """The organization's teams for its admin, else the teams the user is in."""

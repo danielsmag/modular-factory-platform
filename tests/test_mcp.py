@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx2
 from dependency_injector import providers
-from fakes import MemoryJobStore, MemoryTraceStore
+from fakes import MemoryJobStore, MemoryTraceStore, MemoryUserStore
 from fastapi.testclient import TestClient
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
@@ -15,6 +15,7 @@ from mfactory_api import Container
 from mfactory_core import Planner, Projects, Queue
 from mfactory_core.jobs import JobStoreState, start
 from mfactory_core.pipes import load_pipes
+from mfactory_core.users import People, UserStoreState
 
 URL = "http://127.0.0.1:4747"
 PIPE: dict[str, Any] = {
@@ -181,6 +182,47 @@ def test_a_client_lists_the_tools_and_reads_a_project_through_them(tmp_path: Pat
                 assert wrong.is_error and "no run 99" in wrong.content[0].text  # type: ignore[union-attr]
 
     asyncio.run(session())
+
+
+def test_with_users_a_tool_needs_a_token_and_shows_only_that_users_projects(tmp_path: Path) -> None:
+    users = MemoryUserStore()
+    dana = users.create("dana", "Dana", "")
+    web = users.create_team("web", "Web")
+    assert dana is not None and web is not None
+    users.set_member(web.id, dana.id, admin=False)
+    _, secret = People(users).add_token(dana, "laptop")
+    jobs = MemoryJobStore()
+    for project in ("shop", "ops"):
+        jobs.create(start(load_pipes(tmp_path).get("default"), project=project, title="Fix it", text="."))
+
+    class TwoTeams(FakeSource):
+        def project_teams(self) -> dict[str, str]:
+            return {"shop": "web", "ops": "infra"}
+
+    container = Container(env={})
+    container.source.override(providers.Object(TwoTeams()))
+    container.job_store.override(providers.Object(JobStoreState(jobs)))
+    container.user_store.override(providers.Object(UserStoreState(users)))
+    app = container.app()
+
+    async def session() -> None:
+        async with app.router.lifespan_context(app):
+            transport = httpx2.ASGITransport(app)
+            http = httpx2.AsyncClient(
+                transport=transport, base_url=URL, headers={"Authorization": f"Bearer {secret}"}
+            )
+            async with Client(streamable_http_client(f"{URL}/mcp", http_client=http)) as client:
+                listed = await client.call_tool("list_jobs", {})
+                assert listed.structured_content
+                assert [j["project"] for j in listed.structured_content["jobs"]] == ["shop"]
+                hidden = await client.call_tool("job_status", {"job_id": 2})
+                assert hidden.is_error and "there is no job 2" in hidden.content[0].text  # type: ignore[union-attr]
+                await client.call_tool("report_outcome", {"job_id": 1, "step": "intake", "outcome": "ACCEPT"})
+                assert (jobs.rows[1].history[-1].by, jobs.rows[1].history[-1].by_name) == ("mcp:dana", "Dana")
+
+    asyncio.run(session())
+    bare = TestClient(app, base_url=URL)  # refused before the protocol, so no lifespan is needed
+    assert call(bare) == 401 and call(bare, Authorization="Bearer mfp_wrong") == 401
 
 
 def test_another_host_or_another_site_cannot_call_the_tools() -> None:

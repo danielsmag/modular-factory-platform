@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from mfactory_api.routes.guards import require_write_header, session_cookie
 from mfactory_core.users import (
+    ApiToken,
     NotAllowedError,
     People,
     PeopleError,
@@ -55,6 +56,10 @@ class AccountEdit(BaseModel):
     accounts: dict[str, str] = Field(default_factory=dict)
 
 
+class NewToken(BaseModel):
+    name: str
+
+
 class NewPassword(BaseModel):
     current: str
     new: str
@@ -85,6 +90,17 @@ def _user(user: User) -> dict[str, Any]:
 
 def _profile(profile: Profile) -> dict[str, Any]:
     return _user(profile.user) | {"teams": dict(profile.teams), "accounts": dict(profile.accounts)}
+
+
+def _token(token: ApiToken) -> dict[str, Any]:
+    used: str | None = token.last_used_at.isoformat() if token.last_used_at else None
+    return {"id": token.id, "name": token.name, "created_at": token.created_at.isoformat(), "last_used_at": used}
+
+
+def _with_session(request: Request) -> None:
+    """A token cannot make or remove tokens: one that leaked would outlive its removal."""
+    if request.headers.get("authorization"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "sign in on the page to manage tokens")
 
 
 def _team(found: TeamMembers) -> dict[str, Any]:
@@ -161,6 +177,26 @@ def people_router(people: People | None) -> APIRouter:
     def change_account(body: AccountEdit, a: tuple[People, User] = Depends(asking)) -> dict[str, Any]:
         with answered():
             return _profile(a[0].change_account(a[1], body.name, body.accounts))
+
+    @router.get("/account/tokens")
+    def list_tokens(response: Response, a: tuple[People, User] = Depends(asking)) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        with answered():
+            return {"tokens": [_token(t) for t in a[0].tokens(a[1])]}
+
+    session = [*write, Depends(_with_session)]
+
+    @router.post("/account/tokens", status_code=status.HTTP_201_CREATED, dependencies=session)
+    def add_token(body: NewToken, response: Response, a: tuple[People, User] = Depends(asking)) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        with answered():
+            token, secret = a[0].add_token(a[1], body.name)
+        return _token(token) | {"token": secret}
+
+    @router.delete("/account/tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=session)
+    def remove_token(token_id: int, a: tuple[People, User] = Depends(asking)) -> None:
+        with answered():
+            a[0].remove_token(a[1], token_id)
 
     @router.post("/account/password", status_code=status.HTTP_204_NO_CONTENT, dependencies=write)
     def change_password(body: NewPassword, request: Request, a: tuple[People, User] = Depends(asking)) -> None:

@@ -15,6 +15,7 @@ from mfactory_api import Container, build_app
 from mfactory_core import DashboardSource, Planner, Projects, Queue
 from mfactory_core.jobs import IssueRef, JobStoreState, Ticket
 from mfactory_core.pipes import Pipeline, PipeSet, load_pipes
+from mfactory_core.redact import Redactor
 from mfactory_core.users import UserStoreState, hash_password
 
 
@@ -350,8 +351,22 @@ def test_with_users_every_page_of_data_needs_a_sign_in() -> None:
         "org_admin": True,
     }
     assert client.get("/projects.json").status_code == 200
+
+    made = client.post("/api/v1/account/tokens", json={"name": "script"}).json()
+    listed = client.get("/api/v1/account/tokens").json()["tokens"]
+    assert [t["name"] for t in listed] == ["script"] and "token" not in listed[0]  # the secret is given once
+    assert made["token"] not in Redactor()(f"used {made['token']}")
     assert client.post("/api/v1/auth/logout").status_code == 204
     assert client.get("/projects.json").status_code == 401
+
+    # A token signs a script in as its user, but makes no more tokens. Removed, it stops working.
+    bearer = {"Authorization": f"Bearer {made['token']}"}
+    assert client.get("/projects.json", headers=bearer).status_code == 200
+    assert client.post("/api/v1/account/tokens", json={"name": "more"}, headers=bearer).status_code == 403
+    assert client.post("/api/v1/auth/login", json={"username": "admin", "password": "s3cret"}).status_code == 200
+    assert client.get("/projects.json", headers={"Authorization": "Bearer mfp_wrong"}).status_code == 401  # no fallback
+    assert client.delete(f"/api/v1/account/tokens/{made['id']}").status_code == 204
+    assert client.get("/projects.json", headers=bearer).status_code == 401
 
 
 def test_a_team_admin_manages_their_own_team_and_no_other() -> None:

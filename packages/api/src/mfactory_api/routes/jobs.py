@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 
 from mfactory_api.routes.guards import require_write_header
 from mfactory_api.trace_hub import TraceHub
-from mfactory_api.viewer import Viewer, Viewers
+from mfactory_api.viewer import Viewers
 from mfactory_core.dashboard import ProjectError, ProjectNotFoundError
 from mfactory_core.jobs import (
     Job,
@@ -40,6 +40,7 @@ from mfactory_core.jobs import (
     TraceEvent,
 )
 from mfactory_core.pipes.model import PipeError, PipeNotFoundError
+from mfactory_core.users import Viewer
 
 
 class NewJob(BaseModel):

@@ -21,7 +21,7 @@ from mfactory_core.jobs import (
 )
 from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
 from mfactory_core.usage import TokenUsage
-from mfactory_core.users import Member, Team, User
+from mfactory_core.users import ApiToken, Member, Team, User
 
 
 class MemoryJobStore:
@@ -271,6 +271,7 @@ class MemoryUserStore:
         self.team_rows: list[Team] = []
         self.member_rows: dict[tuple[int, int], bool] = {}
         self.account_rows: dict[tuple[int, str], str] = {}
+        self.token_rows: dict[str, tuple[int, ApiToken]] = {}
 
     def count(self) -> int:
         return len(self.users_by_name)
@@ -297,6 +298,24 @@ class MemoryUserStore:
 
     def end_sessions(self, user_id: int, keep: str | None = None) -> None:
         self.sessions = {k: v for k, v in self.sessions.items() if v[0] != user_id or k == keep}
+
+    def add_token(self, user_id: int, name: str, token_hash: str) -> ApiToken:
+        token = ApiToken(len(self.token_rows) + 1, name, datetime.now(UTC))
+        self.token_rows[token_hash] = (user_id, token)
+        return token
+
+    def tokens(self, user_id: int) -> list[ApiToken]:
+        return [token for owner, token in self.token_rows.values() if owner == user_id]
+
+    def drop_token(self, user_id: int, token_id: int) -> bool:
+        found = [k for k, (owner, token) in self.token_rows.items() if (owner, token.id) == (user_id, token_id)]
+        for key in found:
+            del self.token_rows[key]
+        return bool(found)
+
+    def token_user(self, token_hash: str) -> User | None:
+        owner, _ = self.token_rows.get(token_hash, (0, None))
+        return next((u for u, _ in self.users_by_name.values() if u.id == owner and u.active), None)
 
     def users(self) -> list[User]:
         return sorted((u for u, _ in self.users_by_name.values()), key=lambda u: u.username)

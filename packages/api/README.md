@@ -29,6 +29,9 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | `GET /api/v1/docs` | the interactive OpenAPI page |
 | `POST /mcp` | the MCP tools over streamable HTTP; see `packages/mcp/README.md` |
 
+With sign-in on, a script sends an API token, made on the Account page, as `Authorization: Bearer <token>`, in place of
+the session cookie. A write needs `X-Requested-By: mfactory` as well. A token cannot make or remove tokens.
+
 Like the dashboard's own server, it answers only a `Host` of `127.0.0.1` or `localhost`.
 
 ```bash
