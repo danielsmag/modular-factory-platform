@@ -54,7 +54,8 @@ OUTBOX_TABLE: Final = "mfactory_job_outbox"
 _COLUMNS: Final = (
     "id, project, pipe, pipe_digest, pipe_declaration, title, text, status, step, step_type, created_at, "
     "taken, history, attempts, note, version, finished_at, number, issue_source, issue_key, issue_url, "
-    "issue_author, issue_author_name, branch, head_sha, pr_number, pr_url, issue_note"
+    "issue_author, issue_author_name, branch, head_sha, pr_number, pr_url, issue_note, "
+    "COALESCE(claimed_until >= now(), false)"
 )
 _LIMIT: Final = 500
 
@@ -227,7 +228,7 @@ def history_from_json(rows: Sequence[Mapping[str, Any]]) -> tuple[HistoryEntry, 
 def _job(row: Sequence[Any]) -> Job:
     values: list[Any] = list(row)
     values[12] = history_from_json(values[12])  # history
-    number, source, key, url, author, author_name, branch, head_sha, pr_number, pr_url, issue_note = values[17:]
+    number, source, key, url, author, author_name, branch, head_sha, pr_number, pr_url, note, working = values[17:]
     issue: IssueRef | None = None if key is None else IssueRef(key, url, author, source, author_name)
     return Job(
         *values[:17],
@@ -237,7 +238,8 @@ def _job(row: Sequence[Any]) -> Job:
         head_sha=head_sha,
         pr_number=pr_number,
         pr_url=pr_url,
-        issue_note=issue_note,
+        issue_note=note,
+        working=working,
     )
 
 
@@ -381,7 +383,7 @@ class PostgresJobStore:
                     f"INSERT INTO {FILES_TABLE} (job_id, name, step, body, at) VALUES (%s, %s, %s, %s, %s)",
                     (job.id, file.name, file.step, file.body, file.at),
                 )
-            moved: Job = replace(job, version=row[0])
+            moved: Job = replace(job, version=row[0], working=False)  # a move releases the claim
             self._enqueue(db, moved)
         return moved
 

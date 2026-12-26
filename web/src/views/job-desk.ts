@@ -1,0 +1,305 @@
+// Job desk, the home page: every job as a card on a board, in a column by its status.
+//
+// Nothing is dragged: a worker or a person's answer moves a job, and the card moves at the next refresh. A dot says
+// what a job is doing, and only the dot of a job a worker holds right now blinks.
+//
+// What the reader chose (search, filters, the open menu) is kept here, so a redraw keeps it.
+import { el, svg } from "../lib/dom";
+import { ago, plural, when } from "../lib/format";
+import { searchIcon } from "../lib/table-box";
+import { displayStatus, issueLink, issueText, jobLabel, prLink } from "./job-common";
+import * as data from "./job-data";
+import type { Job } from "./job-data";
+import { jobHref } from "./job-route";
+
+type Options = {
+  rerender: () => void;
+  /** Whether the bundle filter shows a project's jobs. */
+  inBundle: (project: string) => boolean;
+  /** What is wrong with the projects in view, shown above the board. */
+  problems: HTMLElement[];
+};
+
+/** One way a column's cards differ, offered in its filter menu. */
+type Group = { label: string; of: (job: Job) => string };
+type Column = {
+  id: string;
+  title: string;
+  holds: (job: Job) => boolean;
+  groups: Group[];
+  /** A column of finished jobs: the latest to finish first, and only some of them until asked. */
+  finished?: boolean;
+};
+
+const PAGE = 10;
+
+/** What a job is doing, in the word beside its dot. */
+function state(job: Job): string {
+  const shown = displayStatus(job);
+  if (shown === "blocked") return job.working ? "Retrying" : "Blocked";
+  if (shown === "running") return job.working ? "Working" : "Queued";
+  return { waiting: "Waiting", done: "Done", failed: "Failed", rejected: "Rejected" }[shown];
+}
+
+/** The dot of each state; the two a worker holds are the ones that blink. */
+const DOT: Record<string, string> = {
+  Working: "busy", Retrying: "busy", Queued: "queued", Blocked: "blocked", Waiting: "waiting",
+  Done: "done", Failed: "stopped", Rejected: "stopped",
+};
+
+function finishedAge(job: Job): string {
+  const at = new Date(job.finished_at ?? job.created_at).getTime();
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  if (at >= midnight) return "Today";
+  return at >= midnight - 7 * 86400000 ? "Last 7 days" : "Older";
+}
+
+const byState: Group = { label: "State", of: state };
+const byStep: Group = { label: "Step", of: (job) => job.step };
+const byFinished: Group = { label: "Finished", of: finishedAge };
+
+const COLUMNS: Column[] = [
+  { id: "running", title: "Running", holds: (job) => displayStatus(job) === "running", groups: [byState, byStep] },
+  { id: "blocked", title: "Blocked", holds: (job) => displayStatus(job) === "blocked", groups: [byState, byStep] },
+  { id: "waiting", title: "Waiting", holds: (job) => job.status === "waiting", groups: [byStep] },
+  { id: "done", title: "Done", holds: (job) => job.status === "done", groups: [byFinished], finished: true },
+  {
+    id: "stopped", title: "Stopped", holds: (job) => job.status === "failed" || job.status === "rejected",
+    groups: [{ label: "Result", of: state }, byFinished], finished: true,
+  },
+];
+
+// ---- what the reader chose ----
+const top = { query: "", project: "", pipe: "", tracker: "" };
+/** Per column, what is ticked in each group of its menu. */
+const ticked = new Map<string, Map<string, Set<string>>>();
+const more = new Set<string>();
+let openMenu = "";
+let listening = false;
+
+const chosen = (column: string, group: string): Set<string> => ticked.get(column)?.get(group) ?? new Set();
+
+function toggle(column: string, group: string, value: string): void {
+  const groups = ticked.get(column) ?? new Map<string, Set<string>>();
+  const values = groups.get(group) ?? new Set<string>();
+  if (!values.delete(value)) values.add(value);
+  ticked.set(column, groups.set(group, values));
+}
+
+const ticks = (column: string): { group: string; value: string }[] =>
+  [...(ticked.get(column) ?? [])].flatMap(([group, values]) => [...values].map((value) => ({ group, value })));
+
+/** Closes the menu where it is, with no redraw: a redraw would take away whatever was clicked. */
+function closeMenu(): void {
+  openMenu = "";
+  document.querySelector(".desk-menu")?.remove();
+  document.querySelector(".desk-filter[aria-expanded='true']")?.setAttribute("aria-expanded", "false");
+}
+
+function listen(): void {
+  if (listening) return;
+  listening = true;
+  document.addEventListener("click", (ev) => {
+    if (openMenu && !(ev.target as Element).closest(".desk-menu, .desk-filter")) closeMenu();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape" || !openMenu) return;
+    const button = document.querySelector<HTMLElement>(".desk-filter[aria-expanded='true']");
+    closeMenu();
+    button?.focus();
+  });
+  window.addEventListener("hashchange", () => {
+    openMenu = "";
+  });
+}
+
+/** A button the mouse never focuses, so a click leaves no focus ring. The keyboard reaches it as any other. */
+function quietButton(attributes: Record<string, unknown>, ...kids: (Node | string)[]): HTMLElement {
+  return el("button", { type: "button", onmousedown: (ev: Event) => ev.preventDefault(), ...attributes }, ...kids);
+}
+
+function lineIcon(path: string, cls: string): SVGElement {
+  return svg("svg", { class: cls, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" },
+    svg("path", { d: path }));
+}
+
+const dot = (kind: string): HTMLElement => el("i", { class: `desk-dot ${kind}`, "aria-hidden": "true" });
+
+// ---- a card ----
+function card(job: Job): HTMLElement {
+  const now = state(job);
+  const href = jobHref(job.id);
+  return el("article", {
+    class: "desk-card",
+    onclick: (ev: Event) => {
+      if (!(ev.target as Element).closest("a")) location.hash = href;
+    },
+  },
+    el("div", { class: "desk-card-top" },
+      el("span", { text: jobLabel(job) }),
+      el("span", { title: when(job.finished_at ?? job.created_at), text: ago(job.finished_at ?? job.created_at) })),
+    el("a", { class: "desk-card-title", href, "data-focus": `desk:job:${job.id}`, text: job.title }),
+    el("div", { class: "desk-state" }, dot(DOT[now]), job.step === job.status ? now : `${now} · ${job.step}`),  // a finished job's step only repeats its status
+    job.note ? el("p", { class: "desk-note", text: job.note }) : null,
+    el("div", { class: "desk-links" },
+      issueLink(job), prLink(job),
+      job.status === "waiting" ? el("span", { class: "desk-answer", text: "Answer →" }) : null));
+}
+
+// ---- a column ----
+function menu(column: Column, jobs: Job[], rerender: () => void): HTMLElement | null {
+  const groups = column.groups.map((group) => {
+    const picked = chosen(column.id, group.label);
+    const values = [...new Set([...jobs.map(group.of), ...picked])].sort();
+    return { group, picked, values };
+  }).filter((g) => g.values.length > 1 || g.picked.size);
+  if (!groups.length) return null;
+  return el("div", { class: "desk-menu", role: "menu", "aria-label": `Filter ${column.title}` },
+    groups.map(({ group, picked, values }) => el("div", { role: "group", "aria-label": group.label },
+      el("div", { class: "desk-menu-label", text: group.label }),
+      values.map((value) => quietButton({
+        class: "desk-option", role: "menuitemcheckbox", "aria-checked": String(picked.has(value)),
+        "data-focus": `desk:${column.id}:${group.label}:${value}`,
+        onclick: () => {
+          toggle(column.id, group.label, value);
+          rerender();
+        },
+      },
+        lineIcon("M3 8.5l3.5 3.5L13 4.5", "desk-check"),
+        el("span", { text: value }),
+        el("span", { class: "desk-n", text: String(jobs.filter((job) => group.of(job) === value).length) }))))));
+}
+
+function columnNode(column: Column, jobs: Job[], rerender: () => void): HTMLElement {
+  const mine = jobs.filter(column.holds);
+  const at = (job: Job): number => new Date((column.finished && job.finished_at) || job.created_at).getTime();
+  const shown = mine
+    .filter((job) => column.groups.every((group) => {
+      const picked = chosen(column.id, group.label);
+      return !picked.size || picked.has(group.of(job));
+    }))
+    .sort((a, b) => at(b) - at(a));
+  const rows = column.finished && !more.has(column.id) ? shown.slice(0, PAGE) : shown;
+  const picked = ticks(column.id);
+  const list = menu(column, mine, rerender);
+  const open = list !== null && openMenu === column.id;
+  return el("section", { class: "desk-col", "aria-label": column.title },
+    el("div", { class: "desk-col-head" },
+      dot(column.id),
+      el("h2", { text: column.title }),
+      el("span", { class: "desk-n", text: picked.length ? `${shown.length} of ${mine.length}` : String(mine.length) }),
+      list ? quietButton({
+        class: `desk-filter${picked.length ? " on" : ""}`, title: "Filter",
+        "aria-label": `Filter ${column.title}${picked.length ? ", active" : ""}`,
+        "aria-haspopup": "menu", "aria-expanded": String(open), "data-focus": `desk:filter:${column.id}`,
+        onclick: () => {
+          openMenu = open ? "" : column.id;
+          rerender();
+        },
+      }, lineIcon("M2 4.5h12M4.5 8h7M7 11.5h2", "desk-filter-ico")) : null),
+    picked.length ? el("div", { class: "desk-picked" }, picked.map(({ group, value }) => quietButton({
+      "aria-label": `Remove the filter ${value}`, "data-focus": `desk:picked:${column.id}:${value}`,
+      onclick: () => {
+        toggle(column.id, group, value);
+        rerender();
+      },
+    }, `${value} ×`))) : null,
+    open ? list : null,
+    rows.map(card),
+    rows.length ? null : el("p", { class: "desk-empty", text: mine.length ? "Nothing matches." : "No jobs" }),
+    rows.length < shown.length ? quietButton({
+      class: "desk-more", "data-focus": `desk:more:${column.id}`,
+      onclick: () => {
+        more.add(column.id);
+        rerender();
+      },
+    }, `Show ${shown.length - rows.length} more`) : null);
+}
+
+// ---- the toolbar ----
+const trackerOf = (job: Job): string => job.issue?.source ?? "manual";
+
+const PICKS = [
+  { key: "project", label: "Project", all: "all projects", of: (job: Job) => job.project },
+  { key: "pipe", label: "Pipe", all: "all pipes", of: (job: Job) => job.pipe },
+  { key: "tracker", label: "Tracker", all: "all trackers", of: trackerOf },
+] as const;
+
+function matches(job: Job): boolean {
+  const q = top.query.trim().toLowerCase();
+  if (!PICKS.every((pick) => !top[pick.key] || pick.of(job) === top[pick.key])) return false;
+  return !q || [jobLabel(job), issueText(job.issue), job.title, job.step, job.note].some((t) => t.toLowerCase().includes(q));
+}
+
+function toolbar(jobs: Job[], rerender: () => void): HTMLElement {
+  const active = top.query !== "" || PICKS.some((pick) => top[pick.key]) || COLUMNS.some((c) => ticks(c.id).length);
+  return el("div", { class: "desk-tools" },
+    el("label", { class: "tbox-search" }, searchIcon(),
+      el("input", {
+        type: "search", class: "tbox-input", placeholder: "Search jobs", value: top.query, "aria-label": "Search jobs",
+        "data-focus": "desk-search",
+        oninput: (ev: Event) => {
+          top.query = (ev.target as HTMLInputElement).value;
+          rerender();
+        },
+      })),
+    PICKS.map((pick) => {
+      const values = [...new Set([...jobs.map(pick.of), ...(top[pick.key] ? [top[pick.key]] : [])])].sort();
+      if (values.length < 2 && !top[pick.key]) return null;
+      return el("select", {
+        class: "tbox-select", "aria-label": pick.label, title: pick.label, "data-focus": `desk-${pick.key}`,
+        onchange: (ev: Event) => {
+          top[pick.key] = (ev.target as HTMLSelectElement).value;
+          rerender();
+        },
+      }, el("option", { value: "", text: pick.all, selected: !top[pick.key] }),
+      values.map((value) => el("option", { value, text: value, selected: top[pick.key] === value })));
+    }),
+    active ? el("button", {
+      type: "button", class: "btn tbox-clear", text: "Clear",
+      onclick: () => {
+        Object.assign(top, { query: "", project: "", pipe: "", tracker: "" });
+        ticked.clear();
+        rerender();
+      },
+    }) : null);
+}
+
+/** The counts under the title, each with the dot it stands for. */
+function summary(jobs: Job[]): HTMLElement {
+  const count = (test: (job: Job) => boolean): number => jobs.filter(test).length;
+  const parts = [
+    { kind: "busy", n: count((job) => job.working), text: "working now" },
+    { kind: "blocked", n: count((job) => displayStatus(job) === "blocked"), text: "blocked" },
+    { kind: "waiting", n: count((job) => job.status === "waiting"), text: "waiting for a person" },
+  ];
+  return el("div", { class: "desk-summary" },
+    el("span", { text: plural(jobs.length, "job") }),
+    parts.filter((p) => p.n).map((p) => el("span", {}, dot(p.kind), `${p.n} ${p.text}`)));
+}
+
+// ---- the page ----
+export function jobDesk(options: Options): HTMLElement[] {
+  listen();
+  data.beginDraw(options.rerender);
+  const slot = data.listing();
+  const jobs = slot.state === "ready" ? slot.data.jobs.filter((job) => options.inBundle(job.project)) : [];
+  const head = el("div", { class: "head" },
+    el("div", {}, el("h1", { text: "Job desk" }), slot.state === "ready" ? summary(jobs) : null),
+    el("button", { type: "button", class: "btn primary", "data-focus": "desk-new", text: "New job", onclick: () => {
+      data.drafts.job.open = true;
+      location.hash = "#/jobs";
+    } }));
+  const page = (...kids: (HTMLElement | null)[]): HTMLElement[] => [el("div", { class: "desk" }, head, options.problems, kids)];
+  if (slot.state === "loading") return page(el("p", { class: "dim", text: "Loading…" }));
+  if (slot.state === "failed") return page(el("p", { class: "error", text: `Could not load jobs: ${slot.message}` }));
+  const { error } = slot.data;
+  const shown = jobs.filter(matches);
+  return page(
+    error ? el("div", { class: "banner bad", "aria-label": "Jobs database" },
+      el("div", {}, el("strong", { text: "Jobs are not available" }), el("span", { text: ". They are kept in the platform database." })),
+      el("div", { class: "mono wrap dim", text: error })) : null,
+    !error && !slot.data.jobs.length ? el("p", { class: "dim", text: "No jobs yet. Make one with New job, or label an issue of a followed repository." }) : null,
+    jobs.length ? toolbar(jobs, options.rerender) : null,
+    el("div", { class: "desk-board", "data-scroll-key": "desk" }, COLUMNS.map((column) => columnNode(column, shown, options.rerender))));
+}

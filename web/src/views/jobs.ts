@@ -171,7 +171,7 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
   ].filter((node) => node !== null);
 }
 
-/** The statuses that have jobs, with their counts, and Open PRs: the filter the Overview cards open the page with. */
+/** The statuses that have jobs, with their counts, and Open PRs: the filter of the jobs table. */
 function statusChoice(jobs: Job[], options: Options): Choice {
   const value = options.filter === "all" ? "" : options.filter;
   const prs = jobs.filter(openPr).length;
@@ -227,11 +227,4 @@ export function jobsView(route: JobsRoute, options: Options): HTMLElement[] {
   keepTraces([]); // the list reads no run
   noPanel();
   return listView(data.listing(), options);
-}
-
-/** The jobs of every project, for the Overview: the same list the Jobs page shows, kept fresh the same way. */
-export function overviewJobs(rerender: () => void): Job[] {
-  data.beginDraw(rerender);
-  const found = data.listing();
-  return found.state === "ready" ? found.data.jobs : [];
 }

@@ -6,13 +6,13 @@ import type { User } from "../lib/session";
 function SidebarView({ user }: { user: User | null }) {
   return (
     <aside className="side" id="side">
-      <a className="brand" href="#/overview" aria-label="mfactory, overview">
+      <a className="brand" href="#/overview" aria-label="mfactory, Job desk">
         <svg viewBox="0 0 24 24" fill="none" stroke="#5b9cff" strokeWidth="2" aria-hidden="true"><path d="M3 21V10l6 4V10l6 4V4h6v17z"/></svg>
         <span className="brand-name">mfactory</span>
       </a>
       <nav className="nav" aria-label="Views">
         <div className="nav-group">Work</div>
-        <a href="#/overview" data-view="overview" title="Overview"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span className="nav-label">Overview</span><span id="need-count" className="nav-count" hidden>0</span></a>
+        <a href="#/overview" data-view="overview" title="Job desk"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg><span className="nav-label">Job desk</span><span id="need-count" className="nav-count" hidden>0</span></a>
         <a href="#/jobs" data-view="jobs" title="Jobs"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg><span className="nav-label">Jobs</span></a>
         <div className="nav-group">Setup</div>
         <a href="#/projects" data-view="projects" title="Projects"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span className="nav-label">Projects</span></a>

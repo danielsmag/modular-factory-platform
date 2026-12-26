@@ -50,8 +50,14 @@ class MemoryJobStore:
         self._enqueue(job)
         return job
 
+    def _read(self, job: Job) -> Job:
+        """As PostgreSQL's columns read it: ``working`` while a claim has not run out."""
+        held: tuple[str, datetime] | None = self.claims.get(job.id)
+        return replace(job, working=held is not None and held[1] >= self._clock())
+
     def get(self, job_id: int) -> Job | None:
-        return self.rows.get(job_id)
+        job: Job | None = self.rows.get(job_id)
+        return None if job is None else self._read(job)
 
     def jobs(
         self,
@@ -61,7 +67,7 @@ class MemoryJobStore:
         projects: Collection[str] | None = None,
     ) -> list[Job]:
         return [
-            j
+            self._read(j)
             for j in reversed(self.rows.values())
             if project in (None, j.project)
             and status in (None, j.status)
@@ -71,7 +77,7 @@ class MemoryJobStore:
     def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:
         if self.rows[job.id].version != job.version:
             raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
-        self.rows[job.id] = replace(job, version=job.version + 1)
+        self.rows[job.id] = replace(job, version=job.version + 1, working=False)
         self.written.setdefault(job.id, []).extend(files)
         self.due[job.id] = self._clock()
         self.claims.pop(job.id, None)
@@ -121,7 +127,7 @@ class MemoryJobStore:
             ):
                 self.claims[job.id] = (worker, now + timedelta(seconds=lease_seconds))
                 self.rows[job.id] = job = replace(job, attempts=job.attempts + 1)
-                return job
+                return self._read(job)
         return None
 
     def renew(self, job_id: int, worker: str, lease_seconds: float) -> bool:

@@ -71,9 +71,11 @@ def test_two_claims_never_take_one_job(tmp_path: Path) -> None:
     assert taken is not None and (taken.attempts, taken.version) == (1, 1)  # a claim is not a move
     assert second.claim("w2", ("agent",), 60) is None  # w1 holds it
     assert second.renew(created.id, "w2", 60) is False and first.renew(created.id, "w1", 60) is True
+    assert taken.working and second.get(created.id).working  # type: ignore[union-attr]
 
     first.release(created.id, "w1", note="waiting", run_after=datetime.now(UTC) + timedelta(hours=1), attempts=0)
     assert second.claim("w2", ("agent",), 60) is None  # released, but not due for an hour
+    assert not second.get(created.id).working  # type: ignore[union-attr]
     first.release(created.id, "w1", note="", run_after=datetime.now(UTC), attempts=0)  # w1 no longer holds it: nothing
     again: Job | None = second.claim("w2", ("agent",), 0.01)
     assert again is None  # still not due: the last release did nothing

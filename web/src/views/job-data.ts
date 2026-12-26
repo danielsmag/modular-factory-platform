@@ -46,6 +46,8 @@ export type Job = {
   /** Why the job's Jira ticket did not move with it. The job itself goes on. */
   issue_note: string;
   attempts: number;
+  /** A worker holds the job right now. */
+  working: boolean;
   created_at: string;
   finished_at: string | null;
 };
