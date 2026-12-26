@@ -47,12 +47,21 @@ class Viewers:
         """A dependency: who is asking. The router's guard has put the user on the request."""
         user: User | None = getattr(request.state, "user", None)
         if self._people is None or user is None:
-            return Viewer()
+            return Viewer(teams=self._source.project_teams())  # nothing is hidden: the teams are only shown
         try:
             profile = self._people.profile(user)
         except UserStoreError as e:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e)) from None
         return Viewer(Access(user, profile.teams), profile.accounts, self._source.project_teams())
+
+    def members_of(self, team: str) -> list[str]:
+        """The names of a team's members. Empty with sign-in off, for no team, or when it cannot be told."""
+        if self._people is None or not team:
+            return []
+        try:
+            return self._people.team_names(team)
+        except UserStoreError:
+            return []
 
     def unknown_teams(self) -> set[str]:
         """The team ids projects name that no team has. Empty with sign-in off, or when it cannot be told."""

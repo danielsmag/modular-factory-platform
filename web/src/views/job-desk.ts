@@ -7,7 +7,7 @@
 import { el, svg } from "../lib/dom";
 import { ago, plural, when } from "../lib/format";
 import { searchIcon } from "../lib/table-box";
-import { displayStatus, issueLink, issueText, jobLabel, prLink } from "./job-common";
+import { decisionLine, displayStatus, issueLink, issueText, jobLabel, prLink } from "./job-common";
 import * as data from "./job-data";
 import type { Job } from "./job-data";
 import { jobHref } from "./job-route";
@@ -70,7 +70,7 @@ const COLUMNS: Column[] = [
 ];
 
 // ---- what the reader chose ----
-const top = { query: "", project: "", pipe: "", tracker: "" };
+const top = { query: "", team: "", project: "", pipe: "", tracker: "" };
 /** Per column, what is ticked in each group of its menu. */
 const ticked = new Map<string, Map<string, Set<string>>>();
 const more = new Set<string>();
@@ -141,6 +141,9 @@ function card(job: Job): HTMLElement {
     el("a", { class: "desk-card-title", href, "data-focus": `desk:job:${job.id}`, text: job.title }),
     el("div", { class: "desk-state" }, dot(DOT[now]), job.step === job.status ? now : `${now} · ${job.step}`),  // a finished job's step only repeats its status
     job.note ? el("p", { class: "desk-note", text: job.note }) : null,
+    job.team || job.decided ? el("div", { class: "desk-people" },
+      job.team ? el("span", { class: "chip", title: "Team", text: job.team }) : null,
+      job.decided ? decisionLine(job.decided.outcome, job.decided.by, job.decided.by_name) : null) : null,
     el("div", { class: "desk-links" },
       issueLink(job), prLink(job),
       job.status === "waiting" ? el("span", { class: "desk-answer", text: "Answer →" }) : null));
@@ -220,6 +223,7 @@ function columnNode(column: Column, jobs: Job[], rerender: () => void): HTMLElem
 const trackerOf = (job: Job): string => job.issue?.source ?? "manual";
 
 const PICKS = [
+  { key: "team", label: "Team", all: "all teams", of: (job: Job) => job.team },
   { key: "project", label: "Project", all: "all projects", of: (job: Job) => job.project },
   { key: "pipe", label: "Pipe", all: "all pipes", of: (job: Job) => job.pipe },
   { key: "tracker", label: "Tracker", all: "all trackers", of: trackerOf },
@@ -228,7 +232,7 @@ const PICKS = [
 function matches(job: Job): boolean {
   const q = top.query.trim().toLowerCase();
   if (!PICKS.every((pick) => !top[pick.key] || pick.of(job) === top[pick.key])) return false;
-  return !q || [jobLabel(job), issueText(job.issue), job.title, job.step, job.note].some((t) => t.toLowerCase().includes(q));
+  return !q || [jobLabel(job), issueText(job.issue), job.title, job.step, job.note, job.team, job.decided?.by_name ?? ""].some((t) => t.toLowerCase().includes(q));
 }
 
 function toolbar(jobs: Job[], rerender: () => void): HTMLElement {
@@ -244,8 +248,10 @@ function toolbar(jobs: Job[], rerender: () => void): HTMLElement {
         },
       })),
     PICKS.map((pick) => {
-      const values = [...new Set([...jobs.map(pick.of), ...(top[pick.key] ? [top[pick.key]] : [])])].sort();
-      if (values.length < 2 && !top[pick.key]) return null;
+      const values = [...new Set([...jobs.map(pick.of), ...(top[pick.key] ? [top[pick.key]] : [])])].filter(Boolean).sort();
+      // A team is worth picking when it sets some jobs apart, even with one team: the others have none.
+      const apart = values.length > 1 || (pick.key === "team" && values.length === 1 && jobs.some((job) => !job.team));
+      if (!apart && !top[pick.key]) return null;
       return el("select", {
         class: "tbox-select", "aria-label": pick.label, title: pick.label, "data-focus": `desk-${pick.key}`,
         onchange: (ev: Event) => {
@@ -258,7 +264,7 @@ function toolbar(jobs: Job[], rerender: () => void): HTMLElement {
     active ? el("button", {
       type: "button", class: "btn tbox-clear", text: "Clear",
       onclick: () => {
-        Object.assign(top, { query: "", project: "", pipe: "", tracker: "" });
+        Object.assign(top, { query: "", team: "", project: "", pipe: "", tracker: "" });
         ticked.clear();
         rerender();
       },

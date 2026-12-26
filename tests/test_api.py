@@ -31,6 +31,9 @@ class FakeSource:
     def file(self, project: str, path: str) -> bytes | None:
         return None
 
+    def project_teams(self) -> None:
+        return None
+
 
 def make_client(host: str = "127.0.0.1", source: DashboardSource | None = None, version: str = "1.2.3") -> TestClient:
     container = Container(env={})
@@ -431,3 +434,12 @@ def test_a_user_sees_and_answers_only_their_teams_jobs(tmp_path: Path) -> None:
     assert moved["may_answer"] is False  # the job now waits for its author
     assert member.post("/api/v1/jobs/1/outcome", json={"step": moved["step"], "outcome": "ANSWER"}).status_code == 403
     assert member.post("/api/v1/connections", json={"conn_id": "x", "conn_type": "http"}).status_code == 403
+
+    # The list says whose team a job is, and who approved or rejected it last.
+    rejected = admin.post("/api/v1/jobs/1/outcome", json={"step": moved["step"], "outcome": "REJECT"}).json()
+    listed = member.get("/api/v1/jobs").json()["jobs"][0]
+    assert (listed["team"], listed["decided"]) == (
+        "web",
+        {"outcome": "REJECT", "step": moved["step"], "by": "user:admin", "by_name": "Administrator"},
+    )
+    assert rejected["status"] == "rejected"

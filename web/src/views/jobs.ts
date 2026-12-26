@@ -10,7 +10,7 @@ import { noPanel } from "../lib/side-panel";
 import { tableBox } from "../lib/table-box";
 import type { Choice } from "../lib/table-box";
 import { keepTraces } from "../lib/trace-view";
-import { BLOCKED, STATUS, displayStatus, failure, field, issueLink, issueText, jobLabel, look, notice, prLink, statusPill } from "./job-common";
+import { BLOCKED, STATUS, decisionLine, deciderName, displayStatus, failure, field, issueLink, issueText, jobLabel, look, notice, prLink, statusPill } from "./job-common";
 import type { Shown } from "./job-common";
 import * as data from "./job-data";
 import type { Job, Listing, ProjectChoice, Slot, Status } from "./job-data";
@@ -137,26 +137,30 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
       " ", issueLink(job), " ", prLink(job),
       job.note ? el("div", { class: "dim job-note", text: job.note }) : null),
     el("td", { class: "mono", text: job.project }),
+    el("td", { class: "mono", text: job.team || "-" }),
     el("td", { class: "mono", text: job.pipe }),
     el("td", { class: "mono", text: job.step }),
     el("td", {}, statusPill(job)),
+    el("td", { class: "nowrap" }, (job.decided && decisionLine(job.decided.outcome, job.decided.by, job.decided.by_name)) ?? "-"),
     el("td", { class: "dim", title: when(job.created_at), text: ago(job.created_at) })));
   const table = tableBox<Job>({
     id: "jobs",
     title: "Jobs",
     items: jobs,
-    text: (job) => `${jobLabel(job)} ${issueText(job.issue)} ${job.title} ${job.note ?? ""}`,
+    text: (job) => `${jobLabel(job)} ${issueText(job.issue)} ${job.title} ${job.note ?? ""} ${job.team} ${job.decided?.by_name ?? ""}`,
     picks: [
+      { key: "team", label: "Team", all: "all teams", values: (job) => (job.team ? [job.team] : []) },
       { key: "project", label: "Project", all: "all projects", values: (job) => [job.project] },
       { key: "pipe", label: "Pipe", all: "all pipes", values: (job) => [job.pipe] },
       { key: "step", label: "Step", all: "all steps", values: (job) => [job.step] },
+      { key: "decider", label: "Decided by", all: "anyone", values: (job) => (job.decided ? [deciderName(job.decided.by, job.decided.by_name)] : []) },
     ],
     choice: statusChoice(jobs, options),
     paged: true,
     keep: (job) => (pick === "all" || (pick === "prs" ? openPr(job) : displayStatus(job) === pick)) && rowMatches(job, options.query),
     empty: slot.data.jobs.length ? "No job in this bundle." : "No jobs yet. Make one with New job.",
     table: (shown) => el("div", { class: "scroll" }, el("table", { class: "jobs jobs-table" },
-      el("thead", {}, el("tr", {}, ["Job", "Project", "Pipe", "Step", "Status", "Made"].map((t) => el("th", { scope: "col", text: t })))),
+      el("thead", {}, el("tr", {}, ["Job", "Project", "Team", "Pipe", "Step", "Status", "Decided", "Made"].map((t) => el("th", { scope: "col", text: t })))),
       el("tbody", {}, rows(shown)))),
     rerender: options.rerender,
   });

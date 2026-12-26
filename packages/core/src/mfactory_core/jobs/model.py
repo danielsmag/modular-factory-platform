@@ -19,6 +19,10 @@ type IssueSource = Literal["github", "jira"]
 """The tracker a job's issue or ticket is in."""
 
 OPEN_STATUSES: Final[frozenset[str]] = frozenset({"running", "waiting"})
+DECISIONS: Final[tuple[str, ...]] = ("APPROVE", "REJECT")
+"""The outcomes by which a person approves or turns down what a job made."""
+_PEOPLE: Final[tuple[str, ...]] = ("user:", "github:", "jira:")
+"""What ``HistoryEntry.by`` starts with when the platform knows a person moved the job."""
 END_STEP_TYPE: Final = "end"
 """The ``step_type`` of a finished job: its ``step`` is the end state it reached."""
 
@@ -57,6 +61,11 @@ class HistoryEntry:
     """The tokens the step's agent used, when an agent ended the step."""
     by_name: str = ""
     """The name to show for ``by``, when ``by`` is an id nobody reads (``jira:5b10a``). Empty: show ``by``."""
+
+    @property
+    def is_decision(self) -> bool:
+        """A person approved or rejected."""
+        return self.outcome in DECISIONS and (self.by or "").startswith(_PEOPLE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +141,11 @@ class Job:
     @property
     def open(self) -> bool:
         return self.status in OPEN_STATUSES
+
+    @property
+    def decisions(self) -> tuple[HistoryEntry, ...]:
+        """Every approval and rejection a person gave, the oldest first."""
+        return tuple(entry for entry in self.history if entry.is_decision)
 
 
 @dataclass(frozen=True, slots=True)

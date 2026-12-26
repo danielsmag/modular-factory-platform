@@ -140,7 +140,8 @@ def jobs_router(jobs: JobService, viewers: Viewers, hub: TraceHub | None = None)
             return {"jobs": [], "error": jobs.error}
         try:
             found: list[Job] = jobs.jobs(project, status, limit, viewer.projects())
-            return {"jobs": [jobs.summary(job) for job in found], "error": None}
+            rows: list[dict[str, Any]] = [jobs.summary(job) | {"team": viewer.team_of(job.project)} for job in found]
+            return {"jobs": rows, "error": None}
         except JobStoreError as e:
             return {"jobs": [], "error": str(e)}
 

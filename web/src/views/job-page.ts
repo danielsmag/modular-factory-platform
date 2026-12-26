@@ -93,7 +93,9 @@ function summaryLine(job: JobDetail, visits: Visit[]): HTMLElement {
   const pull = prLink(job);
   const spent = job.runs.reduce((sum, r) => sum + tokenTotal(r.usage), 0) || job.history.reduce((sum, h) => sum + tokenTotal(h.usage), 0);
   return el("p", { class: "sub job-meta" },
-    el("span", { class: "mono", text: jobLabel(job) }), " · pipe ", el("span", { class: "mono", text: job.pipe }),
+    el("span", { class: "mono", text: jobLabel(job) }),
+    job.team ? [" · team ", el("span", { class: "mono", text: job.team })] : null,
+    " · pipe ", el("span", { class: "mono", text: job.pipe }),
     " · at ", el("span", { class: "mono", text: job.step }),
     " · ", job.finished_at ? `took ${between(job.created_at, job.finished_at)}` : ["running for ", liveSince(job.created_at)],
     ` · made ${ago(job.created_at)}`,

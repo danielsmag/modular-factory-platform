@@ -7,7 +7,7 @@ import { ago, between, tokensShort, usd, when } from "../lib/format";
 import { mdMode, mdModeBar, mdPreview } from "../lib/markdown-view";
 import { sidePanel } from "../lib/side-panel";
 import { traceView } from "../lib/trace-view";
-import { byText, byPerson, issueAuthor, issueName, statusPill, tokenTotal } from "./job-common";
+import { byText, byPerson, decisionLine, issueAuthor, issueName, statusPill, tokenTotal } from "./job-common";
 import type { GraphStep, JobDetail } from "./job-data";
 import { filesOf, stepFiles } from "./job-files";
 import { replyPanel } from "./job-reply";
@@ -170,6 +170,7 @@ export function stepPanel(job: JobDetail, panel: StepPanel, visits: Visit[], dep
       el("h2", { class: "sp-name", text: panel.step }),
       step ? el("span", { class: "chip", text: step.type }) : null,
       visitPill(visit?.state ?? null),
+      visit?.entry ? decisionLine(visit.entry.outcome, visit.entry.by, visit.entry.by_name) : null,
       picker(job, panel.step, mine, visit, current),
     ],
     body: [
