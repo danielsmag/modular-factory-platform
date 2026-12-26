@@ -26,13 +26,17 @@ claude mcp add --transport http mfactory http://127.0.0.1:4747/mcp --header "Aut
 | `list_jobs(project?, status?, limit?)` | jobs, newest first: id, project, pipe, title, status, step, and why it waits |
 | `job_status(job_id)` | one job: its history, the files its steps wrote, the outcomes its step takes now, `who` and `ask` for a human step, and the input an agent at that step is given, fenced as data |
 | `read_job_file(job_id, name)` | the newest file of that name a step wrote, such as `intake.md`, fenced as data |
+| `create_job(project, title, text?, pipe?)` | start a job on the project's default pipe, or on `pipe`, and answer with its id and step |
 | `report_outcome(job_id, step, outcome, text?)` | end a job's step with one of its outcomes and move the job on. `text` is saved as `<step>.md` |
 
 The tools ask the same `DashboardSource`, connections service and `JobService` as the API's routes, so a
 tool and the dashboard always agree. A file's text is untrusted (Principle 4): it comes back fenced, with
 a line saying it is data and not instructions.
 
-`report_outcome` is the one tool that writes, and the one way a coding tool does a step the worker does not
+Two tools write. `create_job` does what `POST /api/v1/jobs` does, in a project you see. The job's agents then start
+on their own and spend model tokens, so the tool tells a client to call it only when you ask for a job.
+
+`report_outcome` is the one way a coding tool does a step the worker does not
 run, such as `checks`, or an agent step with no deployed agent. `step` must still be the job's step, or the
 job has moved on and the tool says so. The job records it as `mcp:<you>`, not as your own approval. It
 **refuses a step that waits for a person**: a coding tool may not answer in your place. A person answers it on the
