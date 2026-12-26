@@ -495,6 +495,13 @@ def test_a_job_desk_opens_its_projects_to_who_is_on_it(tmp_path: Path) -> None:
     assert (listed["name"], listed["manage"]) == ("Money", False)
     assert [j["project"] for j in member.get(f"/api/v1/jobs?desk={desk['id']}").json()["jobs"]] == ["bank"]
     assert lead.get(f"/api/v1/jobs?desk={desk['id']}").status_code == 404
+    # A job goes to someone who sees its project, and they find it across every desk.
+    assert member.put("/api/v1/jobs/1/assignee", json={"username": "dana"}).status_code == 409
+    given = admin.put("/api/v1/jobs/1/assignee", json={"username": "noa"}).json()
+    assert (given["assignee"], given["assignee_name"], given["version"]) == ("noa", "Noa", 1)
+    assert [j["id"] for j in member.get("/api/v1/jobs?assignee=me").json()["jobs"]] == [1]
+    assert admin.get("/api/v1/jobs?assignee=me").json()["jobs"] == []
+
     moved = member.post("/api/v1/jobs/1/outcome", json={"step": "intake", "outcome": "ACCEPT"})
     assert moved.status_code == 200 and moved.json()["history"][0]["by"] == "user:noa"
 

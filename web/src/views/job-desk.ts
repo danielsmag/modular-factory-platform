@@ -1,7 +1,9 @@
 // Job desk, the home page: jobs as cards on a board, in a column by their status.
 //
-// A desk is some projects a user is on (see desks.ts); the organization's admin also has "All jobs". The address
-// says which is open (#/overview/<id> or #/overview/all), and the browser remembers the last one.
+// A desk is some projects a user is on (see desks.ts); the organization's admin also has "All jobs", and everyone
+// signed in has "Assigned to me", which is their jobs from every desk. The address says which is open
+// (#/overview/<id>, /all or /mine), and the browser remembers the last one. Who manages a desk adds and removes its
+// users here.
 //
 // Nothing is dragged: a worker or a person's answer moves a job, and the card moves at the next refresh. A dot says
 // what a job is doing, and only the dot of a job a worker holds right now blinks.
@@ -11,10 +13,10 @@ import { el, svg } from "../lib/dom";
 import { ago, plural, when } from "../lib/format";
 import type { User } from "../lib/session";
 import { searchIcon } from "../lib/table-box";
-import { decisionLine, displayStatus, issueLink, issueText, jobLabel, prLink } from "./job-common";
+import { decisionLine, displayStatus, failure, issueLink, issueText, jobLabel, prLink } from "./job-common";
 import * as data from "./job-data";
 import type { Job } from "./job-data";
-import type { Desk } from "./desks";
+import type { Desk, DeskListing } from "./desks";
 import { jobHref } from "./job-route";
 
 type Options = {
@@ -29,6 +31,9 @@ type Options = {
 type Choice = { key: string; name: string; desk: Desk | null };
 
 const ALL: Choice = { key: "all", name: "All jobs", desk: null };
+const MINE: Choice = { key: "mine", name: "Assigned to me", desk: null };
+/** The assignee filter's value for a job nobody has. No username starts with a dash. */
+const NOBODY = "-";
 const DESK_KEY = "mfactory.desk";
 
 /** One way a column's cards differ, offered in its filter menu. */
@@ -81,7 +86,9 @@ const COLUMNS: Column[] = [
 ];
 
 // ---- what the reader chose ----
-const top = { query: "", team: "", project: "", pipe: "", tracker: "" };
+const top = { query: "", team: "", project: "", pipe: "", tracker: "", assignee: "" };
+/** The desk whose users are shown, by its key. */
+let peopleOf = "";
 /** Per column, what is ticked in each group of its menu. */
 const ticked = new Map<string, Map<string, Set<string>>>();
 const more = new Set<string>();
@@ -152,7 +159,8 @@ function card(job: Job): HTMLElement {
     el("a", { class: "desk-card-title", href, "data-focus": `desk:job:${job.id}`, text: job.title }),
     el("div", { class: "desk-state" }, dot(DOT[now]), job.step === job.status ? now : `${now} · ${job.step}`),  // a finished job's step only repeats its status
     job.note ? el("p", { class: "desk-note", text: job.note }) : null,
-    job.team || job.decided ? el("div", { class: "desk-people" },
+    job.assignee || job.team || job.decided ? el("div", { class: "desk-people" },
+      job.assignee ? el("span", { class: "chip assignee", title: "Assignee", text: job.assignee_name }) : null,
       job.team ? el("span", { class: "chip", title: "Team", text: job.team }) : null,
       job.decided ? decisionLine(job.decided.outcome, job.decided.by, job.decided.by_name) : null) : null,
     el("div", { class: "desk-links" },
@@ -262,7 +270,7 @@ function chooseDesk(choices: Choice[]): Choice | null {
 }
 
 function deskPicker(choices: Choice[], chosen: Choice | null): HTMLElement | null {
-  if (!chosen || (chosen.desk === null && choices.length === 1)) return null;
+  if (!chosen || (chosen === ALL && choices.length === 1)) return null;
   if (choices.length === 1) return el("span", { class: "desk-one", text: chosen.name });
   return el("select", {
     class: "tbox-select", "aria-label": "Desk", title: "Desk", "data-focus": "desk-pick",
@@ -274,7 +282,7 @@ function deskPicker(choices: Choice[], chosen: Choice | null): HTMLElement | nul
 
 // ---- the toolbar ----
 function clearFilters(): void {
-  Object.assign(top, { query: "", team: "", project: "", pipe: "", tracker: "" });
+  Object.assign(top, { query: "", team: "", project: "", pipe: "", tracker: "", assignee: "" });
   ticked.clear();
 }
 
@@ -290,11 +298,26 @@ const PICKS = [
 function matches(job: Job): boolean {
   const q = top.query.trim().toLowerCase();
   if (!PICKS.every((pick) => !top[pick.key] || pick.of(job) === top[pick.key])) return false;
-  return !q || [jobLabel(job), issueText(job.issue), job.title, job.step, job.note, job.team, job.decided?.by_name ?? ""].some((t) => t.toLowerCase().includes(q));
+  if (top.assignee && (job.assignee || NOBODY) !== top.assignee) return false;
+  return !q || [jobLabel(job), issueText(job.issue), job.title, job.step, job.note, job.team, job.assignee_name, job.decided?.by_name ?? ""].some((t) => t.toLowerCase().includes(q));
 }
 
-function toolbar(jobs: Job[], rerender: () => void): HTMLElement {
-  const active = top.query !== "" || PICKS.some((pick) => top[pick.key]) || COLUMNS.some((c) => ticks(c.id).length);
+function assigneePick(jobs: Job[], me: string, rerender: () => void): HTMLElement {
+  const others = new Map(jobs.filter((j) => j.assignee && j.assignee !== me).map((j) => [j.assignee, j.assignee_name]));
+  if (top.assignee && ![me, NOBODY].includes(top.assignee) && !others.has(top.assignee)) others.set(top.assignee, top.assignee);
+  const options = [["", "anyone"], [me, "assigned to me"], [NOBODY, "unassigned"], ...[...others].sort((a, b) => a[1].localeCompare(b[1]))];
+  return el("select", {
+    class: "tbox-select", "aria-label": "Assignee", title: "Assignee", "data-focus": "desk-assignee",
+    onchange: (ev: Event) => {
+      top.assignee = (ev.target as HTMLSelectElement).value;
+      rerender();
+    },
+  }, options.map(([value, text]) => el("option", { value, text, selected: top.assignee === value })));
+}
+
+/** `me` is null where the assignee is no choice: without sign-in, and on "Assigned to me". */
+function toolbar(jobs: Job[], me: string | null, rerender: () => void): HTMLElement {
+  const active = top.query !== "" || top.assignee !== "" || PICKS.some((pick) => top[pick.key]) || COLUMNS.some((c) => ticks(c.id).length);
   return el("div", { class: "desk-tools" },
     el("label", { class: "tbox-search" }, searchIcon(),
       el("input", {
@@ -305,6 +328,7 @@ function toolbar(jobs: Job[], rerender: () => void): HTMLElement {
           rerender();
         },
       })),
+    me === null ? null : assigneePick(jobs, me, rerender),
     PICKS.map((pick) => {
       const values = [...new Set([...jobs.map(pick.of), ...(top[pick.key] ? [top[pick.key]] : [])])].filter(Boolean).sort();
       // A team is worth picking when it sets some jobs apart, even with one team: the others have none.
@@ -341,6 +365,30 @@ function summary(jobs: Job[]): HTMLElement {
     parts.filter((p) => p.n).map((p) => el("span", {}, dot(p.kind), `${p.n} ${p.text}`)));
 }
 
+// ---- who is on the desk ----
+function peoplePanel(desk: Desk, choices: DeskListing["choices"]): HTMLElement {
+  const sending = data.pendingOf(`desk:${desk.id}`)?.state === "sending";
+  const names = new Map(choices.people.map((p) => [p.username, p.name]));
+  const left = choices.people.filter((p) => !desk.users.includes(p.username));
+  const chip = (username: string): HTMLElement => {
+    const name = names.get(username) ?? username;
+    return desk.manage
+      ? el("button", {
+        type: "button", class: "chip", disabled: sending, "aria-label": `Remove ${name}`, text: `${name} ×`,
+        onclick: () => void data.setDeskUsers(desk, desk.users.filter((u) => u !== username)),
+      })
+      : el("span", { class: "chip", text: name });
+  };
+  return el("section", { class: "panel desk-members", "aria-label": "People on the desk" },
+    el("div", { class: "desk-chips" }, desk.users.length ? desk.users.map(chip) : el("span", { class: "dim", text: "No users by name." })),
+    desk.teams.length ? el("div", { class: "dim", text: `Also the members of: ${desk.teams.join(", ")}` }) : null,
+    desk.manage ? el("select", {
+      class: "tbox-select", "aria-label": "Add a user", "data-focus": "desk-add-user", disabled: sending || !left.length,
+      onchange: (ev: Event) => void data.setDeskUsers(desk, [...desk.users, (ev.target as HTMLSelectElement).value]),
+    }, el("option", { value: "", text: "Add a user", disabled: true, selected: true }),
+    left.map((p) => el("option", { value: p.username, text: `${p.name} (${p.username})` }))) : null);
+}
+
 // ---- the page ----
 export function jobDesk(options: Options): HTMLElement[] {
   listen();
@@ -348,18 +396,31 @@ export function jobDesk(options: Options): HTMLElement[] {
   const signedIn = options.user !== null;
   const listed = signedIn ? data.desks() : null;
   const own: Choice[] = listed?.state === "ready" ? listed.data.desks.map((desk) => ({ key: String(desk.id), name: desk.name, desk })) : [];
-  const choices = !signedIn || options.user?.org_admin ? [ALL, ...own] : own;
+  const first = !signedIn || options.user?.org_admin ? [ALL, ...own] : own;
+  const choices = signedIn ? [...first, MINE] : first;
   const chosen = listed?.state === "loading" ? null : chooseDesk(choices);
-  const slot = chosen ? data.listing(chosen.desk?.id ?? null) : null;
+  const slot = chosen ? data.listing(chosen === MINE ? "mine" : chosen.desk?.id ?? null) : null;
   const jobs = slot?.state === "ready" ? slot.data.jobs : [];
   const head = el("div", { class: "head" },
     el("div", {}, el("div", { class: "desk-title" }, el("h1", { text: "Job desk" }), deskPicker(choices, chosen)),
       slot?.state === "ready" ? summary(jobs) : null),
-    el("button", { type: "button", class: "btn primary", "data-focus": "desk-new", text: "New job", onclick: () => {
+    el("div", { class: "job-actions" },
+      chosen?.desk ? el("button", {
+        type: "button", class: "btn", "data-focus": "desk-people", "aria-expanded": String(peopleOf === chosen.key), text: "People",
+        onclick: () => {
+          peopleOf = peopleOf === chosen.key ? "" : chosen.key;
+          options.rerender();
+        },
+      }) : null,
+      el("button", { type: "button", class: "btn primary", "data-focus": "desk-new", text: "New job", onclick: () => {
       data.drafts.job.open = true;
       location.hash = "#/jobs";
-    } }));
-  const page = (...kids: (HTMLElement | null)[]): HTMLElement[] => [el("div", { class: "desk" }, head, options.problems, kids)];
+    } })));
+  const desk = chosen?.desk ?? null;
+  const people = desk && peopleOf === chosen?.key && listed?.state === "ready"
+    ? [failure(`desk:${desk.id}`, "The desk was not changed"), peoplePanel(desk, listed.data.choices)]
+    : [];
+  const page = (...kids: (HTMLElement | null)[]): HTMLElement[] => [el("div", { class: "desk" }, head, options.problems, people, kids)];
   const note = (...kids: (Node | string)[]): HTMLElement => el("p", { class: "dim" }, ...kids);
   if (listed?.state === "failed") return page(el("p", { class: "error", text: `Could not load your desks: ${listed.message}` }));
   if (listed?.state === "loading") return page(note("Loading…"));
@@ -378,7 +439,8 @@ export function jobDesk(options: Options): HTMLElement[] {
     error ? el("div", { class: "banner bad", "aria-label": "Jobs database" },
       el("div", {}, el("strong", { text: "Jobs are not available" }), el("span", { text: ". They are kept in the platform database." })),
       el("div", { class: "mono wrap dim", text: error })) : null,
-    !error && !jobs.length ? note(chosen.desk ? "No jobs on this desk yet." : "No jobs yet. Make one with New job, or label an issue of a followed repository.") : null,
-    jobs.length ? toolbar(jobs, options.rerender) : null,
+    chosen === MINE && choices.length === 1 ? note("You are on no job desk yet. An admin adds you to one.") : null,
+    !error && !jobs.length ? note(chosen === MINE ? "Nothing is assigned to you." : chosen.desk ? "No jobs on this desk yet." : "No jobs yet. Make one with New job, or label an issue of a followed repository.") : null,
+    jobs.length ? toolbar(jobs, chosen === MINE ? null : options.user?.username ?? null, options.rerender) : null,
     el("div", { class: "desk-board", "data-scroll-key": "desk" }, COLUMNS.map((column) => columnNode(column, shown, options.rerender))));
 }

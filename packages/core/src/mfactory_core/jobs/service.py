@@ -64,9 +64,16 @@ class JobService:
         status: str | None = None,
         limit: int = 100,
         projects: Collection[str] | None = None,
+        assignee: str | None = None,
     ) -> list[Job]:
-        """The newest jobs. ``projects`` keeps only those projects' jobs."""
-        return self.store.jobs(project, status, limit, projects)
+        """The newest jobs. ``projects`` keeps only those projects' jobs, ``assignee`` only that user's."""
+        return self.store.jobs(project, status, limit, projects, assignee)
+
+    def assign(self, job_id: int, username: str) -> Job:
+        """Assign the job to a user, or with "" to nobody. Who may be assigned is the caller's to check."""
+        self.get(job_id)  # raises for a job that is not there
+        self.store.assign(job_id, username)
+        return self.get(job_id)
 
     def files(self, job_id: int) -> list[JobFile]:
         return self.store.files(job_id)
@@ -160,6 +167,7 @@ class JobService:
             "note": job.note,
             "issue_note": job.issue_note,
             "attempts": job.attempts,
+            "assignee": job.assignee,
             "working": job.working,
             "decided": None
             if decided is None

@@ -59,12 +59,16 @@ class MemoryJobStore:
         job: Job | None = self.rows.get(job_id)
         return None if job is None else self._read(job)
 
+    def assign(self, job_id: int, username: str) -> None:
+        self.rows[job_id] = replace(self.rows[job_id], assignee=username)
+
     def jobs(
         self,
         project: str | None = None,
         status: str | None = None,
         limit: int = 100,
         projects: Collection[str] | None = None,
+        assignee: str | None = None,
     ) -> list[Job]:
         return [
             self._read(j)
@@ -72,6 +76,7 @@ class MemoryJobStore:
             if project in (None, j.project)
             and status in (None, j.status)
             and (projects is None or j.project in projects)
+            and assignee in (None, j.assignee)
         ]
 
     def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:

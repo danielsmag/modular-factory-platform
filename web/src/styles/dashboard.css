@@ -877,6 +877,8 @@ table.logs-table td.detail { overflow-wrap: anywhere; }
 .desk-one { color: var(--text-2); }
 .desk-picker { display: grid; gap: 6px; align-content: start; }
 .desk-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.desk-members { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.chip.assignee { color: var(--text); font-weight: 600; }
 button.chip { cursor: pointer; }
 button.chip:hover { border-color: var(--accent); }
 .desk-summary { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; color: var(--text-2); font-size: var(--fs-meta); }

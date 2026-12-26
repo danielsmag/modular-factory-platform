@@ -36,6 +36,7 @@ it costs.
 - [0018-no-bundles.md](0018-no-bundles.md): bundles are gone; a project names its own connections
 - [0019-job-desks.md](0019-job-desks.md): a job desk is some projects shared with users and teams, who see and answer
   their jobs
+- [0020-job-assignees.md](0020-job-assignees.md): a job is assigned to one user, who finds it across every desk
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

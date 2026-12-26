@@ -54,7 +54,7 @@ OUTBOX_TABLE: Final = "mfactory_job_outbox"
 _COLUMNS: Final = (
     "id, project, pipe, pipe_digest, pipe_declaration, title, text, status, step, step_type, created_at, "
     "taken, history, attempts, note, version, finished_at, number, issue_source, issue_key, issue_url, "
-    "issue_author, issue_author_name, branch, head_sha, pr_number, pr_url, issue_note, "
+    "issue_author, issue_author_name, branch, head_sha, pr_number, pr_url, issue_note, assignee, "
     "COALESCE(claimed_until >= now(), false)"
 )
 _LIMIT: Final = 500
@@ -83,8 +83,13 @@ class JobStore(Protocol):
         status: str | None = None,
         limit: int = 100,
         projects: Collection[str] | None = None,
+        assignee: str | None = None,
     ) -> list[Job]:
-        """Newest first, of one project or all, in one status or any."""
+        """Newest first, of one project or all, in one status or any, assigned to one user or whoever."""
+        ...
+
+    def assign(self, job_id: int, username: str) -> None:
+        """Assign the job to the user, or with "" to nobody. Not a move: ``version`` and any claim stay."""
         ...
 
     def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:
@@ -228,7 +233,8 @@ def history_from_json(rows: Sequence[Mapping[str, Any]]) -> tuple[HistoryEntry, 
 def _job(row: Sequence[Any]) -> Job:
     values: list[Any] = list(row)
     values[12] = history_from_json(values[12])  # history
-    number, source, key, url, author, author_name, branch, head_sha, pr_number, pr_url, note, working = values[17:]
+    number, source, key, url, author, author_name = values[17:23]
+    branch, head_sha, pr_number, pr_url, note, assignee, working = values[23:]
     issue: IssueRef | None = None if key is None else IssueRef(key, url, author, source, author_name)
     return Job(
         *values[:17],
@@ -239,6 +245,7 @@ def _job(row: Sequence[Any]) -> Job:
         pr_number=pr_number,
         pr_url=pr_url,
         issue_note=note,
+        assignee=assignee,
         working=working,
     )
 
@@ -331,6 +338,7 @@ class PostgresJobStore:
         status: str | None = None,
         limit: int = 100,
         projects: Collection[str] | None = None,
+        assignee: str | None = None,
     ) -> list[Job]:
         where: list[str] = []
         arguments: list[Any] = []
@@ -343,6 +351,9 @@ class PostgresJobStore:
         if projects is not None:
             where.append("project = ANY(%s)")
             arguments.append(list(projects))
+        if assignee is not None:
+            where.append("assignee = %s")
+            arguments.append(assignee)
         clause: str = f"WHERE {' AND '.join(where)}" if where else ""
         with self._db() as db:
             rows = db.execute(
@@ -350,6 +361,10 @@ class PostgresJobStore:
                 (*arguments, min(limit, _LIMIT)),
             ).fetchall()
         return [_job(row) for row in rows]
+
+    def assign(self, job_id: int, username: str) -> None:
+        with self._db() as db:
+            db.execute(f"UPDATE {JOBS_TABLE} SET assignee = %s WHERE id = %s", (username, job_id))
 
     def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:
         with self._db() as db:
