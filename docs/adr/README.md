@@ -34,6 +34,8 @@ it costs.
 - [0016-issue-authors.md](0016-issue-authors.md): whose issues become jobs, and who a question mentions
 - [0017-api-tokens.md](0017-api-tokens.md): scripts and MCP clients sign in with a user's API token
 - [0018-no-bundles.md](0018-no-bundles.md): bundles are gone; a project names its own connections
+- [0019-job-desks.md](0019-job-desks.md): a job desk is some projects shared with users and teams, who see and answer
+  their jobs
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

@@ -50,3 +50,18 @@ class Member:
     user: User
     admin: bool = False
     """A team's admin adds and removes its members."""
+
+
+@dataclass(frozen=True, slots=True)
+class Desk:
+    """A job desk: some projects, and who is on it. Being on a desk opens its projects as being in their team does."""
+
+    id: int
+    name: str
+    made_by: int | None = None
+    """The id of the user who made it. None once that user is removed."""
+    projects: tuple[str, ...] = ()
+    teams: tuple[str, ...] = ()
+    """The slugs of the teams on the desk."""
+    users: tuple[str, ...] = ()
+    """The usernames of the people on the desk by name."""

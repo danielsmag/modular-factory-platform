@@ -27,7 +27,7 @@ class Viewer:
         if self.access is None or self.access.user.org_admin or self.teams is None:
             return True
         # A project the home no longer has may have been any team's: only the organization's admin sees it.
-        return project in self.teams and self.access.sees(self.teams[project])
+        return project in self.teams and self.access.sees(self.teams[project], project)
 
     def projects(self) -> list[str] | None:
         """The only projects whose jobs show, or None for all of them."""

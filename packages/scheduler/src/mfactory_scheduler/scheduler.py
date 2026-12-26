@@ -579,7 +579,9 @@ class Scheduler:
         if self._people is None:
             return source.may_command(subscription, author)
         access: Access | None = self._people.access_of_account(source.name, author)
-        return access is not None and access.may_answer(("maintainer",), subscription.team, author=False)
+        if access is None:
+            return False
+        return access.may_answer(("maintainer",), subscription.team, subscription.name, author=False)
 
     def _refusal(self, subscription: Subscription, source: TicketSource) -> str:
         return (
@@ -618,7 +620,7 @@ def _answerers(subscription: Subscription) -> str:
     """Who may answer a maintainer's step of the project, as a comment names them."""
     if not subscription.team:
         return "a user of the platform"
-    return f"a member of team `{subscription.team}` or an organization admin"
+    return f"a member of team `{subscription.team}`, someone on a job desk with this project or an organization admin"
 
 
 def _after(replies: list[Reply], asked: Asked) -> list[Reply]:

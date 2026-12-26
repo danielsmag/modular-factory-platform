@@ -3,7 +3,7 @@
 from fastapi import HTTPException, Request, status
 
 from mfactory_core import DashboardSource
-from mfactory_core.users import Access, People, User, UserStoreError, Viewer
+from mfactory_core.users import People, User, UserStoreError, Viewer
 
 
 class Viewers:
@@ -22,8 +22,8 @@ class Viewers:
         """What ``user`` sees. None, or sign-in off: everything. Raises UserStoreError."""
         if self._people is None or user is None:
             return Viewer(teams=self._source.project_teams())  # nothing is hidden: the teams are only shown
-        profile = self._people.profile(user)
-        return Viewer(Access(user, profile.teams), profile.accounts, self._source.project_teams())
+        access = self._people.access(user)
+        return Viewer(access, self._people.profile(user).accounts, self._source.project_teams())
 
     def members_of(self, team: str) -> list[str]:
         """The names of a team's members. Empty with sign-in off, for no team, or when it cannot be told."""

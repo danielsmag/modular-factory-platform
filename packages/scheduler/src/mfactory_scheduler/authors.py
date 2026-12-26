@@ -25,7 +25,7 @@ class AuthorGate:
     def allows(self, subscription: Subscription, source: TicketSource, ticket: Ticket) -> bool:
         """Whether the issue may become a job now. When not, the issue is told why, once. Raises FactoryError."""
         access: Access | None = self._people.access_of_account(source.name, ticket.ref.author)
-        if access is not None and (self._authors == "users" or access.sees(subscription.team)):
+        if access is not None and (self._authors == "users" or access.sees(subscription.team, subscription.name)):
             return True
         thread: list[Reply] = source.comments(subscription, ticket.ref.key)
         at: int | None = next((i for i, reply in enumerate(thread) if _refuses(reply)), None)
