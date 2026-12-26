@@ -10,8 +10,6 @@ import pytest
 from alembic import command
 
 from mfactory_core import EmptyDashboardSource, Planner, Settings
-from mfactory_core.bundles import load_bundles
-from mfactory_core.bundles.files import list_files, read_file
 from mfactory_core.db.schema import DatabaseSchema
 from mfactory_core.home import load_platform_settings
 from mfactory_core.init import run as run_init
@@ -62,56 +60,13 @@ def test_a_project_names_its_connections_and_they_are_found_by_its_repository(tm
     assert named.for_repo("acme/solo", GITHUB_ROLE) is None
 
 
-def test_a_bundle_declares_projects_next_to_the_ones_in_projects(tmp_path: Path) -> None:
-    (tmp_path / "projects").mkdir()
-    (tmp_path / "projects" / "solo.yaml").write_text("projects:\n  solo:\n    repo: acme/solo\n")
-    bundle: Path = tmp_path / "bundles" / "acme"
-    bundle.mkdir(parents=True)
-    (bundle / "bundle.yaml").write_text(
-        "connections: {github: github_acme}\ndefault_pipe: hotfix\n"
-        "projects:\n  api:\n    repo: acme/api\n  web:\n    repo: acme/web\n  again:\n    repo: Acme/Solo\n"
-    )
-    (tmp_path / "bundles" / "_example").mkdir()
+def test_a_home_that_still_has_bundles_is_told_they_are_not_read(tmp_path: Path) -> None:
+    (tmp_path / "bundles" / "_example").mkdir(parents=True)
+    assert load_projects(tmp_path).problems == ()
 
-    found = load_projects(tmp_path)
+    (tmp_path / "bundles" / "acme").mkdir()
 
-    assert {n: s.bundle for n, s in found.subscriptions.items()} == {"solo": None, "api": "acme", "web": "acme"}
-    assert found.bundles.bundles["acme"].connections == {"github": "github_acme"}
-    assert found.problems == (
-        'bundles/acme/bundle.yaml: project "again" follows Acme/Solo, '
-        'which project "solo" in projects/solo.yaml already follows',
-    )
-
-
-def test_a_bundle_project_may_name_owners(tmp_path: Path) -> None:
-    folder: Path = tmp_path / "bundles" / "acme"
-    folder.mkdir(parents=True)
-    (folder / "bundle.yaml").write_text("projects:\n  api:\n    repo: acme/api\n    owners: [octocat, not_a_handle]\n")
-
-    found = load_bundles(tmp_path)
-
-    assert "acme" not in found.bundles
-    assert any("owners[1]" in problem for problem in found.problems)
-
-    (folder / "bundle.yaml").write_text("projects:\n  api:\n    repo: acme/api\n    owners: [octocat]\n")
-
-    assert load_bundles(tmp_path).bundles["acme"].projects["api"]["owners"] == ["octocat"]
-
-
-def test_a_bundle_lists_its_files_and_serves_only_those(tmp_path: Path) -> None:
-    folder: Path = tmp_path / "bundles" / "acme"
-    (folder / "pipes").mkdir(parents=True)
-    (folder / "bundle.yaml").write_text("projects:\n  api:\n    repo: acme/api\n")
-    (folder / "pipes" / "hotfix.yaml").write_text("name: hotfix\n")
-    (folder / "pipes" / "__pycache__").mkdir()
-    (folder / "pipes" / "__pycache__" / "x.pyc").write_bytes(b"\0")
-    (tmp_path / "secret.txt").write_text("outside")
-    bundle = load_bundles(tmp_path).bundles["acme"]
-
-    assert [f.path for f in list_files(bundle)] == ["bundle.yaml", "pipes/hotfix.yaml"]
-    assert read_file(bundle, "pipes/hotfix.yaml") == b"name: hotfix\n"
-    assert read_file(bundle, "../../secret.txt") is None
-    assert read_file(bundle, "pipes/__pycache__/x.pyc") is None
+    assert load_projects(tmp_path).problems == ("bundles/ is no longer read: move its projects to projects/",)
 
 
 def test_one_process_upgrades_the_schema_one_thread_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:

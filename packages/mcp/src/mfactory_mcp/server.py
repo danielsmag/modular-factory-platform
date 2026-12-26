@@ -118,7 +118,6 @@ def build_mcp(
                     "name": row.get("name"),
                     "repo": row.get("repo"),
                     "branch": row.get("branch"),
-                    "bundle": row.get("bundle"),
                     "description": row.get("description", ""),
                     "default_pipe": pipes.get("default"),
                     "pipes": [pipe["name"] for pipe in pipes.get("pipelines", [])],

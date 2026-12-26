@@ -34,8 +34,6 @@ class PipeReport:
     steps: int
     yaml: str
     graph: dict[str, Any]
-    bundle: str | None = None
-    """The bundle the pipe comes from. None: the repository's, or the built-in pipe."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,12 +71,8 @@ def graph_view(pipeline: Pipeline) -> dict[str, Any]:
     }
 
 
-def pipes_report(found: PipeSet, folder: str, default: str, bundle: str | None = None) -> PipesReport:
-    """What the dashboard shows of ``found``. ``folder`` and ``default`` come from the ``[pipes]`` settings.
-
-    ``bundle`` is the project's bundle: a pipe declared in its ``bundles/<bundle>/pipes/`` is marked as its.
-    """
-    prefix: str = f"bundles/{bundle}/pipes/"
+def pipes_report(found: PipeSet, folder: str, default: str) -> PipesReport:
+    """What the dashboard shows of ``found``. ``folder`` and ``default`` come from the ``[pipes]`` settings."""
     return PipesReport(
         folder=folder,
         default=default if default in found.pipelines else None,
@@ -93,7 +87,6 @@ def pipes_report(found: PipeSet, folder: str, default: str, bundle: str | None =
                 steps=len(pipe.steps),
                 yaml=dump_yaml(pipe),
                 graph=graph_view(pipe),
-                bundle=bundle if bundle and pipe.file.startswith(prefix) else None,
             )
             for pipe in found.pipelines.values()
         ],

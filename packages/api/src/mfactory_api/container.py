@@ -26,7 +26,6 @@ from mfactory_agents.store import AgentStoreState, agent_store_state
 from mfactory_api.app import create_app
 from mfactory_api.routes.agents import agents_router
 from mfactory_api.routes.auth import auth_router
-from mfactory_api.routes.bundles import bundles_router
 from mfactory_api.routes.connections import connections_router
 from mfactory_api.routes.dashboard import dashboard_router
 from mfactory_api.routes.guards import require_admin_to_write, require_user
@@ -148,9 +147,6 @@ class Container(containers.DeclarativeContainer):
     agents_routes: Singleton[APIRouter] = providers.Singleton(
         agents_router, loader=agent_loader, home=settings.provided.home, state=agent_store, version=version
     )
-    bundles_routes: Singleton[APIRouter] = providers.Singleton(
-        bundles_router, home=settings.provided.home, state=connections, viewers=viewers
-    )
     jobs: Singleton[JobService] = providers.Singleton(JobService, source=source, state=job_store)
     trace_hub: Singleton[TraceHub] = providers.Singleton(trace_hub_for, env=env)
     jobs_routes: Singleton[APIRouter] = providers.Singleton(jobs_router, jobs=jobs, hub=trace_hub, viewers=viewers)
@@ -175,7 +171,7 @@ class Container(containers.DeclarativeContainer):
         settings=settings,
         public=providers.List(v1, auth_routes),
         routers=providers.List(
-            dashboard, trackers_routes, bundles_routes, jobs_routes, people_routes
+            dashboard, trackers_routes, jobs_routes, people_routes
         ),
         shared=providers.List(connections_routes, agents_routes),
         admin_to_write=providers.Object(require_admin_to_write),

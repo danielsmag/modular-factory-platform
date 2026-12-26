@@ -11,9 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from mfactory_core.bundles import Bundle, BundlePipes
 from mfactory_core.config import (
-    DEFAULT_SOURCE,
     LoadedSettings,
     PipesSettings,
     SettingsError,
@@ -23,7 +21,6 @@ from mfactory_core.config import (
 from mfactory_core.dashboard import Planner, ProjectError, ProjectNotFoundError, Projects, Queue
 from mfactory_core.factory_files import list_factory_files, read_factory_file
 from mfactory_core.pipes import (
-    PipeFile,
     Pipeline,
     PipeLoader,
     PipeNotFoundError,
@@ -61,15 +58,14 @@ class ProjectRows:
     """Builds a project's dashboard row from a folder that holds its ``factory/``: settings and pipes.
 
     It keeps one pipe loader per pipes folder and time limit, so a Python pipe file runs again only
-    when it changes. A project in a bundle also gets the bundle's pipes and its default pipe.
+    when it changes.
     """
 
-    def __init__(self, bundle_pipes: BundlePipes | None = None) -> None:
+    def __init__(self) -> None:
         self._loaders: dict[tuple[Path, float], PipeLoader] = {}
-        self.bundle_pipes: BundlePipes = bundle_pipes or BundlePipes()
 
     def row(
-        self, root: Path, env: Mapping[str, str], *, project_id: str, name: str, bundle: Bundle | None = None
+        self, root: Path, env: Mapping[str, str], *, project_id: str, name: str
     ) -> dict[str, Any]:
         loaded: LoadedSettings | None = None
         error: str | None = None
@@ -78,10 +74,8 @@ class ProjectRows:
         except SettingsError as e:
             error = f"{e}. Showing the pipes with the default settings."
         settings: PipesSettings = loaded.settings.pipes if loaded else PipesSettings()
-        default: str = _default_pipe(loaded, bundle)
-        report: PipesReport = pipes_report(
-            self._pipes(root, settings, bundle), settings.folder, default, bundle.name if bundle else None
-        )
+        default: str = _default_pipe(loaded)
+        report: PipesReport = pipes_report(self._pipes(root, settings), settings.folder, default)
         row: dict[str, Any] = empty_row(project_id, name) | {
             "path": str(root),
             "error": error,
@@ -95,15 +89,15 @@ class ProjectRows:
         return row
 
     def pipeline(
-        self, root: Path, env: Mapping[str, str], name: str | None = None, bundle: Bundle | None = None
+        self, root: Path, env: Mapping[str, str], name: str | None = None
     ) -> Pipeline:
-        """The pipe ``name``, or the default pipe the settings (else the bundle) name, as the row shows it."""
+        """The pipe ``name``, or the default pipe the settings name, as the row shows it."""
         loaded: LoadedSettings | None = None
         with suppress(SettingsError):  # as the row does: the pipes still load with the default settings
             loaded = load_settings(root, env)
         settings: PipesSettings = loaded.settings.pipes if loaded else PipesSettings()
-        found: PipeSet = self._pipes(root, settings, bundle)
-        wanted: str = name or _default_pipe(loaded, bundle)
+        found: PipeSet = self._pipes(root, settings)
+        wanted: str = name or _default_pipe(loaded)
         if wanted in found.pipelines:
             return found.pipelines[wanted]
         known: str = ", ".join(found.pipelines) or "none"
@@ -111,22 +105,18 @@ class ProjectRows:
         message: str = f'no pipe named "{wanted}" can run. Pipes: {known}'
         raise PipeNotFoundError(message + (f". Problems:{problems}" if problems else ""))
 
-    def _pipes(self, root: Path, settings: PipesSettings, bundle: Bundle | None = None) -> PipeSet:
+    def _pipes(self, root: Path, settings: PipesSettings) -> PipeSet:
         folder: Path = root / settings.folder
         key: tuple[Path, float] = (folder, settings.load_timeout_seconds)
         for gone in [k for k in self._loaders if not k[0].parent.exists()]:
             del self._loaders[gone]  # an older commit's copy, removed
         if key not in self._loaders:
             self._loaders[key] = build_loader(folder, timeout=settings.load_timeout_seconds)
-        inherited: list[PipeFile] = self.bundle_pipes.files(bundle) if bundle else []
-        return self._loaders[key].load(folder, root, inherited)
+        return self._loaders[key].load(folder, root)
 
 
-def _default_pipe(loaded: LoadedSettings | None, bundle: Bundle | None) -> str:
-    """The pipe a job runs when none is named: the repository's ``[pipes] default`` if set, else the bundle's."""
-    chosen: bool = loaded is not None and loaded.sources.get("pipes.default", DEFAULT_SOURCE) != DEFAULT_SOURCE
-    if not chosen and bundle is not None and bundle.default_pipe:
-        return bundle.default_pipe
+def _default_pipe(loaded: LoadedSettings | None) -> str:
+    """The pipe a job runs when none is named: the repository's ``[pipes] default``."""
     return loaded.settings.pipes.default if loaded else PipesSettings().default
 
 
