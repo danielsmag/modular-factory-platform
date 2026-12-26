@@ -1,9 +1,9 @@
-"""The key a model needs: from the agent's connection, else the job's bundle's, else ``<provider>_default``.
+"""The key a model needs: from the agent's connection, else the job's project's, else ``<provider>_default``.
 
 An agent's ``model`` is ``provider:model``. Its key is never in ``agent.yaml``; it is looked up here, in this order:
 
 1. the connection the agent names with ``key: <id>`` (an ``llm`` or, for Anthropic, an ``anthropic`` connection);
-2. the connection the job's bundle names for the provider, when the job's project is in a bundle that does;
+2. the connection the job's project names for the provider, when it names one;
 3. the connection named ``<provider>_default``, such as ``anthropic_default``;
 4. the provider's environment variable (``ANTHROPIC_API_KEY``, ``OPENAI_API_KEY``), as before connections existed.
 
@@ -57,15 +57,15 @@ class ModelKeys:
         self._state = state
         self._env = env
 
-    def find(self, provider: str, key: str | None = None, bundle_key: str | None = None) -> ModelKey | None:
+    def find(self, provider: str, key: str | None = None, project_key: str | None = None) -> ModelKey | None:
         """The key for a model of ``provider``, for an agent that names connection ``key`` or none. None: there is none.
 
-        ``bundle_key`` is the connection the job's bundle names for ``provider``. It is used when the agent names none.
+        ``project_key`` is the connection the job's project names for ``provider``, used when the agent names none.
 
-        Raises ConnectionsError when ``key`` or ``bundle_key`` names a connection that does not exist, or that is not
+        Raises ConnectionsError when ``key`` or ``project_key`` names a connection that does not exist, or that is not
         for ``provider``: a key that is named is never quietly replaced by another.
         """
-        for named, who in ((key, "the agent"), (bundle_key, "the bundle")):
+        for named, who in ((key, "the agent"), (project_key, "the project")):
             if named is not None:
                 found: Listed | None = self._lookup(named, wanted=True)
                 if found is None:

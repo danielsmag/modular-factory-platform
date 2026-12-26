@@ -44,6 +44,8 @@ class Subscription:
     """False: no issue of this repository becomes a job."""
     issue_label: str | None = None
     """The label an issue needs to become a job. None: the platform's ``[issues] label``."""
+    connections: Mapping[str, str] = field(default_factory=dict)
+    """Role to connection id. Ids only: secrets stay in the connection stores."""
     bundle: str | None = None
     """The bundle that declares it. None: a file in ``projects/``."""
 

@@ -51,19 +51,19 @@ class AgentReplyReader:
         deployments: AgentStore,
         snapshots: Path,
         keys: ModelKeys,
-        bundle_key: Callable[[str, str], str | None],
+        project_key: Callable[[str, str], str | None],
     ) -> None:
-        """``bundle_key`` gives the connection a project's bundle names for a provider, as the worker is given it."""
+        """``project_key`` gives the connection a project names for a provider, as the worker is given it."""
         self._runner = runner
         self._loader = loader
         self._deployments = deployments
         self._snapshots = snapshots
         self._keys = keys
-        self._bundle_key = bundle_key
+        self._project_key = project_key
 
     def read(self, project: str, ask: str, takes: Mapping[str, str], text: str) -> Reading:
         agent: AgentSpec = self._agent()
-        agent = replace(agent, key=agent.key or self._bundle_key(project, agent.provider), outcomes=(*takes, UNCLEAR))
+        agent = replace(agent, key=agent.key or self._project_key(project, agent.provider), outcomes=(*takes, UNCLEAR))
         if needs_key(agent.provider) and self._keys.find(agent.provider, agent.key) is None:
             return Reading(None, f"No model can read this reply: {advice(agent.provider)}.")
         leads: str = ", ".join(f"{outcome} (goes on to {to})" for outcome, to in takes.items())

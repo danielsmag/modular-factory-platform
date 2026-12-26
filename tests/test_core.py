@@ -15,7 +15,8 @@ from mfactory_core.bundles.files import list_files, read_file
 from mfactory_core.db.schema import DatabaseSchema
 from mfactory_core.home import load_platform_settings
 from mfactory_core.init import run as run_init
-from mfactory_core.projects import load_projects
+from mfactory_core.projects import build_project_loader, load_projects
+from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
 
 
 def test_allowed_hosts_come_from_the_environment() -> None:
@@ -48,6 +49,17 @@ def test_init_writes_a_home_that_loads_and_keeps_it_on_the_next_run(tmp_path: Pa
     second: list[str] = run_init(env)
     assert not any("created" in line for line in second)
     assert (tmp_path / "platform.toml").read_text() == "schema = 1\n"
+
+
+def test_a_project_names_its_connections_and_they_are_found_by_its_repository(tmp_path: Path) -> None:
+    (tmp_path / "projects").mkdir()
+    (tmp_path / "projects" / "all.yaml").write_text(
+        "projects:\n  web:\n    repo: acme/web\n    connections: {github: github_acme}\n  solo:\n    repo: acme/solo\n"
+    )
+    named = ProjectConnections(tmp_path, build_project_loader(tmp_path))
+
+    assert named.for_repo("Acme/Web", GITHUB_ROLE) == named.for_project("web", GITHUB_ROLE) == "github_acme"
+    assert named.for_repo("acme/solo", GITHUB_ROLE) is None
 
 
 def test_a_bundle_declares_projects_next_to_the_ones_in_projects(tmp_path: Path) -> None:

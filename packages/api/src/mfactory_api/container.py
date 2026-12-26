@@ -39,25 +39,25 @@ from mfactory_api.version import package_version
 from mfactory_api.viewer import Viewers
 from mfactory_connections import ConnectionsState, GitHubConnectionTokens, JiraConnectionBoards, connections_state
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
-from mfactory_core.bundles.connections import GITHUB_ROLE, BundleConnections
 from mfactory_core.github import GitHubIssueFeed, HttpGitHubClient
 from mfactory_core.home import AuthSettings, GitHubSettings, load_platform_settings
 from mfactory_core.home_source import build_home_source, github_tokens
 from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs import JobService, JobStoreState, job_store_state
 from mfactory_core.projects import build_project_loader
+from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
 from mfactory_core.trackers import TrackerFeeds
 from mfactory_core.users import Auth, People, User, UserStoreState, Viewer, user_store_state
 from mfactory_mcp import build_mcp, http_app
 
 
 def github_connection_tokens(settings: Settings, connections: ConnectionsState) -> GitHubConnectionTokens:
-    """The GitHub token for a repository: from the connection its bundle names, else ``github_default``."""
+    """The GitHub token for a repository: from the connection its project names, else ``github_default``."""
     home: Path | None = settings.home
     if home is None:
         return GitHubConnectionTokens(connections)
-    bundles = BundleConnections(home, build_project_loader(home))
-    return GitHubConnectionTokens(connections, conn_id_for=lambda repo: bundles.for_repo(repo, GITHUB_ROLE))
+    named = ProjectConnections(home, build_project_loader(home))
+    return GitHubConnectionTokens(connections, conn_id_for=lambda repo: named.for_repo(repo, GITHUB_ROLE))
 
 
 def dashboard_source(settings: Settings, env: Mapping[str, str], github: GitHubConnectionTokens) -> DashboardSource:

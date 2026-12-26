@@ -43,8 +43,11 @@ class Project:
         owners: Sequence[str] = (),
         team: str = "",
         issues: bool | Mapping[str, str] = True,
+        connections: Mapping[str, str] | None = None,
     ) -> None:
         """``issues``: False takes no issues from the repository; ``{"label": "..."}`` sets the label an issue needs.
+
+        ``connections``: connection ids by role, ``github`` or a model provider, instead of the default ids.
         """
         for key, value in (("tags", tags), ("teams", teams), ("owners", owners)):
             if isinstance(value, str):
@@ -58,6 +61,7 @@ class Project:
         self.owners: tuple[str, ...] = tuple(owners)
         self.team = team
         self.issues: bool | Mapping[str, str] = issues
+        self.connections: dict[str, str] = dict(connections or {})
         registry: _Registry | None = _REGISTRY.get()
         if registry is not None:
             registry.add(self)
@@ -76,6 +80,8 @@ class Project:
             out["team"] = self.team
         if self.issues is not True:
             out["issues"] = self.issues if self.issues is False else dict(self.issues)
+        if self.connections:
+            out["connections"] = dict(self.connections)
         return out
 
     def __repr__(self) -> str:

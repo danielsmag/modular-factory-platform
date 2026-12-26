@@ -15,7 +15,6 @@ from mfactory_agents import AgentLoader, AgentSpec
 from mfactory_agents.langgraph_runner import LangGraphRunner
 from mfactory_agents.store import AgentStore, agent_store_state
 from mfactory_connections import GitHubConnectionTokens, ModelKey, ModelKeys, SdkConnections, connections_state
-from mfactory_core.bundles.connections import GITHUB_ROLE, BundleConnections
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import HttpGitHubClient
 from mfactory_core.home import PlatformSettings, find_home, load_platform_settings
@@ -23,6 +22,7 @@ from mfactory_core.home_source import github_tokens
 from mfactory_core.jobs import JobStore, job_store_state
 from mfactory_core.pricing import PriceBook
 from mfactory_core.projects import build_project_loader
+from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
 from mfactory_worker.otel import OtelExport, otel_export
 from mfactory_worker.sandbox_client import SandboxClient
 from mfactory_worker.worker import Worker
@@ -49,13 +49,13 @@ def main() -> int:
     keys = ModelKeys(connections, os.environ)
     use_resolver(SdkConnections(connections))  # Connection.get in an agent's tools.py reads these connections
     projects = build_project_loader(home)
-    bundles = BundleConnections(home, projects)
+    named = ProjectConnections(home, projects)
     github = HttpGitHubClient(
         settings.github.api_url,
         github_tokens(
             os.environ,
             settings.github.api_url,
-            GitHubConnectionTokens(connections, conn_id_for=lambda repo: bundles.for_repo(repo, GITHUB_ROLE)),
+            GitHubConnectionTokens(connections, conn_id_for=lambda repo: named.for_repo(repo, GITHUB_ROLE)),
         ),
     )
     token: str = os.environ.get(SANDBOX_TOKEN_ENV, "")
@@ -101,7 +101,7 @@ def main() -> int:
                 os.environ,
                 Path(snapshots),
                 keys=keys,
-                bundle_key=bundles.for_project,
+                project_key=named.for_project,
                 workspaces=workspaces,
                 traces=jobs.traces,
                 prices=PriceBook(settings.prices),

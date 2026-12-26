@@ -31,6 +31,11 @@
       "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$",
       "description": "Must be a GitHub username: letters, digits and single hyphens, up to 39 characters."
     },
+    "connection": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+      "description": "Must be a connection id: lowercase letters, digits, hyphens and underscores."
+    },
     "project": {
       "type": "object",
       "additionalProperties": false,
@@ -80,6 +85,16 @@
             "$ref": "#/$defs/handle"
           },
           "description": "GitHub usernames of the people who own the project."
+        },
+        "connections": {
+          "description": "Connection ids by role. The role is github, or a model provider such as anthropic (the key for a model of that provider). A role with no entry uses the platform's default id (github_default, <provider>_default).",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/connection"
+          }
         },
         "issues": {
           "description": "Open issues with a label become jobs. `false` takes no issues from this repository; `{label: name}` uses another label than the platform's [issues] label.",

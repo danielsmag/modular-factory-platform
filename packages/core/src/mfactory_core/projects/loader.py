@@ -70,6 +70,7 @@ def _subscription(name: str, fields: Mapping[str, Any], file: str, bundle: str |
         issues=issues is not False,
         issue_label=issues.get("label") if isinstance(issues, Mapping) else None,
         bundle=bundle,
+        connections=dict(fields.get("connections", {})),
     )
 
 
