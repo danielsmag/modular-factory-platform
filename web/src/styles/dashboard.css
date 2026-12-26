@@ -873,6 +873,12 @@ table.logs-table td.detail { overflow-wrap: anywhere; }
 .desk { display: flex; flex-direction: column; gap: 12px; }
 .desk .head { margin: 0; align-items: center; }
 .desk h1, .desk p { margin: 0; }
+.desk-title { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.desk-one { color: var(--text-2); }
+.desk-picker { display: grid; gap: 6px; align-content: start; }
+.desk-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+button.chip { cursor: pointer; }
+button.chip:hover { border-color: var(--accent); }
 .desk-summary { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; color: var(--text-2); font-size: var(--fs-meta); }
 .desk-summary span, .desk-state { display: flex; align-items: center; gap: 6px; }
 .desk-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

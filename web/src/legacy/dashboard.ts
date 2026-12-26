@@ -12,6 +12,7 @@ import { connectionsView, isEditingConnection } from "../views/connections";
 import type { User } from "../lib/session";
 import { accountView, resetAccount } from "../views/account";
 import { resetTeams, teamsView } from "../views/teams";
+import { desksView, resetDesks } from "../views/desks";
 import { resetUsers, usersView } from "../views/users";
 import { evalRoute, evalsView } from "../views/evals";
 import { refresh as refreshJobData } from "../views/job-data";
@@ -2091,7 +2092,7 @@ function ownerOf(job) {
   return "—";
 }
 function overview() {
-  return jobDesk({ rerender: render, problems: problemLines() });
+  return jobDesk({ rerender: render, problems: problemLines(), user: currentUser });
 }
 function stepPanel(all, split) {
   const plan = planByStep(all);
@@ -3133,7 +3134,7 @@ function pipeBanner(view) {
 // The page of Settings that is open: "connections", "users", "teams" or "account".
 function settingsPage(hash = location.hash) {
   const page = hash.replace(/^#\/?/, "").split("/")[1];
-  return ["users", "teams", "account"].includes(page) ? page : "connections";
+  return ["users", "teams", "desks", "account"].includes(page) ? page : "connections";
 }
 // Settings pages with their own data. They redraw themselves, so the timed refresh leaves their forms alone.
 function peoplePage() {
@@ -3143,6 +3144,7 @@ function configView() {
   const page = settingsPage();
   const content = page === "users" ? usersView(render)
     : page === "teams" ? teamsView(render, !!currentUser?.org_admin)
+    : page === "desks" ? desksView(render)
     : page === "account" ? accountView(render)
     : connectionsView(render, !currentUser || !!currentUser.org_admin);
   return [el("h1", { text: "Settings" }), ...content];
@@ -3656,6 +3658,7 @@ export function start(user: User | null = null) {
     if (settingsPage(new URL(e.oldURL).hash) !== settingsPage() || route().view !== "config") {
       resetUsers();
       resetTeams();
+      resetDesks();
       resetAccount();
     }
     // A page's search box filters that page only: leaving the page clears it.
