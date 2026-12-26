@@ -49,7 +49,7 @@ class Desks:
         self._store = store
         self._project_teams = project_teams
 
-    def list(self, by: User) -> list[DeskSeen]:
+    def seen_by(self, by: User) -> list[DeskSeen]:
         """The desks the user is on or manages: every desk for the organization's admin."""
         access: Access = self._access(by)
         return [
@@ -60,7 +60,7 @@ class Desks:
 
     def get(self, by: User, desk_id: int) -> DeskSeen:
         """A desk the user sees. Raises UnknownError for one they do not, as for one that is not there."""
-        found: DeskSeen | None = next((seen for seen in self.list(by) if seen.desk.id == desk_id), None)
+        found: DeskSeen | None = next((seen for seen in self.seen_by(by) if seen.desk.id == desk_id), None)
         if found is None:
             raise UnknownError(f"there is no desk {desk_id}")
         return found
