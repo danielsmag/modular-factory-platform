@@ -58,7 +58,7 @@ def desks_router(desks: Desks | None) -> APIRouter:
         response.headers["Cache-Control"] = "no-store"
         with answered():
             return {
-                "desks": [_desk(seen.desk, manage=seen.manage) for seen in a[0].list(a[1])],
+                "desks": [_desk(seen.desk, manage=seen.manage) for seen in a[0].seen_by(a[1])],
                 "create": a[0].creates(a[1]),
                 "choices": _choices(a[0].choices(a[1])),
             }
