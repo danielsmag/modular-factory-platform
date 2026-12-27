@@ -175,6 +175,7 @@ class Container(containers.DeclarativeContainer):
         jobs=jobs,
         version=version,
         viewer_of=providers.Singleton(viewer_of, auth=auth, viewers=viewers),
+        desks=desks,
     )
     mcp: Singleton[Starlette] = providers.Singleton(
         http_app,

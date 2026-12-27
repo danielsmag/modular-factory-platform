@@ -84,6 +84,8 @@ def test_a_client_lists_the_tools_and_reads_a_project_through_them(tmp_path: Pat
                     "show_pipe",
                     "read_project_file",
                     "list_connections",
+                    "list_desks",
+                    "create_desk",
                     "list_jobs",
                     "job_status",
                     "read_job_file",
@@ -92,8 +94,9 @@ def test_a_client_lists_the_tools_and_reads_a_project_through_them(tmp_path: Pat
                     "create_job",
                     "report_outcome",
                 }
-                # Only these two write.
+                # Only these three write.
                 assert {n for n, t in tools.items() if not (t.annotations and t.annotations.read_only_hint)} == {
+                    "create_desk",
                     "create_job",
                     "report_outcome",
                 }
@@ -235,6 +238,18 @@ def test_with_users_a_tool_needs_a_token_and_shows_only_that_users_projects(tmp_
                 refused = await client.call_tool("create_job", {"project": "ops", "title": "Add a cart"})
                 assert refused.is_error and "Projects: shop" in refused.content[0].text  # type: ignore[union-attr]
                 assert len(jobs.rows) == 3
+
+                # Desks: the same rules as the page. A member makes none; a team's admin, only within their team.
+                content: dict[str, Any] = {"name": "Web desk", "projects": ["shop"], "users": ["dana"]}
+                denied = await client.call_tool("create_desk", content)
+                assert denied.is_error and "only an admin" in denied.content[0].text  # type: ignore[union-attr]
+                users.set_member(web.id, dana.id, admin=True)
+                beyond = await client.call_tool("create_desk", content | {"projects": ["ops"]})
+                assert beyond.is_error and "you do not administer" in beyond.content[0].text  # type: ignore[union-attr]
+                await client.call_tool("create_desk", content)
+                on = await client.call_tool("list_desks", {})
+                assert on.structured_content
+                assert [(d["name"], d["projects"]) for d in on.structured_content["desks"]] == [("Web desk", ["shop"])]
 
     asyncio.run(session())
     bare = TestClient(app, base_url=URL)  # refused before the protocol, so no lifespan is needed
