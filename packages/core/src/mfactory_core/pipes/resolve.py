@@ -19,6 +19,7 @@ from mfactory_core.pipes.model import (
     Pipeline,
     PipeSet,
     Step,
+    entry_name,
 )
 from mfactory_core.pipes.schema import step_errors
 
@@ -155,7 +156,7 @@ def _build(merged: _Merged) -> tuple[Pipeline | None, list[str]]:
         steps=steps,
         extends=merged.extends,
     )
-    found = graph_problems(pipeline, where)
+    found = graph_problems(pipeline, where) + _pick_problems(pipeline, where)
     return (None, found) if found else (pipeline, [])
 
 
@@ -178,6 +179,38 @@ def _declared(files: Sequence[PipeFile]) -> tuple[dict[str, tuple[Declaration, s
                 continue
             declared[name] = (declaration, file.path)
     return declared, problems
+
+
+def _pick_problems(pipeline: Pipeline, where: str) -> list[str]:
+    """What is wrong with ``choose`` on its ``jobs`` steps, and with what the entries say for it."""
+    problems: list[str] = []
+    choosers: dict[str, str] = {}
+    for step in pipeline.steps.values():
+        if step.type != "jobs":
+            continue
+        label: str = f'{where}: pipe "{pipeline.name}" step "{step.name}"'
+        entries: list[dict[str, Any]] = step.options["open"]
+        chooser: str | None = step.options.get("choose")
+        if chooser is None:
+            if any("when" in entry or "always" in entry for entry in entries):
+                problems.append(f"{label} has `when` or `always` in `open`, which need `choose`: the step that picks")
+            continue
+        if chooser not in pipeline.steps or pipeline.steps[chooser].type != "agent":
+            problems.append(f'{label}: choose = "{chooser}" is not an agent step of this pipe')
+        elif chooser in choosers:
+            problems.append(f'{label}: "{chooser}" already picks for step "{choosers[chooser]}"')
+        choosers[chooser] = step.name
+        for entry in entries:
+            if ("when" in entry) == ("always" in entry):
+                problems.append(f'{label}: "{entry["title"]}" needs `when` or `always: true`, and not both')
+            elif "when" in entry and entry_name(entry) in ("", "none"):
+                problems.append(f'{label}: "{entry["title"]}" needs a `name` to be picked by, other than "none"')
+        names: list[str] = [name for entry in entries if (name := entry_name(entry))]
+        if twice := sorted({name for name in names if names.count(name) > 1}):
+            problems.append(f"{label} has two entries named {', '.join(twice)}: give each a `name` of its own")
+        if not any("when" in entry for entry in entries):
+            problems.append(f"{label} has nothing to choose: give an entry `when`, or remove `choose`")
+    return problems
 
 
 def _sub_job_problems(pipeline: Pipeline, pipelines: Mapping[str, Pipeline]) -> list[str]:

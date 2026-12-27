@@ -116,3 +116,8 @@ class PipeSet:
         except KeyError:
             known: str = ", ".join(self.pipelines) or "none"
             raise PipeNotFoundError(f'no pipe is named "{name}". Pipes: {known}') from None
+
+
+def entry_name(entry: Mapping[str, Any]) -> str:
+    """What the agent that picks calls an entry of a ``jobs`` step's ``open``, "" when it has no name."""
+    return str(entry.get("name") or entry.get("team") or "")

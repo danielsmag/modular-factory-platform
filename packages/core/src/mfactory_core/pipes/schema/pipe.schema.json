@@ -500,7 +500,8 @@
           "enabled",
           "skip",
           "on",
-          "open"
+          "open",
+          "choose"
         ]
       },
       "properties": {
@@ -522,6 +523,10 @@
           "items": {
             "$ref": "#/$defs/subJob"
           }
+        },
+        "choose": {
+          "$ref": "#/$defs/name",
+          "description": "The agent step that picks which entries of `open` to open. All of them are opened when not given."
         }
       }
     },
@@ -553,6 +558,21 @@
           "type": "string",
           "minLength": 1,
           "description": "A file of this job to give it, such as spec.md."
+        },
+        "name": {
+          "$ref": "#/$defs/name",
+          "description": "What the agent calls it when it picks. The team's id when not given."
+        },
+        "when": {
+          "type": "string",
+          "minLength": 1,
+          "description": "With `choose`: when it is needed, for the agent that picks."
+        },
+        "always": {
+          "enum": [
+            true
+          ],
+          "description": "With `choose`: open it whatever the agent picks."
         }
       }
     },
@@ -590,7 +610,8 @@
           "timeout_minutes",
           "url",
           "models",
-          "open"
+          "open",
+          "choose"
         ]
       },
       "properties": {
