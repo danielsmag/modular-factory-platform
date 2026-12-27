@@ -42,3 +42,4 @@ one other job at a time, nothing linked the two, and what the other team wrote d
 
 - **Several jobs from one issue.** It breaks "one issue, one job", and each would comment on the issue.
 - **Let agents open sub jobs.** An issue's text is untrusted, and each job can spend model tokens.
+  [0023](0023-agents-pick-sub-jobs.md) lets one pick from a list.

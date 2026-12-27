@@ -41,6 +41,8 @@ it costs.
   who holds it sees that one job
 - [0022-sub-jobs.md](0022-sub-jobs.md): a job, or a `jobs` step of its pipe, opens sub jobs for other teams, waits for
   all of them, and gets what they wrote
+- [0023-agents-pick-sub-jobs.md](0023-agents-pick-sub-jobs.md): an agent picks which of a `jobs` step's sub jobs are
+  opened, from the list in the pipe
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

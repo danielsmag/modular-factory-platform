@@ -66,6 +66,26 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
   ```
 
   `team` is a team's id. `pipe` names one of the project's pipes; without it a person answers the sub job once.
+- With `choose`, an agent's step before it picks which entries are opened (`picks.py`,
+  [ADR 0023](../../docs/adr/0023-agents-pick-sub-jobs.md)):
+
+  ```yaml
+  pick-teams:
+    type: agent
+    on: { DONE: approvals }
+  approvals:
+    type: jobs
+    choose: pick-teams
+    open:
+      - { title: Security review, team: ciso, always: true }
+      - { title: DevOps review, team: devops, when: "servers, networks or deploys change" }
+    on:
+      PASS: build
+      FAIL: escalated
+  ```
+
+  The agent names an entry by its `team`, or by its `name` where it has one. Without a pick that can be read, all are
+  opened.
 - A job has a `number` within its project (`hello-world #3`, from `mfactory_job_numbers`) and, when it came from
   an issue, an `issue` (number, link, author). An issue gives one job, ever: `JobStore.create` returns None for
   a second ([ADR 0002](../../docs/adr/0002-issue-jobs.md)).
