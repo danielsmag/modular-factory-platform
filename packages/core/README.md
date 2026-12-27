@@ -49,6 +49,9 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
   again.
 - `inputs.input_text` is what an agent at a step is given: the job's text and the earlier steps' files. A job
   from a GitHub issue has its title and text inside a fence, marked as the request from GitHub: it is data.
+- `sub_jobs.py`: a job may open others (`JobService.open_sub_job`, one level), and waits until all are `done`. The store
+  then writes how each ended in the parent's `sub-jobs.md`. `input_text` gives a sub job its parent's request, fenced
+  as in the parent ([ADR 0022](../../docs/adr/0022-sub-jobs.md)).
 - A job has a `number` within its project (`hello-world #3`, from `mfactory_job_numbers`) and, when it came from
   an issue, an `issue` (number, link, author). An issue gives one job, ever: `JobStore.create` returns None for
   a second ([ADR 0002](../../docs/adr/0002-issue-jobs.md)).

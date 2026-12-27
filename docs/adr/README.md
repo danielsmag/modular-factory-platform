@@ -39,6 +39,8 @@ it costs.
 - [0020-job-assignees.md](0020-job-assignees.md): a job is assigned to one user, who finds it across every desk
 - [0021-jobs-wait.md](0021-jobs-wait.md): a job may be assigned to a team, and may wait for a user or a team, paused;
   who holds it sees that one job
+- [0022-sub-jobs.md](0022-sub-jobs.md): a job opens sub jobs for other teams, waits for all of them, and gets what they
+  wrote
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its
