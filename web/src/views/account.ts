@@ -1,4 +1,4 @@
-// Settings, Account: a user's own name, tracker accounts and password.
+// User settings: a user's own name and tracker accounts, password and API tokens, a page each.
 import { el } from "../lib/dom";
 import { tableBox } from "../lib/table-box";
 import { input } from "./connections";
@@ -66,11 +66,9 @@ function tokenTable(all: Token[]): HTMLElement {
   });
 }
 
-function tokenSection(): (HTMLElement | null)[] {
+function tokenBody(data: { tokens: Token[] }): (HTMLElement | null)[] {
   const url = `${location.origin}/mcp`;
   return [
-    tokens.error ? el("p", { class: "error", role: "alert", text: tokens.error }) : null,
-    tokens.notice ? el("p", { class: "good", role: "status", text: tokens.notice }) : null,
     made ? el("div", { class: "panel conn-form" },
       el("p", { class: "good", role: "status", text: `Token ${made.name} made. Copy it now: it is not shown again.` }),
       el("p", {}, el("code", { text: made.token })),
@@ -79,33 +77,59 @@ function tokenSection(): (HTMLElement | null)[] {
     formPanel("New API token", [
       input("Name", tokenName, (v) => { tokenName = v; }, { required: true, help: "What will use it, such as the laptop it is on" }),
     ], () => void createToken(), undefined, "Create token"),
-    tokens.data ? tokenTable(tokens.data.tokens) : tokens.error ? null : el("p", { class: "dim", text: "Loading…" }),
+    tokenTable(data.tokens),
   ];
 }
 
-export function accountView(redraw: () => void): HTMLElement[] {
-  account.ensure(redraw);
-  tokens.ensure(redraw);
-  return account.page("Account", "Your name, password, and the accounts that are yours.", null, (data) => {
-    const mine = (profile ??= { name: data.name, accounts: { ...data.accounts } });
-    const teams = Object.entries(data.teams).map(([slug, admin]) => (admin ? `${slug} (admin)` : slug)).join(", ");
-    return [
-      el("p", { class: "sub" }, "Signed in as ", el("code", { text: data.username }),
-        data.org_admin ? ", organization admin." : ".", teams ? ` Teams: ${teams}.` : " You are in no team."),
-      data.org_admin && !data.accounts.github && !data.accounts.jira
-        ? el("div", { class: "notice", text: "No GitHub or Jira account is linked to you, so your /mfactory replies there are refused. Add yours under Profile." })
-        : null,
-      formPanel("Profile", [
-        input("Name", mine.name, (v) => { mine.name = v; }),
-        ...PROVIDERS.map((p) => input(p.label, mine.accounts[p.key] ?? "", (v) => { mine.accounts[p.key] = v; }, { help: p.help })),
-      ], () => void saveProfile()),
-      formPanel("Password", [
-        input("Current password", passwords.current, (v) => { passwords.current = v; }, { type: "password", required: true }),
-        input("New password", passwords.new, (v) => { passwords.new = v; }, { type: "password", required: true, help: "At least 8 characters" }),
-      ], () => void savePassword(), undefined, "Change password"),
-      ...tokenSection().filter((node): node is HTMLElement => node !== null),
-    ];
-  });
+function profileBody(data: Person): (HTMLElement | null)[] {
+  const mine = (profile ??= { name: data.name, accounts: { ...data.accounts } });
+  const teams = Object.entries(data.teams).map(([slug, admin]) => (admin ? `${slug} (admin)` : slug)).join(", ");
+  return [
+    el("p", { class: "sub" }, "Signed in as ", el("code", { text: data.username }),
+      data.org_admin ? ", organization admin." : ".", teams ? ` Teams: ${teams}.` : " You are in no team."),
+    data.org_admin && !data.accounts.github && !data.accounts.jira
+      ? el("div", { class: "notice", text: "No GitHub or Jira account is linked to you, so your /mfactory replies there are refused. Add yours below." })
+      : null,
+    formPanel("Profile", [
+      input("Name", mine.name, (v) => { mine.name = v; }),
+      ...PROVIDERS.map((p) => input(p.label, mine.accounts[p.key] ?? "", (v) => { mine.accounts[p.key] = v; }, { help: p.help })),
+    ], () => void saveProfile()),
+  ];
+}
+
+function passwordBody(): HTMLElement[] {
+  return [
+    formPanel("Change password", [
+      input("Current password", passwords.current, (v) => { passwords.current = v; }, { type: "password", required: true }),
+      input("New password", passwords.new, (v) => { passwords.new = v; }, { type: "password", required: true, help: "At least 8 characters" }),
+    ], () => void savePassword(), undefined, "Change password"),
+  ];
+}
+
+export const USER_PAGES = [
+  { key: "profile", label: "Profile" },
+  { key: "password", label: "Password" },
+  { key: "tokens", label: "API tokens" },
+];
+
+/** One page of User settings, under its heading and the links to the others. */
+export function accountView(redraw: () => void, page: string): HTMLElement[] {
+  let content: HTMLElement[];
+  if (page === "tokens") {
+    tokens.ensure(redraw);
+    content = tokens.page("API tokens", "For a script or an MCP client to act as you.", null, tokenBody);
+  } else {
+    account.ensure(redraw);
+    content = page === "password"
+      ? account.page("Password", "Changing it ends your other sign-ins.", null, passwordBody)
+      : account.page("Profile", "Your name, and the accounts that are yours.", null, profileBody);
+  }
+  return [
+    el("h1", { text: "User settings" }),
+    el("nav", { class: "user-tabs", "aria-label": "User settings" },
+      USER_PAGES.map((p) => el("a", { href: `#/user/${p.key}`, text: p.label, "aria-current": p.key === page ? "page" : null }))),
+    ...content,
+  ];
 }
 
 export function resetAccount(): void {

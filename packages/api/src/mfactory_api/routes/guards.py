@@ -17,7 +17,7 @@ WRITE_HEADER = "mfactory"
 
 # These two put an "Authorize" button on the docs page and name both headers in the OpenAPI schema. They only read:
 # the functions below decide.
-api_token_scheme = HTTPBearer(auto_error=False, scheme_name="API token", description="A token from Settings, Account.")
+api_token_scheme = HTTPBearer(auto_error=False, scheme_name="API token", description="From your API tokens page.")
 _write_header = APIKeyHeader(
     name="X-Requested-By",
     auto_error=False,
