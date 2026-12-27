@@ -17,7 +17,7 @@ import { el, svg } from "../lib/dom";
 import { ago, plural, when } from "../lib/format";
 import type { User } from "../lib/session";
 import { searchIcon } from "../lib/table-box";
-import { decisionLine, displayStatus, failure, issueLink, issueText, jobLabel, prLink } from "./job-common";
+import { decisionLine, displayStatus, failure, issueLink, issueText, jobLabel, prLink, stopped } from "./job-common";
 import * as data from "./job-data";
 import type { Job } from "./job-data";
 import type { Desk, DeskListing } from "./desks";
@@ -38,6 +38,8 @@ const ALL: Choice = { key: "all", name: "All jobs", desk: null };
 const MINE: Choice = { key: "mine", name: "Assigned to me", desk: null };
 /** The assignee filter's value for a job nobody has. No username starts with a dash. */
 const NOBODY = "-";
+/** The assignee filter's value for the reader's jobs, theirs or a team's of theirs. */
+const ME = "+";
 const DESK_KEY = "mfactory.desk";
 const VIEW_KEY = "mfactory.desk.view";
 const SIZES_KEY = "mfactory.desk.sizes";
@@ -60,6 +62,7 @@ const PAGE = 10;
 /** What a job is doing, in the word beside its dot. */
 function state(job: Job): string {
   const shown = displayStatus(job);
+  if (job.waiting_for) return "Blocked"; // even while an agent ends the step it was at
   if (shown === "blocked") return job.working ? "Retrying" : "Blocked";
   if (shown === "running") return job.working ? "Working" : "Queued";
   return { waiting: "Waiting", done: "Done", failed: "Failed", rejected: "Rejected" }[shown];
@@ -85,7 +88,7 @@ const byFinished: Group = { label: "Finished", of: finishedAge };
 const COLUMNS: Column[] = [
   { id: "running", title: "Running", holds: (job) => displayStatus(job) === "running", groups: [byState, byStep] },
   { id: "blocked", title: "Blocked", holds: (job) => displayStatus(job) === "blocked", groups: [byState, byStep] },
-  { id: "waiting", title: "Waiting", holds: (job) => job.status === "waiting", groups: [byStep] },
+  { id: "waiting", title: "Waiting", holds: (job) => displayStatus(job) === "waiting", groups: [byStep] },
   { id: "done", title: "Done", holds: (job) => job.status === "done", groups: [byFinished], finished: true },
   {
     id: "stopped", title: "Stopped", holds: (job) => job.status === "failed" || job.status === "rejected",
@@ -240,14 +243,14 @@ function card(job: Job, inStep: boolean): HTMLElement {
       el("span", { title: when(job.finished_at ?? job.created_at), text: ago(job.finished_at ?? job.created_at) })),
     el("a", { class: "desk-card-title", href, "data-focus": `desk:job:${job.id}`, text: job.title }),
     el("div", { class: "desk-state" }, dot(DOT[now]), `${now}${step}`),
-    job.note ? el("p", { class: "desk-note", text: job.note }) : null,
+    stopped(job) ? el("p", { class: "desk-note", text: stopped(job) }) : null,
     job.assignee || job.team || job.decided ? el("div", { class: "desk-people" },
       job.assignee ? el("span", { class: "chip assignee", title: "Assignee", text: job.assignee_name }) : null,
       job.team ? el("span", { class: "chip", title: "Team", text: job.team }) : null,
       job.decided ? decisionLine(job.decided.outcome, job.decided.by, job.decided.by_name) : null) : null,
     el("div", { class: "desk-links" },
       issueLink(job), prLink(job),
-      job.status === "waiting" ? el("span", { class: "desk-answer", text: "Answer →" }) : null));
+      displayStatus(job) === "waiting" ? el("span", { class: "desk-answer", text: "Answer →" }) : null));
 }
 
 // ---- a column ----
@@ -412,14 +415,14 @@ const PICKS = [
 function matches(job: Job): boolean {
   const q = top.query.trim().toLowerCase();
   if (!PICKS.every((pick) => !top[pick.key] || pick.of(job) === top[pick.key])) return false;
-  if (top.assignee && (job.assignee || NOBODY) !== top.assignee) return false;
-  return !q || [jobLabel(job), issueText(job.issue), job.title, job.step, job.note, job.team, job.assignee_name, job.decided?.by_name ?? ""].some((t) => t.toLowerCase().includes(q));
+  if (top.assignee && !(top.assignee === ME ? job.mine : (job.assignee || NOBODY) === top.assignee)) return false;
+  return !q || [jobLabel(job), issueText(job.issue), job.title, job.step, stopped(job), job.team, job.assignee_name, job.decided?.by_name ?? ""].some((t) => t.toLowerCase().includes(q));
 }
 
 function assigneePick(jobs: Job[], me: string, rerender: () => void): HTMLElement {
   const others = new Map(jobs.filter((j) => j.assignee && j.assignee !== me).map((j) => [j.assignee, j.assignee_name]));
-  if (top.assignee && ![me, NOBODY].includes(top.assignee) && !others.has(top.assignee)) others.set(top.assignee, top.assignee);
-  const options = [["", "anyone"], [me, "assigned to me"], [NOBODY, "unassigned"], ...[...others].sort((a, b) => a[1].localeCompare(b[1]))];
+  if (top.assignee && ![ME, NOBODY].includes(top.assignee) && !others.has(top.assignee)) others.set(top.assignee, top.assignee);
+  const options = [["", "anyone"], [ME, "assigned to me"], [NOBODY, "unassigned"], ...[...others].sort((a, b) => a[1].localeCompare(b[1]))];
   return el("select", {
     class: "tbox-select", "aria-label": "Assignee", title: "Assignee", "data-focus": "desk-assignee",
     onchange: (ev: Event) => {
@@ -473,7 +476,7 @@ function summary(jobs: Job[]): HTMLElement {
   const parts = [
     { kind: "busy", n: count((job) => job.working), text: "working now" },
     { kind: "blocked", n: count((job) => displayStatus(job) === "blocked"), text: "blocked" },
-    { kind: "waiting", n: count((job) => job.status === "waiting"), text: "waiting for a person" },
+    { kind: "waiting", n: count((job) => displayStatus(job) === "waiting"), text: "waiting for a person" },
   ];
   return el("div", { class: "desk-summary" },
     el("span", { text: plural(jobs.length, "job") }),

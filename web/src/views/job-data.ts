@@ -47,9 +47,18 @@ export type Job = {
   /** Why the job's Jira ticket did not move with it. The job itself goes on. */
   issue_note: string;
   attempts: number;
-  /** The username of who the job is assigned to, "" for nobody. */
+  /** Who the job is assigned to: a username, `team:<id>`, or "" for nobody. */
   assignee: string;
   assignee_name: string;
+  /** Who the job waits for, written as `assignee` is, "" for nobody. Nothing moves it while it waits. */
+  waiting_for: string;
+  waiting_name: string;
+  waiting_reason: string;
+  waiting_by: string;
+  waiting_by_name: string;
+  waiting_since: string | null;
+  /** The job is with this user or a team of theirs. */
+  mine: boolean;
   /** A worker holds the job right now. */
   working: boolean;
   /** The project's team, "" for none. */
@@ -104,8 +113,9 @@ export type Graph = { pipeline: string; start: string; escalate_to: string; end_
 export type JobDetail = Job & {
   /** Whether this user may answer the job's step. */
   may_answer: boolean;
-  /** Who the job may be assigned to. Empty with sign-in off. */
+  /** The users and teams the job may be assigned to, or wait for. Both empty with sign-in off. */
   assignable: { username: string; name: string }[];
+  assignable_teams: { team: string; name: string }[];
   text: string;
   version: number;
   taken: Record<string, number>;
@@ -164,6 +174,8 @@ export const drafts = {
   job: { open: false, project: "", pipe: "", title: "", text: "" },
   /** The reply under a job: what is written with an outcome. */
   reply: { jobId: 0, text: "" },
+  /** The "Wait for" form of a job, which `open` shows, and the note written when it goes on. */
+  wait: { jobId: 0, open: false, to: "", reason: "", note: "" },
 };
 
 // ---- the writes ----
@@ -213,23 +225,38 @@ export async function report(job: JobDetail, outcome: string, text: string): Pro
 }
 
 /** Run a write, saying in `pendingOf(key)` that it goes on or why it failed. */
-async function send(key: string, method: "PUT", path: string, body: unknown): Promise<void> {
+async function send(key: string, method: "POST" | "PUT", path: string, body: unknown): Promise<boolean> {
+  let sent = false;
   pending.set(key, { state: "sending" });
   slots.redraw();
   try {
     await request<unknown>(method, path, body);
     pending.delete(key);
+    sent = true;
   } catch (error) {
     pending.set(key, { state: "failed", message: message(error) });
   }
   refresh();
   slots.redraw();
+  return sent;
 }
 
-/** Assign the job to a user, or with "" to nobody. */
-export const assign = (id: number, username: string): Promise<void> =>
-  send(`assign:${id}`, "PUT", `${API}/jobs/${id}/assignee`, { username });
+/** A holder as the API takes one. */
+const holder = (to: string): { username: string } | { team: string } =>
+  to.startsWith("team:") ? { team: to.slice(5) } : { username: to };
+
+/** Assign the job to a user or a team, or with "" to nobody. */
+export const assign = (id: number, to: string): Promise<boolean> =>
+  send(`assign:${id}`, "PUT", `${API}/jobs/${id}/assignee`, holder(to));
+
+/** Make the job wait for a user or a team. */
+export const wait = (id: number, to: string, reason: string): Promise<boolean> =>
+  send(`wait:${id}`, "PUT", `${API}/jobs/${id}/waiting`, { ...holder(to), reason });
+
+/** End the job's wait, with a note for its later steps. */
+export const resume = (id: number, text: string): Promise<boolean> =>
+  send(`wait:${id}`, "POST", `${API}/jobs/${id}/continue`, { text });
 
 /** Put exactly these users on the desk by name. */
-export const setDeskUsers = ({ id, name, projects, teams }: Desk, users: string[]): Promise<void> =>
+export const setDeskUsers = ({ id, name, projects, teams }: Desk, users: string[]): Promise<boolean> =>
   send(`desk:${id}`, "PUT", `${API}/desks/${id}`, { name, projects, teams, users });

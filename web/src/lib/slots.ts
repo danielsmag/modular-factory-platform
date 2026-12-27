@@ -60,7 +60,8 @@ export function createSlots(): Slots {
       if (before?.state === "ready" && before.raw === raw) return; // nothing new: nothing to redraw
       slots.set(key, { state: "ready", data, raw });
     } catch (error) {
-      if (again && before?.state === "ready") return; // a refresh that failed keeps what is on the page
+      // A refresh that failed keeps what is on the page, unless what it shows is not there for this user any more.
+      if (again && before?.state === "ready" && !(error instanceof ApiError && error.status === 404)) return;
       slots.set(key, { state: "failed", message: error instanceof Error ? error.message : String(error), status: error instanceof ApiError ? error.status : 0 });
     }
     redrawPage();

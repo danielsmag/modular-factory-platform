@@ -40,18 +40,23 @@ export const STATUS: Record<Status, Look> = {
   failed: { cls: "st-failed", text: "Failed", hint: "The job ended in failed." },
 };
 
-/** The status people see: a running job with a note is not moving, and the note says why, so it is blocked. */
+/** The status people see. A job that waits for someone is blocked, and so is a running job with a note: it is not
+ * moving, and the note says why. */
 export type Shown = Status | "blocked";
 export function displayStatus(job: Job): Shown {
-  return job.status === "running" && job.note ? "blocked" : job.status;
+  return job.waiting_for || (job.status === "running" && job.note) ? "blocked" : job.status;
 }
 
-export const BLOCKED: Look = { cls: "st-retry", text: "Blocked", hint: "Not moving: the note says why." };
+/** Why a job is not moving, "" when it is. */
+export const stopped = (job: Job): string =>
+  job.waiting_for ? `Waiting for ${job.waiting_name}: ${job.waiting_reason}` : job.note;
+
+export const BLOCKED: Look = { cls: "st-retry", text: "Blocked", hint: "Not moving: it says why." };
 
 /** What a job looks like in a pill. */
 export function look(job: Job): Look {
   const shown = displayStatus(job);
-  return shown === "blocked" ? { ...BLOCKED, hint: job.note } : STATUS[shown];
+  return shown === "blocked" ? { ...BLOCKED, hint: stopped(job) } : STATUS[shown];
 }
 
 export function statusPill(job: Job): HTMLElement {
