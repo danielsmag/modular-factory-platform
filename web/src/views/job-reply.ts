@@ -16,6 +16,11 @@ function answeredBy(job: JobDetail): string {
 
 export function replyPanel(job: JobDetail): HTMLElement | null {
   if (!job.outcomes.length) return null;
+  if (job.waiting_for) {
+    return el("div", { class: "job-reply" },
+      el("h3", { text: `Waiting for ${job.waiting_name}` }),
+      el("p", { class: "sub", text: `It takes no answer until it goes on: ${sentence(job.waiting_reason)}` }));
+  }
   const reply = data.drafts.reply;
   if (reply.jobId !== job.id) Object.assign(reply, { jobId: job.id, text: "" });
   const key = `report:${job.id}`;

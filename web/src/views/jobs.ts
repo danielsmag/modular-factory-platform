@@ -10,7 +10,7 @@ import { noPanel } from "../lib/side-panel";
 import { tableBox } from "../lib/table-box";
 import type { Choice } from "../lib/table-box";
 import { keepTraces } from "../lib/trace-view";
-import { BLOCKED, STATUS, decisionLine, deciderName, displayStatus, failure, field, issueLink, issueText, jobLabel, look, notice, prLink, statusPill } from "./job-common";
+import { BLOCKED, STATUS, decisionLine, deciderName, displayStatus, failure, field, issueLink, issueText, jobLabel, look, notice, prLink, statusPill, stopped } from "./job-common";
 import type { Shown } from "./job-common";
 import * as data from "./job-data";
 import type { Job, Listing, ProjectChoice, Slot, Status } from "./job-data";
@@ -40,7 +40,7 @@ function openPr(job: Job): boolean {
 function rowMatches(job: Job, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return [jobLabel(job), issueText(job.issue), job.title, job.project, job.pipe, job.step, job.note, look(job).text].some((t) => t.toLowerCase().includes(q));
+  return [jobLabel(job), issueText(job.issue), job.title, job.project, job.pipe, job.step, stopped(job), look(job).text].some((t) => t.toLowerCase().includes(q));
 }
 
 function newJobForm(choices: ProjectChoice[], options: Options): HTMLElement {
@@ -133,7 +133,7 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
     el("td", { class: "wrap" },
       el("a", { class: "pname", href: jobHref(job.id) }, el("span", { class: "mono dim", text: `${jobLabel(job)} ` }), job.title),
       " ", issueLink(job), " ", prLink(job),
-      job.note ? el("div", { class: "dim job-note", text: job.note }) : null),
+      stopped(job) ? el("div", { class: "dim job-note", text: stopped(job) }) : null),
     el("td", { class: "mono", text: job.project }),
     el("td", { class: "mono", text: job.team || "-" }),
     el("td", { class: "mono", text: job.pipe }),
@@ -145,7 +145,7 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
     id: "jobs",
     title: "Jobs",
     items: jobs,
-    text: (job) => `${jobLabel(job)} ${issueText(job.issue)} ${job.title} ${job.note ?? ""} ${job.team} ${job.decided?.by_name ?? ""}`,
+    text: (job) => `${jobLabel(job)} ${issueText(job.issue)} ${job.title} ${stopped(job)} ${job.team} ${job.decided?.by_name ?? ""}`,
     picks: [
       { key: "team", label: "Team", all: "all teams", values: (job) => (job.team ? [job.team] : []) },
       { key: "project", label: "Project", all: "all projects", values: (job) => [job.project] },

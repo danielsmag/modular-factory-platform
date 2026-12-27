@@ -2,14 +2,22 @@
 
 import re
 import secrets
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from typing import Final
 
 from mfactory_core.errors import FactoryError
 from mfactory_core.users.access import Access
 from mfactory_core.users.auth import token_digest
-from mfactory_core.users.model import PROVIDERS, ApiToken, Member, Provider, Team, User
+from mfactory_core.users.model import (
+    PROVIDERS,
+    ApiToken,
+    Member,
+    Provider,
+    Team,
+    User,
+    team_holder,
+)
 from mfactory_core.users.passwords import hash_password, verify_password
 from mfactory_core.users.store import UserStore
 
@@ -73,13 +81,26 @@ class People:
     def access(self, user: User) -> Access:
         return Access(user, self._store.memberships(user.id), self._store.desk_projects(user.id))
 
-    def who_sees(self, team: str, project: str) -> list[User]:
-        """The active users who see ``project``, of ``team``, and its jobs: who a job of it may be assigned to."""
-        return [user for user in self._store.users() if user.active and self.access(user).sees(team, project)]
+    def who_sees(self, team: str, project: str, holding: Collection[str] = ()) -> list[User]:
+        """The active users a job of ``project``, of ``team``, may be assigned to: those who see it, and the members
+        of the ``holding`` teams, which the job is with."""
+        found: list[User] = []
+        for user in self._store.users():
+            if not user.active:
+                continue
+            access: Access = self.access(user)
+            if access.sees(team, project) or any(slug in access.teams for slug in holding):
+                found.append(user)
+        return found
 
     def names(self) -> dict[str, str]:
-        """Each username's name."""
-        return {user.username: user.name for user in self._store.users()}
+        """The name of each who can hold a job: each user by username, and each team."""
+        teams: dict[str, str] = {team_holder(team.slug): team.name for team in self._store.teams()}
+        return {user.username: user.name for user in self._store.users()} | teams
+
+    def all_teams(self) -> list[Team]:
+        """Every team: a job may be assigned to, or wait for, any of them."""
+        return self._store.teams()
 
     def profile(self, user: User) -> Profile:
         return Profile(user, self._store.memberships(user.id), self._store.accounts(user.id))

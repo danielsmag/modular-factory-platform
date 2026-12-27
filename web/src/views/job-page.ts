@@ -7,7 +7,7 @@ import { el } from "../lib/dom";
 import { ago, between, plural, tokensShort, when } from "../lib/format";
 import { layoutClass, noPanel } from "../lib/side-panel";
 import { drawTraces } from "../lib/trace-view";
-import { byPerson, byText, failure, issueLink, jobLabel, notice, prLink, statusPill, tokenTotal, whoText } from "./job-common";
+import { byPerson, byText, failure, field, issueLink, jobLabel, notice, prLink, statusPill, tokenTotal, whoText } from "./job-common";
 import * as data from "./job-data";
 import type { Graph, JobDetail, Slot } from "./job-data";
 import { filesSidebarOpen, setFilesSidebarOpen } from "./job-files";
@@ -105,26 +105,115 @@ function summaryLine(job: JobDetail, visits: Visit[]): HTMLElement {
     issue ? [" · from ", issue] : null, pull ? [" · ", pull] : null);
 }
 
+/** The teams and people to pick from, chosen is `value`. Who has the job stays listed when no longer offered. */
+function holderOptions(job: JobDetail, value: string, name: string): HTMLElement[] {
+  const teams = job.assignable_teams.map((t) => ({ value: `team:${t.team}`, name: t.name }));
+  const people = job.assignable.map((p) => ({ value: p.username, name: p.name }));
+  if (value && ![...teams, ...people].some((h) => h.value === value)) (value.startsWith("team:") ? teams : people).push({ value, name });
+  return ([["Teams", teams], ["People", people]] as const)
+    .filter(([, found]) => found.length)
+    .map(([label, found]) => el("optgroup", { label },
+      found.map((h) => el("option", { value: h.value, text: h.name, selected: h.value === value }))));
+}
+
+/** Sign-in is on: there is someone to give the job to. */
+const canHold = (job: JobDetail): boolean => job.assignable.length + job.assignable_teams.length > 0;
+
 function assigneeSelect(job: JobDetail): HTMLElement | null {
-  if (!job.assignable.length) return null;
-  const people = [...job.assignable];
-  // Who has the job stays listed after they stop seeing its project.
-  if (job.assignee && !people.some((p) => p.username === job.assignee)) people.push({ username: job.assignee, name: job.assignee_name });
+  if (!canHold(job)) return null;
   return el("select", {
     class: "tbox-select", "aria-label": "Assignee", title: "Assignee", "data-focus": "job-assignee",
     disabled: data.pendingOf(`assign:${job.id}`)?.state === "sending",
     onchange: (ev: Event) => void data.assign(job.id, (ev.target as HTMLSelectElement).value),
   }, el("option", { value: "", text: "Unassigned", selected: !job.assignee }),
-  people.map((p) => el("option", { value: p.username, text: p.name, selected: p.username === job.assignee })));
+  holderOptions(job, job.assignee, job.assignee_name));
+}
+
+/** What is typed about one job's wait, kept across redraws. */
+function waitDraft(job: JobDetail): typeof data.drafts.wait {
+  const draft = data.drafts.wait;
+  if (draft.jobId !== job.id) Object.assign(draft, { jobId: job.id, open: false, to: "", reason: "", note: "" });
+  return draft;
+}
+
+const open = (job: JobDetail): boolean => job.status === "running" || job.status === "waiting";
+
+function waitButton(job: JobDetail, redraw: () => void): HTMLElement | null {
+  if (!canHold(job) || !open(job) || job.waiting_for) return null;
+  const draft = waitDraft(job);
+  return el("button", { type: "button", class: "btn", "aria-expanded": String(draft.open), "data-focus": "job-wait", text: "Wait for…", onclick: () => {
+    draft.open = !draft.open;
+    redraw();
+  } });
+}
+
+/** The form that makes the job wait for a team or a person. */
+function waitForm(job: JobDetail, redraw: () => void): HTMLElement | null {
+  const draft = waitDraft(job);
+  if (!draft.open || !canHold(job) || !open(job) || job.waiting_for) return null;
+  const sending = data.pendingOf(`wait:${job.id}`)?.state === "sending";
+  const ready = (): boolean => !sending && draft.to !== "" && draft.reason.trim() !== "";
+  const send = el("button", { type: "button", class: "btn primary", disabled: !ready(), "data-focus": "job-wait-send", text: "Wait", onclick: async () => {
+    if (await data.wait(job.id, draft.to, draft.reason.trim())) Object.assign(draft, { open: false, to: "", reason: "" });
+    redraw();
+  } });
+  return el("div", { class: "panel conn-form" },
+    el("h3", { text: "Wait for someone" }),
+    el("div", { class: "conn-grid" },
+      field("Who", el("select", {
+        "data-focus": "job-wait-to",
+        onchange: (ev: Event) => {
+          draft.to = (ev.target as HTMLSelectElement).value;
+          send.disabled = !ready();
+        },
+      }, el("option", { value: "", text: "Choose a team or a person", disabled: true, selected: !draft.to }),
+      holderOptions(job, draft.to, draft.to)), "The job stays with its assignee, and nothing moves it until it goes on."),
+      field("Why", el("input", {
+        type: "text", value: draft.reason, maxlength: 500, "data-focus": "job-wait-reason", placeholder: "Needs a DNS record",
+        oninput: (ev: Event) => {
+          draft.reason = (ev.target as HTMLInputElement).value;
+          send.disabled = !ready();
+        },
+      }))),
+    el("div", { class: "conn-actions" }, send,
+      el("button", { type: "button", class: "btn", text: "Cancel", onclick: () => {
+        draft.open = false;
+        redraw();
+      } })));
+}
+
+/** Who the job waits for and why, and the button that lets it go on. */
+function blockedBanner(job: JobDetail): HTMLElement | null {
+  if (!job.waiting_for) return null;
+  const draft = waitDraft(job);
+  return el("div", { class: "banner wait job-blocked", role: "status" },
+    el("div", {}, el("strong", { text: `Waiting for ${job.waiting_name}` }), ` — ${job.waiting_reason}`,
+      el("span", { class: "dim", title: when(job.waiting_since), text: ` · asked by ${job.waiting_by_name} ${ago(job.waiting_since)}` })),
+    el("input", {
+      type: "text", class: "tbox-input", value: draft.note, "aria-label": "Note for the next steps", placeholder: "Note for the next steps (optional)",
+      "data-focus": "job-continue-note",
+      oninput: (ev: Event) => {
+        draft.note = (ev.target as HTMLInputElement).value;
+      },
+    }),
+    el("button", {
+      type: "button", class: "btn primary", "data-focus": "job-continue", text: "Continue",
+      disabled: data.pendingOf(`wait:${job.id}`)?.state === "sending",
+      onclick: async () => {
+        if (await data.resume(job.id, draft.note)) draft.note = "";
+      },
+    }));
 }
 
 function waitingBanner(job: JobDetail): HTMLElement | null {
-  if (!byPerson(job) || !(job.status === "running" || job.status === "waiting") || !job.outcomes.length) return null;
+  if (job.waiting_for || !byPerson(job) || !(job.status === "running" || job.status === "waiting") || !job.outcomes.length) return null;
   return el("div", { class: "banner wait", role: "status" },
     el("div", {}, el("strong", { text: `Waiting for ${whoText(job.who) || "a person"}` }), ` at ${job.step}.`,
       job.ask ? ` ${job.ask.trim()}` : null),
     el("button", { type: "button", class: "btn primary", "data-focus": "answer-open", text: "Answer", onclick: () => go(stepHref(job.id, job.step, { tab: "answer" })) }));
 }
+
+const seen = new Set<number>();
 
 /** The page of one job. */
 export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, redraw: () => void): HTMLElement[] {
@@ -134,9 +223,12 @@ export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, 
   if (panel === null || slot.state !== "ready") noPanel();
   if (slot.state === "loading") return drawTraces(() => [crumbs, el("p", { class: "dim", text: "Loading…" })]);
   if (slot.state === "failed") {
-    return drawTraces(() => [crumbs, slot.status === 404 ? notice(`There is no job ${id}.`) : el("p", { class: "error", text: `Could not load job ${id}: ${slot.message}` })]);
+    // A job this page has shown and no longer may was handed on: its team lost it, or the wait for them ended.
+    const missing = seen.has(id) ? "This job is no longer with you." : `There is no job ${id}.`;
+    return drawTraces(() => [crumbs, slot.status === 404 ? notice(missing) : el("p", { class: "error", text: `Could not load job ${id}: ${slot.message}` })]);
   }
   const job = slot.data;
+  seen.add(job.id);
   return drawTraces(() => {
     const visits = visitsOf(job);
     const aside = panel === null ? null : panel.kind === "step" ? stepPanel(job, panel, visits, { redraw }) : jobPanel(job, { redraw });
@@ -146,6 +238,7 @@ export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, 
         el("div", {}, el("div", { class: "pipe-title" }, el("h1", { text: job.title }), statusPill(job)), summaryLine(job, visits)),
         el("div", { class: "job-actions" },
           assigneeSelect(job),
+          waitButton(job, redraw),
           filesSidebarOpen() ? null : el("button", { type: "button", class: "btn", "data-focus": "files-open", text: "Files", onclick: () => {
             setFilesSidebarOpen(true);
             redraw();
@@ -153,6 +246,9 @@ export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, 
           el("button", { type: "button", class: "btn", "aria-pressed": String(panel?.kind === "job"), "data-focus": "job-details", text: "Details",
             onclick: () => go(panel?.kind === "job" ? jobHref(job.id) : detailsHref(job.id), true) }))),
       failure(`assign:${job.id}`, "The job was not assigned"),
+      failure(`wait:${job.id}`, "The job's wait was not changed"),
+      blockedBanner(job),
+      waitForm(job, redraw),
       job.note ? el("div", { class: "notice", role: "status" }, el("strong", { text: job.status === "running" ? "Not moving: " : "Note: " }), job.note) : null,
       job.issue_note ? el("div", { class: "notice", role: "status" }, el("strong", { text: "Ticket not moved: " }), job.issue_note) : null,
       waitingBanner(job),

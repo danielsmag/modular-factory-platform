@@ -39,6 +39,10 @@ class OutcomeError(JobError):
     """The outcome is not one the job's step takes, or the job has finished."""
 
 
+class JobPausedError(JobError):
+    """The job waits for someone: nothing answers its step until it goes on."""
+
+
 class JobConflictError(JobError):
     """Someone else moved the job since it was read: read it again."""
 
@@ -136,7 +140,15 @@ class Job:
     issue_note: str = ""
     """Why the job's Jira ticket did not move with it. Not in ``note``: the job itself goes on."""
     assignee: str = ""
-    """The username of who the job is assigned to, "" for nobody. Set by ``JobStore.assign``, never by a move."""
+    """Who the job is assigned to: a username, ``team:<slug>``, or "" for nobody. Set by ``JobStore.assign``,
+    never by a move."""
+    waiting_for: str = ""
+    """Who the job waits for, written as ``assignee`` is, "" for nobody. While it is set no worker claims the job and
+    no answer moves it. Set by ``JobStore.wait``, and cleared by ``JobStore.resume`` or the job's end."""
+    waiting_reason: str = ""
+    waiting_by: str = ""
+    """The username of who made it wait."""
+    waiting_since: datetime | None = None
     working: bool = False
     """True while a worker holds the job: its claim has not run out. Read from the store, never saved."""
 

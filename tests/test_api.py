@@ -510,5 +510,50 @@ def test_a_job_desk_opens_its_projects_to_who_is_on_it(tmp_path: Path) -> None:
     moved = member.post("/api/v1/jobs/1/outcome", json={"step": "intake", "outcome": "ACCEPT"})
     assert moved.status_code == 200 and moved.json()["history"][0]["by"] == "user:noa"
 
+    assert admin.put("/api/v1/jobs/1/assignee", json={"username": ""}).status_code == 200  # theirs would still show
     assert admin.put(f"/api/v1/desks/{desk['id']}", json=wanted | {"users": []}).status_code == 200
     assert member.get("/api/v1/jobs/1").status_code == 404
+
+
+def test_a_job_that_waits_for_a_team_is_paused_and_theirs_until_it_goes_on(tmp_path: Path) -> None:
+    users = MemoryUserStore()
+    dana = users.create("dana", "Dana", hash_password("s3cret-pw"))
+    omer = users.create("omer", "Omer", hash_password("s3cret-pw"))
+    web = users.create_team("web", "Web")
+    devops = users.create_team("devops", "DevOps")
+    assert dana is not None and omer is not None and web is not None and devops is not None
+    users.set_member(web.id, dana.id, admin=False)
+    users.set_member(devops.id, omer.id, admin=False)
+    store = MemoryJobStore()
+    container = Container(env={})
+    container.user_store.override(providers.Object(UserStoreState(users)))
+    container.job_store.override(providers.Object(JobStoreState(store)))
+    container.source.override(providers.Object(TeamSource(tmp_path)))
+
+    def signed_in(username: str) -> TestClient:
+        client = TestClient(container.app(), base_url="http://127.0.0.1", headers={"X-Requested-By": "mfactory"})
+        body: dict[str, str] = {"username": username, "password": "s3cret-pw"}
+        assert client.post("/api/v1/auth/login", json=body).status_code == 200
+        return client
+
+    author, ops = signed_in("dana"), signed_in("omer")
+    for title in ("Broken", "Another"):
+        assert author.post("/api/v1/jobs", json={"project": "shop", "title": title}).status_code == 201
+    assert ops.get("/api/v1/jobs/1").status_code == 404
+
+    wait: dict[str, str] = {"team": "devops", "reason": "needs DNS"}
+    paused = author.put("/api/v1/jobs/1/waiting", json=wait).json()
+    assert (paused["waiting_for"], paused["waiting_name"], paused["version"]) == ("team:devops", "DevOps", 1)
+    # The team sees this job of the project and no other, and nothing moves it meanwhile.
+    assert [j["id"] for j in ops.get("/api/v1/jobs?assignee=me").json()["jobs"]] == [1]
+    assert [j["id"] for j in ops.get("/api/v1/jobs").json()["jobs"]] == [1]
+    assert ops.get("/api/v1/jobs/2").status_code == 404
+    assert store.claim("worker", ["agent"], 60).id == 2  # type: ignore[union-attr]
+    answer: dict[str, str] = {"step": "intake", "outcome": "ACCEPT"}
+    assert author.post("/api/v1/jobs/1/outcome", json=answer).status_code == 409
+
+    assert ops.post("/api/v1/jobs/1/continue", json={"text": "done, TTL 300"}).status_code == 200
+    assert ops.get("/api/v1/jobs/1").status_code == 404
+    assert "done, TTL 300" in author.get("/api/v1/jobs/1/files/waiting.md").text
+    assert author.post("/api/v1/jobs/1/outcome", json=answer).status_code == 200
+

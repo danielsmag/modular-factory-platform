@@ -59,8 +59,19 @@ class MemoryJobStore:
         job: Job | None = self.rows.get(job_id)
         return None if job is None else self._read(job)
 
-    def assign(self, job_id: int, username: str) -> None:
-        self.rows[job_id] = replace(self.rows[job_id], assignee=username)
+    def assign(self, job_id: int, holder: str) -> None:
+        self.rows[job_id] = replace(self.rows[job_id], assignee=holder)
+
+    def wait(self, job_id: int, holder: str, reason: str, by: str, at: datetime) -> None:
+        self.rows[job_id] = replace(
+            self.rows[job_id], waiting_for=holder, waiting_reason=reason, waiting_by=by, waiting_since=at
+        )
+
+    def resume(self, job_id: int, files: Sequence[JobFile] = ()) -> None:
+        self.rows[job_id] = replace(
+            self.rows[job_id], waiting_for="", waiting_reason="", waiting_by="", waiting_since=None
+        )
+        self.written.setdefault(job_id, []).extend(files)
 
     def jobs(
         self,
@@ -68,21 +79,32 @@ class MemoryJobStore:
         status: str | None = None,
         limit: int = 100,
         projects: Collection[str] | None = None,
-        assignee: str | None = None,
+        held_by: Collection[str] | None = None,
+        also_held_by: Collection[str] = (),
     ) -> list[Job]:
         return [
             self._read(j)
             for j in reversed(self.rows.values())
             if project in (None, j.project)
             and status in (None, j.status)
-            and (projects is None or j.project in projects)
-            and assignee in (None, j.assignee)
+            and (projects is None or j.project in projects or {j.assignee, j.waiting_for} & set(also_held_by))
+            and (held_by is None or {j.assignee, j.waiting_for} & set(held_by))
         ]
 
     def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:
         if self.rows[job.id].version != job.version:
             raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
-        self.rows[job.id] = replace(job, version=job.version + 1, working=False)
+        kept: Job = self.rows[job.id]  # as PostgreSQL's UPDATE, which leaves who holds the job
+        self.rows[job.id] = replace(
+            job,
+            version=job.version + 1,
+            working=False,
+            assignee=kept.assignee,
+            waiting_for=kept.waiting_for if job.open else "",
+            waiting_reason=kept.waiting_reason if job.open else "",
+            waiting_by=kept.waiting_by if job.open else "",
+            waiting_since=kept.waiting_since if job.open else None,
+        )
         self.written.setdefault(job.id, []).extend(files)
         self.due[job.id] = self._clock()
         self.claims.pop(job.id, None)
@@ -126,6 +148,7 @@ class MemoryJobStore:
             held: tuple[str, datetime] | None = self.claims.get(job.id)
             if (
                 job.status == "running"
+                and not job.waiting_for
                 and job.step_type in step_types
                 and self.due[job.id] <= now
                 and (held is None or held[1] < now)

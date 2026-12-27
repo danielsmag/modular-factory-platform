@@ -200,12 +200,12 @@ def build_mcp(
         }
 
     def job_of(ctx: Context, job_id: int) -> Job:
-        """The job, when the user sees its project. Another team's job is not there."""
+        """The job, when the user sees its project or holds it. Another team's job is not there."""
         try:
             job: Job = jobs.get(job_id)
         except JobError as e:
             raise ToolError(str(e)) from e
-        if not viewer(ctx).sees(job.project):
+        if not viewer(ctx).sees_job(job):
             raise ToolError(f"there is no job {job_id}")
         return job
 
@@ -218,7 +218,8 @@ def build_mcp(
         if jobs.error is not None:
             raise ToolError(jobs.error)
         try:
-            found: list[Job] = jobs.jobs(project, status, limit, viewer(ctx).projects())
+            seen: Viewer = viewer(ctx)
+            found: list[Job] = jobs.jobs(project, status, limit, seen.projects(), also_held_by=seen.holders())
             return {"jobs": [jobs.summary(job) for job in found]}
         except JobError as e:
             raise ToolError(str(e)) from e

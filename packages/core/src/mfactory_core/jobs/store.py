@@ -55,8 +55,10 @@ _COLUMNS: Final = (
     "id, project, pipe, pipe_digest, pipe_declaration, title, text, status, step, step_type, created_at, "
     "taken, history, attempts, note, version, finished_at, number, issue_source, issue_key, issue_url, "
     "issue_author, issue_author_name, branch, head_sha, pr_number, pr_url, issue_note, assignee, "
+    "waiting_for, waiting_reason, waiting_by, waiting_since, "
     "COALESCE(claimed_until >= now(), false)"
 )
+_NOT_WAITING: Final = "waiting_for = '', waiting_reason = '', waiting_by = '', waiting_since = NULL"
 _LIMIT: Final = 500
 
 
@@ -83,13 +85,26 @@ class JobStore(Protocol):
         status: str | None = None,
         limit: int = 100,
         projects: Collection[str] | None = None,
-        assignee: str | None = None,
+        held_by: Collection[str] | None = None,
+        also_held_by: Collection[str] = (),
     ) -> list[Job]:
-        """Newest first, of one project or all, in one status or any, assigned to one user or whoever."""
+        """Newest first, of one project or all, in one status or any.
+
+        ``projects`` keeps only those projects' jobs, and also those ``also_held_by`` hold. ``held_by`` keeps only the
+        jobs one of them holds. To hold a job is to be its assignee, or who it waits for.
+        """
         ...
 
-    def assign(self, job_id: int, username: str) -> None:
-        """Assign the job to the user, or with "" to nobody. Not a move: ``version`` and any claim stay."""
+    def assign(self, job_id: int, holder: str) -> None:
+        """Assign the job to the user or team, or with "" to nobody. Not a move: ``version`` and any claim stay."""
+        ...
+
+    def wait(self, job_id: int, holder: str, reason: str, by: str, at: datetime) -> None:
+        """Make the job wait for the user or team. Not a move, as ``assign`` is not."""
+        ...
+
+    def resume(self, job_id: int, files: Sequence[JobFile] = ()) -> None:
+        """Stop the job waiting, and store the files written with that. Not a move."""
         ...
 
     def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:
@@ -105,7 +120,8 @@ class JobStore(Protocol):
         ...
 
     def claim(self, worker: str, step_types: Sequence[str], lease_seconds: float) -> Job | None:
-        """Take the oldest running job at one of ``step_types`` that is due and not claimed, or None.
+        """Take the oldest running job at one of ``step_types`` that is due, not claimed and not waiting for someone,
+        or None.
 
         The claim lasts ``lease_seconds``; ``attempts`` goes up by one. Two workers never get the same job.
         """
@@ -234,7 +250,8 @@ def _job(row: Sequence[Any]) -> Job:
     values: list[Any] = list(row)
     values[12] = history_from_json(values[12])  # history
     number, source, key, url, author, author_name = values[17:23]
-    branch, head_sha, pr_number, pr_url, note, assignee, working = values[23:]
+    branch, head_sha, pr_number, pr_url, note, assignee = values[23:29]
+    waiting_for, waiting_reason, waiting_by, waiting_since, working = values[29:]
     issue: IssueRef | None = None if key is None else IssueRef(key, url, author, source, author_name)
     return Job(
         *values[:17],
@@ -246,8 +263,20 @@ def _job(row: Sequence[Any]) -> Job:
         pr_url=pr_url,
         issue_note=note,
         assignee=assignee,
+        waiting_for=waiting_for,
+        waiting_reason=waiting_reason,
+        waiting_by=waiting_by,
+        waiting_since=waiting_since,
         working=working,
     )
+
+
+def _write(db: psycopg.Connection[Any], job_id: int, files: Sequence[JobFile]) -> None:
+    for file in files:
+        db.execute(
+            f"INSERT INTO {FILES_TABLE} (job_id, name, step, body, at) VALUES (%s, %s, %s, %s, %s)",
+            (job_id, file.name, file.step, file.body, file.at),
+        )
 
 
 class PostgresJobStore:
@@ -338,7 +367,8 @@ class PostgresJobStore:
         status: str | None = None,
         limit: int = 100,
         projects: Collection[str] | None = None,
-        assignee: str | None = None,
+        held_by: Collection[str] | None = None,
+        also_held_by: Collection[str] = (),
     ) -> list[Job]:
         where: list[str] = []
         arguments: list[Any] = []
@@ -349,11 +379,11 @@ class PostgresJobStore:
             where.append("status = %s")
             arguments.append(status)
         if projects is not None:
-            where.append("project = ANY(%s)")
-            arguments.append(list(projects))
-        if assignee is not None:
-            where.append("assignee = %s")
-            arguments.append(assignee)
+            where.append("(project = ANY(%s) OR assignee = ANY(%s) OR waiting_for = ANY(%s))")
+            arguments += [list(projects), list(also_held_by), list(also_held_by)]
+        if held_by is not None:
+            where.append("(assignee = ANY(%s) OR waiting_for = ANY(%s))")
+            arguments += [list(held_by), list(held_by)]
         clause: str = f"WHERE {' AND '.join(where)}" if where else ""
         with self._db() as db:
             rows = db.execute(
@@ -362,9 +392,22 @@ class PostgresJobStore:
             ).fetchall()
         return [_job(row) for row in rows]
 
-    def assign(self, job_id: int, username: str) -> None:
+    def assign(self, job_id: int, holder: str) -> None:
         with self._db() as db:
-            db.execute(f"UPDATE {JOBS_TABLE} SET assignee = %s WHERE id = %s", (username, job_id))
+            db.execute(f"UPDATE {JOBS_TABLE} SET assignee = %s WHERE id = %s", (holder, job_id))
+
+    def wait(self, job_id: int, holder: str, reason: str, by: str, at: datetime) -> None:
+        with self._db() as db:
+            db.execute(
+                f"""UPDATE {JOBS_TABLE} SET waiting_for = %s, waiting_reason = %s, waiting_by = %s,
+                waiting_since = %s WHERE id = %s""",
+                (holder, reason, by, at, job_id),
+            )
+
+    def resume(self, job_id: int, files: Sequence[JobFile] = ()) -> None:
+        with self._db() as db:
+            db.execute(f"UPDATE {JOBS_TABLE} SET {_NOT_WAITING} WHERE id = %s", (job_id,))
+            _write(db, job_id, files)
 
     def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:
         with self._db() as db:
@@ -373,6 +416,7 @@ class PostgresJobStore:
                 f"""UPDATE {JOBS_TABLE} SET status = %s, step = %s, step_type = %s, taken = %s, history = %s,
                 attempts = %s, note = %s, finished_at = %s, branch = %s, head_sha = %s, pr_number = %s, pr_url = %s,
                 version = version + 1, updated_at = now(), run_after = now(), claimed_by = NULL, claimed_until = NULL
+                {"" if job.open else ", " + _NOT_WAITING}
                 WHERE id = %s AND version = %s RETURNING version""",
                 (
                     job.status,
@@ -393,12 +437,10 @@ class PostgresJobStore:
             ).fetchone()
             if row is None:
                 raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
-            for file in files:
-                db.execute(
-                    f"INSERT INTO {FILES_TABLE} (job_id, name, step, body, at) VALUES (%s, %s, %s, %s, %s)",
-                    (job.id, file.name, file.step, file.body, file.at),
-                )
+            _write(db, job.id, files)
             moved: Job = replace(job, version=row[0], working=False)  # a move releases the claim
+            if not moved.open:  # a job that ended waits for nobody
+                moved = replace(moved, waiting_for="", waiting_reason="", waiting_by="", waiting_since=None)
             self._enqueue(db, moved)
         return moved
 
@@ -430,7 +472,7 @@ class PostgresJobStore:
                 f"""UPDATE {JOBS_TABLE} SET claimed_by = %s, claimed_until = now() + make_interval(secs => %s),
                 attempts = attempts + 1
                 WHERE id = (SELECT id FROM {JOBS_TABLE}
-                    WHERE status = 'running' AND step_type = ANY(%s) AND run_after <= now()
+                    WHERE status = 'running' AND step_type = ANY(%s) AND run_after <= now() AND waiting_for = ''
                     AND (claimed_until IS NULL OR claimed_until < now())
                     ORDER BY run_after, id FOR UPDATE SKIP LOCKED LIMIT 1)
                 RETURNING {_COLUMNS}""",

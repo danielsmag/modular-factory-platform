@@ -3,7 +3,17 @@
 from mfactory_core.users.access import Access
 from mfactory_core.users.auth import Auth, SignInError, TooManyTriesError
 from mfactory_core.users.desks import DeskChoices, DeskContent, Desks, DeskSeen
-from mfactory_core.users.model import PROVIDERS, ApiToken, Desk, Member, Team, User, UserStoreError
+from mfactory_core.users.model import (
+    PROVIDERS,
+    ApiToken,
+    Desk,
+    Member,
+    Team,
+    User,
+    UserStoreError,
+    holder_team,
+    team_holder,
+)
 from mfactory_core.users.passwords import hash_password, verify_password
 from mfactory_core.users.people import (
     NotAllowedError,
@@ -47,6 +57,8 @@ __all__ = [
     "UserStoreState",
     "Viewer",
     "hash_password",
+    "holder_team",
+    "team_holder",
     "user_store_state",
     "verify_password",
 ]

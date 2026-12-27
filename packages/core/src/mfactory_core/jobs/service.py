@@ -12,7 +12,17 @@ from typing import Any
 from mfactory_core.dashboard import DashboardSource
 from mfactory_core.jobs.engine import by_a_person, move, outcomes, pr_closed, start
 from mfactory_core.jobs.inputs import input_text, latest_files
-from mfactory_core.jobs.model import HistoryEntry, Job, JobConflictError, JobFile, JobNotFoundError, Ticket
+from mfactory_core.jobs.model import (
+    HistoryEntry,
+    Job,
+    JobConflictError,
+    JobError,
+    JobFile,
+    JobNotFoundError,
+    JobPausedError,
+    OutcomeError,
+    Ticket,
+)
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, history_to_json
 from mfactory_core.jobs.trace import Run, TraceEvent
 from mfactory_core.pipes.model import Pipeline
@@ -64,15 +74,44 @@ class JobService:
         status: str | None = None,
         limit: int = 100,
         projects: Collection[str] | None = None,
-        assignee: str | None = None,
+        held_by: Collection[str] | None = None,
+        also_held_by: Collection[str] = (),
     ) -> list[Job]:
-        """The newest jobs. ``projects`` keeps only those projects' jobs, ``assignee`` only that user's."""
-        return self.store.jobs(project, status, limit, projects, assignee)
+        """The newest jobs, narrowed as ``JobStore.jobs`` says."""
+        return self.store.jobs(project, status, limit, projects, held_by, also_held_by)
 
-    def assign(self, job_id: int, username: str) -> Job:
-        """Assign the job to a user, or with "" to nobody. Who may be assigned is the caller's to check."""
+    def assign(self, job_id: int, holder: str) -> Job:
+        """Assign the job to a user or team, or with "" to nobody. Who may be assigned is the caller's to check."""
         self.get(job_id)  # raises for a job that is not there
-        self.store.assign(job_id, username)
+        self.store.assign(job_id, holder)
+        return self.get(job_id)
+
+    def wait(self, job_id: int, holder: str, reason: str, by: str) -> Job:
+        """Make the job wait for a user or team: its assignee stays, and nothing moves it until ``resume``.
+
+        ``by`` is the username of who asks. Who may be waited for is the caller's to check. Raises JobError for a job
+        that has finished, and without a holder or a reason.
+        """
+        job: Job = self.get(job_id)
+        if not job.open:
+            raise OutcomeError(f"job {job_id} has finished ({job.status})")
+        if not holder or not reason.strip():
+            raise JobError("say who the job waits for, and why")
+        self.store.wait(job_id, holder, reason.strip(), by, datetime.now(UTC))
+        return self.get(job_id)
+
+    def resume(self, job_id: int, text: str = "") -> Job:
+        """The wait is over. ``text`` is saved as ``waiting.md``, which later steps read. Raises JobError for a job
+        that does not wait."""
+        job: Job = self.get(job_id)
+        if not job.waiting_for:
+            raise JobError(f"job {job_id} does not wait for anyone")
+        body: str = text.strip()
+        written: list[JobFile] = []
+        if body:
+            body = f"The job waited: {job.waiting_reason}\n\nWhen it went on, this was written:\n\n{body}"
+            written.append(JobFile("waiting.md", job.step, body, datetime.now(UTC)))
+        self.store.resume(job_id, written)
         return self.get(job_id)
 
     def files(self, job_id: int) -> list[JobFile]:
@@ -113,10 +152,13 @@ class JobService:
         """The job's ``step`` ended with ``outcome``. ``text`` is saved as ``<step>.md``, which later steps read.
         ``by_name`` is the name to show for ``by``, when that is an id.
 
-        Raises JobNotFoundError, JobConflictError (the job has moved on from ``step``, or was moved meanwhile) and
+        Raises JobNotFoundError, JobPausedError (the job waits for someone), JobConflictError (the job has moved on
+        from ``step``, or was moved meanwhile) and
         OutcomeError (the step does not take that outcome).
         """
         job: Job = self.get(job_id)
+        if job.waiting_for:
+            raise JobPausedError(f"job {job_id} waits: {job.waiting_reason}. It goes on when someone says so")
         if step != job.step:
             raise JobConflictError(f"job {job_id} has moved on: it is at {job.step} now")
         moved: Job = move(job, self.pipeline(job), outcome.strip(), by=(by or "").strip() or None, by_name=by_name)
@@ -168,6 +210,10 @@ class JobService:
             "issue_note": job.issue_note,
             "attempts": job.attempts,
             "assignee": job.assignee,
+            "waiting_for": job.waiting_for,
+            "waiting_reason": job.waiting_reason,
+            "waiting_by": job.waiting_by,
+            "waiting_since": job.waiting_since.isoformat() if job.waiting_since else None,
             "working": job.working,
             "decided": None
             if decided is None
