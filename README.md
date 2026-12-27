@@ -56,7 +56,7 @@ It reaches the platform at `http://127.0.0.1:4747`; set `MFACTORY_API_URL` if yo
 To use the platform from Claude Code, add its MCP tools (Cursor and Codex take the same URL):
 
 ```bash
-# the token is made on the page: Settings, Account
+# the token is made on the page: your name at the top right, API tokens
 claude mcp add --transport http mfactory http://127.0.0.1:4747/mcp --header "Authorization: Bearer mfp_..."
 ```
 

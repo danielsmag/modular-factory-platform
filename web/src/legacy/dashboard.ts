@@ -3131,21 +3131,25 @@ function pipeBanner(view) {
     el("div", { class: "mono wrap dim", text: (first.who ? first.who + ": " : "") + first.problems[0] }));
 }
 // Settings is the connections page.
-// The page of Settings that is open: "connections", "users", "teams" or "account".
+// The page of Settings that is open: "connections", "users", "teams" or "desks".
 function settingsPage(hash = location.hash) {
   const page = hash.replace(/^#\/?/, "").split("/")[1];
-  return ["users", "teams", "desks", "account"].includes(page) ? page : "connections";
+  return ["users", "teams", "desks"].includes(page) ? page : "connections";
 }
 // Settings pages with their own data. They redraw themselves, so the timed refresh leaves their forms alone.
 function peoplePage() {
-  return route().view === "config" && settingsPage() !== "connections";
+  return route().view === "user" || (route().view === "config" && settingsPage() !== "connections");
+}
+// The page of User settings that is open: "profile", "password" or "tokens".
+function userPage() {
+  const page = location.hash.replace(/^#\/?/, "").split("/")[1];
+  return ["password", "tokens"].includes(page) ? page : "profile";
 }
 function configView() {
   const page = settingsPage();
   const content = page === "users" ? usersView(render)
     : page === "teams" ? teamsView(render, !!currentUser?.org_admin)
     : page === "desks" ? desksView(render)
-    : page === "account" ? accountView(render)
     : connectionsView(render, !currentUser || !!currentUser.org_admin);
   return [el("h1", { text: "Settings" }), ...content];
 }
@@ -3153,7 +3157,9 @@ function configView() {
 // ---- shell ----
 function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter((part) => part.length);
-  const view = ["board", "pipeline", "jobs", "overview", "config", "planner", "projects", "agents", "evals"].includes(parts[0]) ? parts[0] : "overview";
+  const view = ["board", "pipeline", "jobs", "overview", "config", "user", "planner", "projects", "agents", "evals"].includes(parts[0]) ? parts[0] : "overview";
+  // Account was a page of Settings: an old link to it opens the profile.
+  if (view === "config" && parts[1] === "account") return { view: "user", project: null, id: null };
   if (view === "jobs" && state.workspace && parts.length >= 3) {
     return { view, project: decodeURIComponent(parts[1]), id: decodeURIComponent(parts[2]) };
   }
@@ -3392,12 +3398,12 @@ function render() {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = workspaceFoot();
     document.title = "factory";
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "user" ? accountView(render, userPage()) : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
   } else {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = `factory ${state.index.version} · ${state.index.tools.join(", ")}`;
     document.title = `factory · ${state.index.repo}`;
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "user" ? accountView(render, userPage()) : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
   }
   const banners = ready ? [homeBanner(state.homeProblems, view), pipeBanner(view)].filter(Boolean) : [];
   if (banners.length) content = [...banners, ...content];
@@ -3544,7 +3550,7 @@ async function refreshWorkspace() {
   const hadError = state.error;
   state.error = null;
   // An open connection form, or a job form being typed in, is never redrawn under the cursor; the page catches up once it closes.
-  const editing = (route().view === "config" && (peoplePage() || isEditingConnection())) || (route().view === "jobs" && isEditingJob());
+  const editing = peoplePage() || (route().view === "config" && isEditingConnection()) || (route().view === "jobs" && isEditingJob());
   if (!editing && (changed || hadError || route().view === "config")) {
     render();
     refetchDrawer();
@@ -3566,7 +3572,7 @@ async function refreshSingle() {
   }
   // Re-drawing only on change keeps selections and scroll positions while you read.
   // An open connection form, or a job form being typed in, is never redrawn under the cursor; the page catches up once it closes.
-  const editing = (route().view === "config" && (peoplePage() || isEditingConnection())) || (route().view === "jobs" && isEditingJob());
+  const editing = peoplePage() || (route().view === "config" && isEditingConnection()) || (route().view === "jobs" && isEditingJob());
   if (!editing && (changed || hadError || route().view === "config")) {
     render();
     refetchDrawer();
