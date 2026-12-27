@@ -2,9 +2,13 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from mfactory_core.users.access import Access
-from mfactory_core.users.model import User
+from mfactory_core.users.model import User, team_holder
+
+if TYPE_CHECKING:
+    from mfactory_core.jobs.model import Job
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,8 +33,23 @@ class Viewer:
         # A project the home no longer has may have been any team's: only the organization's admin sees it.
         return project in self.teams and self.access.sees(self.teams[project], project)
 
+    def holders(self) -> list[str]:
+        """What a job held by the viewer is held by: their username, and each of their teams. Empty with sign-in off."""
+        if self.access is None:
+            return []
+        return [self.access.user.username, *(team_holder(slug) for slug in self.access.teams)]
+
+    def holds(self, job: "Job") -> bool:
+        """Whether the job is with the viewer or a team of theirs: assigned to them, or waiting for them."""
+        holders: list[str] = self.holders()
+        return job.assignee in holders or job.waiting_for in holders
+
+    def sees_job(self, job: "Job") -> bool:
+        """A job of a project the viewer sees, or one that is with them, whatever its project."""
+        return self.sees(job.project) or self.holds(job)
+
     def projects(self) -> list[str] | None:
-        """The only projects whose jobs show, or None for all of them."""
+        """The only projects whose jobs show (and the jobs the viewer holds), or None for all of them."""
         if self.access is None or self.access.user.org_admin or self.teams is None:
             return None
         return [project for project in self.teams if self.sees(project)]

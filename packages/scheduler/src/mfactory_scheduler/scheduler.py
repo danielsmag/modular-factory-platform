@@ -495,8 +495,8 @@ class Scheduler:
 
         Once in a job: at a person's step after the merge, such as a failed check of the deploy, they decide.
         """
-        if MERGED_BY_HAND not in outcomes(job, self._jobs.pipeline(job)):
-            return
+        if job.waiting_for or MERGED_BY_HAND not in outcomes(job, self._jobs.pipeline(job)):
+            return  # a job that waits is moved once it goes on
         if any(entry.outcome == MERGED_BY_HAND and not entry.skipped for entry in job.history):
             return
         self._jobs.report(job.id, job.step, MERGED_BY_HAND, by=f"github:{login}" if login else None)
@@ -510,6 +510,8 @@ class Scheduler:
         be read.
         """
         assert job.issue is not None
+        if job.waiting_for:
+            return  # what is written meanwhile is read once the job goes on
         pipeline = self._jobs.pipeline(job)
         step = pipeline.steps.get(job.step)
         asked: Asked | None = self._jobs.store.asked(job)

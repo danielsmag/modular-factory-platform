@@ -5,10 +5,15 @@ use the pipe the job started with. Every move goes through ``mfactory_core.jobs.
 MCP tools' do; ``JobService`` is what they share.
 
 ``GET /jobs?desk=<id>`` is only the jobs of that job desk's projects (see ``desks.py``), and ``?assignee=me`` only
-those assigned to who asks, on every desk or off them. Each row names its pipe as it was by ``pipe_digest``, and
-``pipes`` gives the steps of each, which is what the desk's view by steps draws its columns from.
+those who asks holds (assigned to them or a team of theirs, or waiting for one), on every desk or off them. A job
+they hold is theirs to see whatever its project, and it alone of that project. Each row names its pipe as it was by
+``pipe_digest``, and ``pipes`` gives the steps of each, which is what the desk's view by steps draws its columns
+from.
 
-``PUT /jobs/{id}/assignee`` assigns a job to a user who sees its project, or to nobody. Anyone who sees the job may.
+``PUT /jobs/{id}/assignee`` assigns a job to a user or a team, or to nobody. ``PUT /jobs/{id}/waiting`` makes it
+wait for one, with a reason, and ``POST /jobs/{id}/continue`` ends the wait. Anyone who sees the job may do all
+three. A user must see the project or be in a team the job is with; any team may be named. While a job waits, no
+worker claims it and no outcome is taken.
 
 ``POST /jobs/{id}/outcome`` both answers a human step and reports any other step's outcome by hand, such as
 a ``checks`` step no worker runs yet. It names the step it answers, so an answer sent from a page that is out
@@ -47,7 +52,7 @@ from mfactory_core.jobs import (
     TraceEvent,
 )
 from mfactory_core.pipes.model import PipeError, PipeNotFoundError
-from mfactory_core.users import Desks, User, UserStoreError, Viewer
+from mfactory_core.users import Desks, Team, User, UserStoreError, Viewer, holder_team, team_holder
 
 
 class NewJob(BaseModel):
@@ -67,8 +72,19 @@ class OutcomeReport(BaseModel):
 
 
 class Assignment(BaseModel):
-    username: str
-    """"" for nobody."""
+    username: str = ""
+    """With no ``team`` either, "" is nobody."""
+    team: str = ""
+    """A team's id, in place of ``username``."""
+
+
+class Wait(Assignment):
+    reason: str
+
+
+class Continue(BaseModel):
+    text: str = ""
+    """Saved as ``waiting.md``, which later steps read."""
 
 
 def refused(error: Exception) -> HTTPException:
@@ -108,7 +124,9 @@ def may_answer(viewer: Viewer, job: Job, jobs: JobService) -> bool:
     if job.issue is not None:
         mine: str = viewer.accounts.get(job.issue.source, "")
         author = bool(mine) and mine.lower() == job.issue.author.lower()
-    return viewer.access.may_answer(_who(job, jobs), viewer.team_of(job.project), job.project, author=author)
+    return viewer.access.may_answer(
+        _who(job, jobs), viewer.team_of(job.project), job.project, author=author, holds=viewer.holds(job)
+    )
 
 
 def jobs_router(
@@ -117,28 +135,64 @@ def jobs_router(
     router = APIRouter(prefix="/api/v1", tags=["jobs"])
     write = [Depends(require_write_header)]
 
-    def assignable(project: str) -> list[User]:
+    def assignable(job: Job) -> list[User]:
+        holding: list[str] = [team for holder in (job.assignee, job.waiting_for) if (team := holder_team(holder))]
         try:
-            return viewers.assignable(project)
+            return viewers.assignable(job.project, holding)
         except UserStoreError as e:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e)) from None
 
-    def detail(job: Job, viewer: Viewer) -> dict[str, Any]:
-        people: list[User] = [] if viewer.user is None else assignable(job.project)
+    def teams() -> list[Team]:
         try:
-            return jobs.detail(job, jobs.files(job.id), jobs.runs(job.id)) | {
-                "team": viewer.team_of(job.project),
-                "assignee_name": viewers.names().get(job.assignee, job.assignee),
+            return viewers.assignable_teams()
+        except UserStoreError as e:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e)) from None
+
+    def shown(job: Job, viewer: Viewer, names: dict[str, str]) -> dict[str, Any]:
+        """The names beside the ids of who holds a job."""
+        return {
+            "team": viewer.team_of(job.project),
+            "assignee_name": names.get(job.assignee, job.assignee),
+            "waiting_name": names.get(job.waiting_for, job.waiting_for),
+            "waiting_by_name": names.get(job.waiting_by, job.waiting_by),
+            "mine": viewer.holds(job),
+        }
+
+    def holder(job: Job, body: Assignment) -> str:
+        """Who the request names, as a job writes it, when the job may be given to them. "" for nobody."""
+        username: str = body.username.strip().lower()
+        team: str = body.team.strip().lower()
+        if username and team:
+            raise HTTPException(status.HTTP_409_CONFLICT, "name a user or a team, not both")
+        if team:
+            if team not in {t.slug for t in teams()}:
+                raise HTTPException(status.HTTP_409_CONFLICT, f'there is no team "{team}"')
+            return team_holder(team)
+        if username and username not in {u.username for u in assignable(job)}:
+            raise HTTPException(status.HTTP_409_CONFLICT, f'"{username}" is no active user who sees {job.project}')
+        return username
+
+    def signed_in(viewer: Viewer) -> User:
+        if viewer.user is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "jobs cannot be assigned: sign-in is off")
+        return viewer.user
+
+    def detail(job: Job, viewer: Viewer) -> dict[str, Any]:
+        people: list[User] = [] if viewer.user is None else assignable(job)
+        found: list[Team] = [] if viewer.user is None else teams()
+        try:
+            return jobs.detail(job, jobs.files(job.id), jobs.runs(job.id)) | shown(job, viewer, viewers.names()) | {
                 "assignable": [{"username": u.username, "name": u.name} for u in people],
+                "assignable_teams": [{"team": t.slug, "name": t.name} for t in found],
                 "may_answer": may_answer(viewer, job, jobs),
             }
         except (JobError, PipeError) as e:
             raise refused(e) from None
 
     def visible(job_id: int, viewer: Viewer) -> Job:
-        """The job, when the viewer sees its project. Raises JobNotFoundError or JobStoreError."""
+        """The job, when the viewer sees it. Raises JobNotFoundError or JobStoreError."""
         job: Job = jobs.get(job_id)
-        if not viewer.sees(job.project):
+        if not viewer.sees_job(job):
             raise JobNotFoundError(f"there is no job {job_id}")
         return job
 
@@ -171,23 +225,20 @@ def jobs_router(
     ) -> dict[str, Any]:
         response.headers["Cache-Control"] = "no-store"
         only: list[str] | None = viewer.projects() if desk is None else on_desk(desk, viewer)
+        held_by: list[str] | None = None if assignee is None else [assignee]
         if assignee == "me":
             if viewer.user is None:
                 raise HTTPException(status.HTTP_409_CONFLICT, "nothing is assigned: sign-in is off")
-            assignee = viewer.user.username
+            held_by = viewer.holders()
+        # A job the viewer holds shows with those of the projects they see, but not on a desk of other projects.
+        also: list[str] = viewer.holders() if desk is None else []
         if jobs.error is not None:
             return {"jobs": [], "pipes": {}, "error": jobs.error}
         try:
-            found: list[Job] = jobs.jobs(project, status, limit, only, assignee)
+            found: list[Job] = jobs.jobs(project, status, limit, only, held_by, also)
             names: dict[str, str] = viewers.names()
             rows: list[dict[str, Any]] = [
-                jobs.summary(job)
-                | {
-                    "team": viewer.team_of(job.project),
-                    "assignee_name": names.get(job.assignee, job.assignee),
-                    "pipe_digest": job.pipe_digest,
-                }
-                for job in found
+                jobs.summary(job) | shown(job, viewer, names) | {"pipe_digest": job.pipe_digest} for job in found
             ]
             pipes: dict[str, list[str]] = {job.pipe_digest: jobs.steps(job) for job in found}
             return {"jobs": rows, "pipes": pipes, "error": None}
@@ -288,16 +339,29 @@ def jobs_router(
 
     @router.put("/jobs/{job_id}/assignee", dependencies=write)
     def assign_job(job_id: int, body: Assignment, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
-        if viewer.user is None:
-            raise HTTPException(status.HTTP_409_CONFLICT, "jobs cannot be assigned: sign-in is off")
-        username: str = body.username.strip().lower()
+        signed_in(viewer)
         try:
             job: Job = visible(job_id, viewer)
-            if username and username not in {u.username for u in assignable(job.project)}:
-                raise HTTPException(
-                    status.HTTP_409_CONFLICT, f'"{username}" is no active user who sees {job.project}'
-                )
-            return detail(jobs.assign(job_id, username), viewer)
+            return detail(jobs.assign(job_id, holder(job, body)), viewer)
+        except (JobError, PipeError) as e:
+            raise refused(e) from None
+
+    @router.put("/jobs/{job_id}/waiting", dependencies=write)
+    def make_job_wait(job_id: int, body: Wait, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
+        user: User = signed_in(viewer)
+        try:
+            job: Job = visible(job_id, viewer)
+            return detail(jobs.wait(job_id, holder(job, body), body.reason, user.username), viewer)
+        except (JobError, PipeError) as e:
+            raise refused(e) from None
+
+    @router.post("/jobs/{job_id}/continue", dependencies=write)
+    def continue_job(job_id: int, body: Continue, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
+        user: User = signed_in(viewer)
+        try:
+            visible(job_id, viewer)
+            note: str = f"{user.name}: {body.text.strip()}" if body.text.strip() else ""
+            return detail(jobs.resume(job_id, note), viewer)
         except (JobError, PipeError) as e:
             raise refused(e) from None
 

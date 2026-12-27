@@ -22,6 +22,19 @@ class User:
     """False: the user cannot sign in."""
 
 
+TEAM_HOLDER: str = "team:"
+"""A job is held by a user, written as their username, or by a team: this and its slug. No username has a colon."""
+
+
+def team_holder(slug: str) -> str:
+    return f"{TEAM_HOLDER}{slug}"
+
+
+def holder_team(holder: str) -> str:
+    """The slug of the team ``holder`` names, "" when it names a user or nobody."""
+    return holder.removeprefix(TEAM_HOLDER) if holder.startswith(TEAM_HOLDER) else ""
+
+
 type Provider = str
 """Where else a person has an account: ``github``, ``jira`` or ``slack``."""
 PROVIDERS: tuple[Provider, ...] = ("github", "jira", "slack")

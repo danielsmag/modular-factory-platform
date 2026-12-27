@@ -36,15 +36,18 @@ class Access:
         """Whether ``project`` of ``team``, and its jobs, show. A team of "" is the whole organization."""
         return not team or self.in_team(team) or project in self.desk_projects
 
-    def may_answer(self, who: Collection[str], team: str, project: str, *, author: bool | None) -> bool:
+    def may_answer(
+        self, who: Collection[str], team: str, project: str, *, author: bool | None, holds: bool = False
+    ) -> bool:
         """Whether the user may answer a step of ``project``, of ``team``.
 
         ``who`` is the step's, and a step with none is a maintainer's. ``author`` says whether the job's issue is
-        the user's own, or None for a job made by hand, whose author's step anyone who sees it answers.
+        the user's own, or None for a job made by hand, whose author's step anyone who sees it answers. ``holds``
+        says the job is with the user or a team of theirs, who then answer it though they do not see the project.
         """
         if self.user.org_admin:
             return True
-        if not self.sees(team, project):
+        if not (holds or self.sees(team, project)):
             return False
         roles: set[str] = set(who) or {"maintainer"}
         if "author" in roles and author is not False:
