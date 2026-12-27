@@ -7,12 +7,23 @@ another site cannot make your browser write here. The API also answers only a lo
 
 from collections.abc import Callable
 
-from fastapi import Header, HTTPException, Request, status
+from fastapi import HTTPException, Request, Security, status
+from fastapi.security import APIKeyHeader, HTTPBearer
 
 from mfactory_core.users import Auth, User, UserStoreError
 from mfactory_mcp import bearer_token
 
 WRITE_HEADER = "mfactory"
+
+# These two put an "Authorize" button on the docs page and name both headers in the OpenAPI schema. They only read:
+# the functions below decide.
+_api_token = HTTPBearer(auto_error=False, scheme_name="API token", description="A token from Settings, Account.")
+_write_header = APIKeyHeader(
+    name="X-Requested-By",
+    auto_error=False,
+    scheme_name="Write header",
+    description=f"Every write needs it. The value is: {WRITE_HEADER}",
+)
 
 
 def session_cookie(request: Request) -> str:
@@ -38,17 +49,17 @@ def signed_in(auth: Auth, request: Request) -> User:
     return user
 
 
-def require_user(auth: Auth | None) -> Callable[[Request], None]:
+def require_user(auth: Auth | None) -> Callable[..., None]:
     """The dependency of a route that needs a user. ``auth`` is None when sign-in is off, and then anyone may ask."""
 
-    def check(request: Request) -> None:
+    def check(request: Request, _: object = Security(_api_token)) -> None:
         if auth is not None:
             request.state.user = signed_in(auth, request)
 
     return check
 
 
-def require_write_header(x_requested_by: str | None = Header(default=None)) -> None:
+def require_write_header(x_requested_by: str | None = Security(_write_header)) -> None:
     if x_requested_by != WRITE_HEADER:
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"a write needs the header X-Requested-By: {WRITE_HEADER}")
 
