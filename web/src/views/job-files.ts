@@ -38,8 +38,11 @@ export function setFilesSidebarOpen(open: boolean): void {
   writePref(FILES_OPEN_KEY, open);
 }
 
+/** The step a file is shown at. One a sub job was given by its parent has none: it is there from the first step. */
+const stepOf = (job: JobDetail, file: JobDetail["files"][number]): string => file.step || job.graph.start;
+
 /** The files a step wrote, oldest first. */
-export const filesOf = (job: JobDetail, step: string): JobDetail["files"] => job.files.filter((f) => f.step === step);
+export const filesOf = (job: JobDetail, step: string): JobDetail["files"] => job.files.filter((f) => stepOf(job, f) === step);
 
 /** The file a step's panel shows: the one the address names if the step wrote it, else the step's newest. */
 export function shownFile(job: JobDetail, step: string, asked: string | null): string {
@@ -91,7 +94,7 @@ export function stepFiles(job: JobDetail, step: string, asked: string | null, re
           onclick: () => go(stepHref(job.id, step, { tab: "files", file: file.name, run: askedRun() }), true),
         })))
         : el("span", { class: "mono", text: current }),
-      chosen ? el("span", { class: "dim", text: `written ${ago(chosen.at)}` }) : null),
+      chosen ? el("span", { class: "dim", text: `${chosen.step ? "written" : "given by the parent job"} ${ago(chosen.at)}` }) : null),
     fileBody(job, current, redraw));
 }
 
@@ -121,10 +124,10 @@ export function jobFilesSidebar(jobId: number, close: () => void): HTMLElement[]
     head,
     fileTree(job.files.map((file) => ({
       path: file.name,
-      current: open !== null && file.step === open.step && file.name === current,
-      title: `Written by ${file.step}, ${ago(file.at)}`,
+      current: open !== null && stepOf(job, file) === open.step && file.name === current,
+      title: `${file.step ? `Written by ${file.step}` : "Given by the parent job"}, ${ago(file.at)}`,
       focus: `jobfile:${file.name}`,
-      onclick: () => go(stepHref(job.id, file.step, { tab: "files", file: file.name })),
+      onclick: () => go(stepHref(job.id, stepOf(job, file), { tab: "files", file: file.name })),
     })), `job:${job.id}`),
   ];
 }

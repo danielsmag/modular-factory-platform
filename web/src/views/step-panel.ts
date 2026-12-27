@@ -151,10 +151,10 @@ export function stepPanel(job: JobDetail, panel: StepPanel, visits: Visit[], dep
   const run = visit?.run ?? null;
   const close = (): void => go(jobHref(job.id), true);
   const answerable = job.step === panel.step && (job.status === "running" || job.status === "waiting") && job.outcomes.length > 0;
-  const traceable = run !== null || (job.step === panel.step && job.status === "running" && !byPerson(job) && step?.type !== "end");
+  const traceable = run !== null || (job.step === panel.step && job.status === "running" && !byPerson(job) && step?.type !== "end" && step?.type !== "jobs");
   const tabs: StepTab[] = [...(traceable ? ["trace" as const] : []), ...(answerable ? ["answer" as const] : []), "files", "details"];
   const current: StepTab = panel.tab && tabs.includes(panel.tab) ? panel.tab
-    : answerable && job.status === "waiting" ? "answer" : traceable ? "trace" : filesOf(job, panel.step).length ? "files" : "details";
+    : answerable && (job.status === "waiting" || job.waits_at_jobs_step) ? "answer" : traceable ? "trace" : filesOf(job, panel.step).length ? "files" : "details";
   const keep = { run: run?.id ?? null, visit: run ? null : visit?.number ?? null };
 
   let content: Node;
