@@ -28,6 +28,7 @@ from mfactory_agents.snapshot import agent_from_deployment
 from mfactory_agents.store import AgentStore, Deployment
 from mfactory_connections import ConnectionsError, ConnectionsState, ModelKeys, advice, needs_key
 from mfactory_core.jobs import (
+    JOBS_STEP,
     WORKER_STEP_TYPES,
     Job,
     JobConflictError,
@@ -46,6 +47,7 @@ from mfactory_core.pipes.model import PipeError, Pipeline
 from mfactory_core.pipes.resolve import pipeline_from_declaration
 from mfactory_core.pricing import PriceBook
 from mfactory_core.redact import Redactor, env_secrets
+from mfactory_worker.jobs_step import CannotOpenError, JobsStep
 from mfactory_worker.otel import OtelExport
 from mfactory_worker.trace_writer import RunExport, TraceWriter
 from mfactory_worker.workspace_runs import Executed, WorkspaceRuns
@@ -105,6 +107,7 @@ class Worker:
     runs the agents that work on the job's repository; without it a step with such an agent waits. ``traces`` keeps
     what each agent does (see ``trace_writer.py``); without it nothing is kept. ``prices`` works out the cost of a run's
     tokens (the built-in ones when not given). ``export`` is the optional OTLP copy of each run's trace (``otel.py``).
+    ``jobs_step`` does the steps that open sub jobs; without it such a step waits.
     """
 
     def __init__(
@@ -124,6 +127,7 @@ class Worker:
         traces: TraceStore | None = None,
         prices: PriceBook | None = None,
         export: OtelExport | None = None,
+        jobs_step: JobsStep | None = None,
     ) -> None:
         self._name = name
         self._jobs = jobs
@@ -137,6 +141,7 @@ class Worker:
         self._traces = traces
         self._prices = prices
         self._export = export
+        self._jobs_step = jobs_step
         self._snapshots = snapshots
         self._settings: WorkerSettings = settings or WorkerSettings()
         self._clock = clock
@@ -169,6 +174,8 @@ class Worker:
         if job.attempts > self._settings.max_attempts:  # claimed again after a worker died mid-run
             self._jobs.save(escalate(job, pipeline, f"a worker failed {job.attempts - 1} times on this step"))
             return
+        if job.step_type == JOBS_STEP:
+            return self._sub_jobs(job, pipeline)
         agent_name: str = agent_name_for(job.step, job.step_type)
         try:
             agent: AgentSpec | None = self._find(agent_name)
@@ -216,6 +223,15 @@ class Worker:
             raise
         self._end_trace(trace, "succeeded", outcome=executed.outcome)
         log.info("job %s: %s -> %s (%s)", job.id, job.step, moved.step, executed.outcome)
+
+    def _sub_jobs(self, job: Job, pipeline: Pipeline) -> None:
+        if self._jobs_step is None:
+            return self._park(job, "this worker cannot open sub jobs")
+        try:
+            done: str = self._jobs_step.run(job, pipeline, self._jobs, self._name, self._clock())
+        except CannotOpenError as e:
+            return self._park(job, str(e))
+        log.info("job %s: %s: %s", job.id, job.step, done)
 
     def _execute(
         self, job: Job, agent: AgentSpec, pipeline: Pipeline, text: str, allowed: list[str], trace: TraceWriter | None

@@ -26,7 +26,7 @@ from typing import Any, Literal, Self
 
 from mfactory.sdk.errors import DefinitionError
 
-type StepKind = Literal["agent", "checks", "review", "human", "merge", "verify"]
+type StepKind = Literal["agent", "checks", "review", "human", "merge", "verify", "jobs"]
 type Target = StepRef | str
 
 

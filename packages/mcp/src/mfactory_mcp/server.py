@@ -31,7 +31,7 @@ from starlette.routing import Route
 from mfactory_connections import ConnectionsError, ConnectionsState
 from mfactory_core import DashboardSource
 from mfactory_core.dashboard import ProjectError
-from mfactory_core.jobs import Job, JobError, JobService, TraceEvent, clip, outcomes
+from mfactory_core.jobs import JOBS_STEP, Job, JobError, JobService, TraceEvent, clip, outcomes
 from mfactory_core.pipes.model import PipeError
 from mfactory_core.users import Desk, DeskContent, Desks, PeopleError, User, UserStoreError, Viewer
 from mfactory_mcp.signin import TokenRequired
@@ -374,13 +374,15 @@ def build_mcp(
 
         For a step that runs outside the platform, such as checks, or an agent step with no deployed agent. ``step``
         must still be the job's step. ``text`` is saved as ``<step>.md`` for the later steps. A step that waits for a
-        person (``who``, ``ask``) is refused: it is theirs to answer on the Jobs page.
+        person (``who``, ``ask``) is refused: it is theirs to answer on the Jobs page. So is a step that opens sub jobs.
         """
         job: Job = job_of(ctx, job_id)
         user: User | None = viewer(ctx).user
         by: str = f"mcp:{user.username}" if user else "mcp"  # not "user:": a tool's answer is no person's decision
         if job.step_type == "human" or job.status == "waiting":  # a human step, or one with `manual: true`
             raise ToolError(f'step "{job.step}" waits for a person ({job.status}): answer it on the Jobs page')
+        if job.step_type == JOBS_STEP:
+            raise ToolError(f'step "{job.step}" ends with its sub jobs. To end it before them, answer on the Jobs page')
         try:
             moved: Job = jobs.report(job_id, step, outcome, text, by, user.name if user else "")
             return jobs.summary(moved) | {"outcomes": outcomes(moved, jobs.pipeline(moved))}

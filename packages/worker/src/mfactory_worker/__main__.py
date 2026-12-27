@@ -18,11 +18,13 @@ from mfactory_connections import GitHubConnectionTokens, ModelKey, ModelKeys, Sd
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import HttpGitHubClient
 from mfactory_core.home import PlatformSettings, find_home, load_platform_settings
-from mfactory_core.home_source import github_tokens
+from mfactory_core.home_source import build_home_source, github_tokens
 from mfactory_core.jobs import JobStore, job_store_state
 from mfactory_core.pricing import PriceBook
 from mfactory_core.projects import build_project_loader
 from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
+from mfactory_core.users import user_store_state
+from mfactory_worker.jobs_step import JobsStep
 from mfactory_worker.otel import OtelExport, otel_export
 from mfactory_worker.sandbox_client import SandboxClient
 from mfactory_worker.worker import Worker
@@ -50,13 +52,12 @@ def main() -> int:
     use_resolver(SdkConnections(connections))  # Connection.get in an agent's tools.py reads these connections
     projects = build_project_loader(home)
     named = ProjectConnections(home, projects)
-    github = HttpGitHubClient(
-        settings.github.api_url,
-        github_tokens(
-            os.environ,
-            settings.github.api_url,
-            GitHubConnectionTokens(connections, conn_id_for=lambda repo: named.for_repo(repo, GITHUB_ROLE)),
-        ),
+    tokens = GitHubConnectionTokens(connections, conn_id_for=lambda repo: named.for_repo(repo, GITHUB_ROLE))
+    github = HttpGitHubClient(settings.github.api_url, github_tokens(os.environ, settings.github.api_url, tokens))
+    users = user_store_state(os.environ).store if settings.auth.login else None
+    jobs_step = JobsStep(
+        build_home_source(home, os.environ, connection=tokens).pipeline,
+        None if users is None else lambda: {team.slug for team in users.teams()},
     )
     token: str = os.environ.get(SANDBOX_TOKEN_ENV, "")
     sandbox: SandboxClient | None = (
@@ -106,6 +107,7 @@ def main() -> int:
                 traces=jobs.traces,
                 prices=PriceBook(settings.prices),
                 export=export,
+                jobs_step=jobs_step,
             )
             log = logging.getLogger("mfactory.worker")
             log.info("%s is waiting for jobs", name)

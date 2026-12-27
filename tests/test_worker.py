@@ -37,14 +37,16 @@ from mfactory_agents import (
 from mfactory_agents.runner import AgentTool
 from mfactory_agents.store import Deployment
 from mfactory_api.container import Container
+from mfactory_core import EmptyDashboardSource
 from mfactory_core.github import NewTreeEntry, PullRequest
-from mfactory_core.jobs import IssueRef, Job, JobFile, JobStoreState, Run, input_text, move, start
+from mfactory_core.jobs import IssueRef, Job, JobError, JobFile, JobService, JobStoreState, Run, input_text, move, start
 from mfactory_core.pipes import Pipeline, load_pipes
 from mfactory_core.projects import Subscription
 from mfactory_core.redact import Redactor
 from mfactory_core.usage import TokenUsage
 from mfactory_sandbox import Workspaces, make_server
 from mfactory_worker import SandboxClient, SandboxError, Worker, WorkerSettings
+from mfactory_worker.jobs_step import JobsStep
 from mfactory_worker.trace_writer import TraceWriter
 from mfactory_worker.workspace_runs import WorkspaceRuns
 
@@ -581,3 +583,66 @@ def test_an_agent_follows_the_projects_skills_rules_and_hooks(tmp_path: Path) ->
         runs.run(job, build, {**options, "hooks": False, "skills": [], "plugins": []}, "", runner, ["READY"], "w1")  # type: ignore[arg-type]
         assert runner.answers[0].startswith("wrote secret.env") and "Project skills" not in runner.text
         assert "Sweep up." not in runner.text
+
+
+def test_a_jobs_step_opens_its_sub_jobs_once_and_fails_when_one_is_rejected(tmp_path: Path) -> None:
+    (tmp_path / "factory" / "pipes").mkdir(parents=True)
+    (tmp_path / "factory" / "pipes" / "reviewed.yaml").write_text(
+        """
+pipes:
+  reviewed:
+    start: spec
+    escalate_to: escalated
+    steps:
+      spec: { type: human, on: { DONE: approvals } }
+      approvals:
+        type: jobs
+        open:
+          - { title: DNS, team: devops, shows: spec.md }
+          - { title: Security review, team: ciso }
+        on: { PASS: done, FAIL: escalated }
+      escalated: { type: human, on: { AGAIN: { to: approvals, max: 1 }, REJECT: rejected } }
+  loops:
+    extends: reviewed
+    steps:
+      approvals: { open: [{ title: Again, pipe: reviewed }] }
+"""
+    )
+    pipes = load_pipes(tmp_path)
+    assert "loops" not in pipes.pipelines and "a sub job cannot" in pipes.problems[0]
+
+    clock, teams = Clock(), {"devops"}
+    store = MemoryJobStore(clock)
+    step = JobsStep(lambda project, name: pipes.get(name), lambda: teams)
+    worker = Worker(
+        "w1", store, Deployed(), AgentLoader(), FakeRunner([]), {}, tmp_path, clock=clock, jobs_step=step
+    )  # type: ignore[arg-type]
+    jobs = JobService(EmptyDashboardSource(), JobStoreState(store))
+    store.create(start(pipes.get("reviewed"), project="shop", title="New checkout", text="Take cards"))
+    jobs.report(1, "spec", "DONE", "Use the new gateway")
+
+    assert worker.run_one() is True
+    assert store.rows[1].note.startswith('there is no team "ciso"') and not jobs.sub_jobs(1)  # none, not just one
+    teams.add("ciso")
+    clock.now += timedelta(minutes=6)
+    assert worker.run_one() is True and worker.run_one() is False
+    assert [(s.title, s.assignee) for s in jobs.sub_jobs(1)] == [
+        ("DNS", "team:devops"),
+        ("Security review", "team:ciso"),
+    ]
+    assert "```text\nUse the new gateway\n```" in jobs.input_for(jobs.get(2))
+    with pytest.raises(JobError, match="PASS or FAIL"):
+        jobs.resume(1)
+
+    jobs.report(3, "answer", "REJECT", "Cards reach the logs")
+    assert worker.run_one() is False  # the other one is still open
+    jobs.report(2, "answer", "DONE")
+    assert worker.run_one() is True
+    assert (store.rows[1].step, store.rows[1].history[-1].reason) == ("escalated", "#3 Security review: rejected")
+    assert "Cards reach the logs" in jobs.file(1, "sub-jobs.md").body
+
+    # Back at the step it opens a new set, and a person may end it before they have ended.
+    jobs.report(1, "escalated", "AGAIN")
+    assert worker.run_one() is True and len(jobs.sub_jobs(1)) == 4
+    assert jobs.report(1, "approvals", "PASS").status == "done"
+    assert not any(sub.holds_parent for sub in jobs.sub_jobs(1))

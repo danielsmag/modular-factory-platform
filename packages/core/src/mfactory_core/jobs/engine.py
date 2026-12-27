@@ -21,13 +21,22 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Final
 
-from mfactory_core.jobs.model import END_STEP_TYPE, HistoryEntry, IssueRef, Job, JobError, JobStatus, OutcomeError
+from mfactory_core.jobs.model import (
+    END_STEP_TYPE,
+    JOBS_STEP,
+    HistoryEntry,
+    IssueRef,
+    Job,
+    JobError,
+    JobStatus,
+    OutcomeError,
+)
 from mfactory_core.pipes.graph import END_STATES, live_edges
 from mfactory_core.pipes.model import Edge, Pipeline, Step
 from mfactory_core.usage import TokenUsage
 
 MERGED_BY_HAND: Final = "MERGED"
-WORKER_STEP_TYPES: Final[frozenset[str]] = frozenset({"agent", "review"})
+WORKER_STEP_TYPES: Final[frozenset[str]] = frozenset({"agent", "review", JOBS_STEP})
 """The step types a worker runs. A step of any other type waits for a person until its executor lands."""
 
 

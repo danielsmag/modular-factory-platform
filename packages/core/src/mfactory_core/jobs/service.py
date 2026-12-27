@@ -14,6 +14,7 @@ from mfactory_core.dashboard import DashboardSource
 from mfactory_core.jobs.engine import by_a_person, move, outcomes, pr_closed, start
 from mfactory_core.jobs.inputs import input_text, latest_files
 from mfactory_core.jobs.model import (
+    JOBS_STEP,
     SUB_JOBS,
     HistoryEntry,
     Job,
@@ -79,6 +80,8 @@ class JobService:
             raise OutcomeError(f"job {job_id} has finished ({parent.status})")
         if parent.parent_id is not None:
             raise JobError(f"job {job_id} is itself a sub job: it cannot open others")
+        if parent.step_type == JOBS_STEP:
+            raise JobError(f'the step "{parent.step}" opens its own sub jobs. Add yours at another step')
         if parent.waiting_for not in ("", SUB_JOBS):
             raise JobPausedError(f"job {job_id} already waits for something else. Let it go on first")
         if not title.strip():
@@ -93,6 +96,17 @@ class JobService:
     def sub_jobs(self, job_id: int) -> list[Job]:
         """The job's sub jobs, oldest first."""
         return self.store.sub_jobs(job_id)
+
+    def waits_at_jobs_step(self, job: Job) -> bool:
+        """Whether the job waits for the sub jobs its ``jobs`` step opened. Then the step's outcome may be reported
+        before they end, by who may answer the step, and ``resume`` is refused: anyone who sees the job may ask it."""
+        if job.step_type != JOBS_STEP or job.waiting_for != SUB_JOBS:
+            return False
+        return any(sub.holds_parent and sub.parent_version is not None for sub in self.sub_jobs(job.id))
+
+    def _results(self, job: Job) -> JobFile:
+        found = [(sub, self.files(sub.id)) for sub in self.sub_jobs(job.id)]
+        return results(job.step, found, datetime.now(UTC))
 
     def parent(self, job: Job) -> Job | None:
         """The job this one is a sub job of."""
@@ -168,6 +182,8 @@ class JobService:
         job: Job = self.get(job_id)
         if not job.waiting_for:
             raise JobError(f"job {job_id} does not wait for anyone")
+        if self.waits_at_jobs_step(job):
+            raise JobError(f'the step "{job.step}" waits for its sub jobs. Report PASS or FAIL to go on without them')
         body: str = text.strip()
         written: list[JobFile] = []
         if body:
@@ -175,8 +191,7 @@ class JobService:
             body = f"The job waited{why}\n\nWhen it went on, this was written:\n\n{body}"
             written.append(JobFile("waiting.md", job.step, body, datetime.now(UTC)))
         if job.waiting_for == SUB_JOBS:
-            found = [(sub, self.files(sub.id)) for sub in self.sub_jobs(job_id)]
-            written.append(results(job.step, found, datetime.now(UTC)))
+            written.append(self._results(job))
         self.store.resume(job_id, written)
         return self.get(job_id)
 
@@ -223,7 +238,8 @@ class JobService:
         OutcomeError (the step does not take that outcome).
         """
         job: Job = self.get(job_id)
-        if job.waiting_for:
+        early: bool = self.waits_at_jobs_step(job)
+        if job.waiting_for and not early:
             why: str = f": {job.waiting_reason}" if job.waiting_reason else ""
             raise JobPausedError(f"job {job_id} waits{why}. It takes no outcome until it goes on")
         if step != job.step:
@@ -231,6 +247,8 @@ class JobService:
         moved: Job = move(job, self.pipeline(job), outcome.strip(), by=(by or "").strip() or None, by_name=by_name)
         body: str = text.strip()
         written: list[JobFile] = [JobFile(f"{step}.md", step, body, datetime.now(UTC))] if body else []
+        if early:
+            written.append(self._results(job))
         return self.store.save(moved, written)
 
     def pr_closed(self, job_id: int, step: str, reason: str, by: str | None = None) -> Job:
@@ -350,6 +368,7 @@ class JobService:
             "history": history_to_json(job.history),
             "runs": [self.run_json(run) for run in runs],
             "outcomes": outcomes(job, pipeline),
+            "waits_at_jobs_step": self.waits_at_jobs_step(job),
             "head_sha": job.head_sha,
             "manual": step is not None and job.open and by_a_person(step) and step.type != "human",
             "who": options.get("who"),

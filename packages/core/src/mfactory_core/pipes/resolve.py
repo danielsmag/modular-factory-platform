@@ -180,6 +180,22 @@ def _declared(files: Sequence[PipeFile]) -> tuple[dict[str, tuple[Declaration, s
     return declared, problems
 
 
+def _sub_job_problems(pipeline: Pipeline, pipelines: Mapping[str, Pipeline]) -> list[str]:
+    """What is wrong with the pipes its ``jobs`` steps name. A sub job opens none, so its pipe has no such step."""
+    problems: list[str] = []
+    for step in pipeline.steps.values():
+        if step.type != "jobs":
+            continue
+        label: str = f'{pipeline.file}: pipe "{pipeline.name}" step "{step.name}"'
+        for name in dict.fromkeys(entry["pipe"] for entry in step.options["open"] if "pipe" in entry):
+            other: Pipeline | None = pipelines.get(name)
+            if other is None:
+                problems.append(f'{label} opens a job on "{name}", which is no pipe that loads')
+            elif any(s.type == "jobs" and s.enabled for s in other.steps.values()):
+                problems.append(f'{label} opens a job on "{name}", which opens jobs itself: a sub job cannot')
+    return problems
+
+
 def resolve(builtin: PipeFile, files: Sequence[PipeFile]) -> PipeSet:
     """Every pipe the files declare, with ``extends`` merged, plus the built-in ``default`` unless one is declared.
     """
@@ -198,4 +214,8 @@ def resolve(builtin: PipeFile, files: Sequence[PipeFile]) -> PipeSet:
         problems += found
         if pipeline is not None:
             pipelines[name] = pipeline
+    for name, pipeline in list(pipelines.items()):
+        if found := _sub_job_problems(pipeline, pipelines):
+            problems += found
+            del pipelines[name]
     return PipeSet(pipelines=pipelines, files=tuple(files), problems=tuple(problems + resolver.problems))

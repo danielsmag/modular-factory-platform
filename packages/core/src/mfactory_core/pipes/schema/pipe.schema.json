@@ -148,7 +148,8 @@
             "review",
             "human",
             "merge",
-            "verify"
+            "verify",
+            "jobs"
           ]
         },
         "enabled": {
@@ -213,6 +214,21 @@
           },
           "then": {
             "$ref": "#/$defs/verifyStep"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "jobs"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/jobsStep"
           }
         },
         {
@@ -472,6 +488,74 @@
         }
       }
     },
+    "jobsStep": {
+      "description": "Opens sub jobs and waits for all of them. PASS when all are done; FAIL when all have ended and one was rejected or failed.",
+      "required": [
+        "open",
+        "on"
+      ],
+      "propertyNames": {
+        "enum": [
+          "type",
+          "enabled",
+          "skip",
+          "on",
+          "open"
+        ]
+      },
+      "properties": {
+        "on": {
+          "required": [
+            "PASS",
+            "FAIL"
+          ],
+          "propertyNames": {
+            "enum": [
+              "PASS",
+              "FAIL"
+            ]
+          }
+        },
+        "open": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/subJob"
+          }
+        }
+      }
+    },
+    "subJob": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string",
+          "description": "What is needed. The sub job also shows the request of the job it is part of."
+        },
+        "team": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The id of the team it is assigned to. Nobody when not given."
+        },
+        "pipe": {
+          "$ref": "#/$defs/name",
+          "description": "The pipe it runs. When not given a person answers it once, and no agent runs."
+        },
+        "shows": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A file of this job to give it, such as spec.md."
+        }
+      }
+    },
     "anyStep": {
       "description": "A step without type overrides a step of the pipeline it extends; its keys are checked once merged.",
       "propertyNames": {
@@ -505,7 +589,8 @@
           "wait",
           "timeout_minutes",
           "url",
-          "models"
+          "models",
+          "open"
         ]
       },
       "properties": {
