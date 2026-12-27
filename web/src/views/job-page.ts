@@ -205,8 +205,9 @@ function subDraft(job: JobDetail): typeof data.drafts.sub {
   return draft;
 }
 
-/** A job takes sub jobs while it is open, is not one itself, and waits for nothing else. */
-const takesSubJobs = (job: JobDetail): boolean => open(job) && !job.parent && (!job.waiting_for || job.waiting_for === data.SUB_JOBS);
+/** A job takes sub jobs while it is open, is not one itself, waits for nothing else, and is not at a step that opens
+ * its own. */
+const takesSubJobs = (job: JobDetail): boolean => open(job) && !job.parent && job.step_type !== "jobs" && (!job.waiting_for || job.waiting_for === data.SUB_JOBS);
 
 function subJobButton(job: JobDetail, redraw: () => void): HTMLElement | null {
   if (!takesSubJobs(job)) return null;
@@ -299,11 +300,15 @@ function parentPanel(job: JobDetail): HTMLElement | null {
 function blockedBanner(job: JobDetail): HTMLElement | null {
   if (!job.waiting_for) return null;
   const draft = waitDraft(job);
-  return el("div", { class: "banner wait job-blocked", role: "status" },
-    el("div", {}, el("strong", {}, "Waiting for ",
+  const who = el("div", {}, el("strong", {}, "Waiting for ",
       job.waiting_job === null ? job.waiting_name : el("a", { href: jobHref(job.waiting_job), text: job.waiting_name })),
       ended(job), job.waiting_reason ? ` — ${job.waiting_reason}` : "",
-      el("span", { class: "dim", title: when(job.waiting_since), text: ` · asked ${job.waiting_by_name ? `by ${job.waiting_by_name} ` : ""}${ago(job.waiting_since)}` })),
+      el("span", { class: "dim", title: when(job.waiting_since), text: ` · asked ${job.waiting_by_name ? `by ${job.waiting_by_name} ` : ""}${ago(job.waiting_since)}` }));
+  if (job.waits_at_jobs_step) {
+    return el("div", { class: "banner wait", role: "status" }, who,
+      job.may_answer ? el("button", { type: "button", class: "btn", "data-focus": "job-end-step", text: "End step…", onclick: () => go(stepHref(job.id, job.step, { tab: "answer" })) }) : null);
+  }
+  return el("div", { class: "banner wait job-blocked", role: "status" }, who,
     el("input", {
       type: "text", class: "tbox-input", value: draft.note, "aria-label": "Note for the next steps", placeholder: "Note for the next steps (optional)",
       "data-focus": "job-continue-note",

@@ -138,6 +138,9 @@ export type JobDetail = Job & {
   shows: string | null;
   /** A person does the step, though it is not a human step: `manual: true` in the pipe, or no worker runs its type yet. */
   manual: boolean;
+  /** The job waits for the sub jobs its `jobs` step opened: the step may be answered before they end, and "Continue" is
+   * refused. */
+  waits_at_jobs_step: boolean;
   /** The commit at the tip of the branch, as the platform last left it. */
   head_sha: string | null;
   files: { name: string; step: string; at: string }[];

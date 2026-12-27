@@ -23,6 +23,8 @@ JOB_HOLDER: Final = "job:"
 
 SUB_JOBS: Final = "jobs:"
 """``waiting_for`` of a job that waits for its own sub jobs: those with ``holds_parent``."""
+JOBS_STEP: Final = "jobs"
+"""The type of a step that opens sub jobs. A worker does it, with no agent."""
 
 
 def job_holder(job_id: int) -> str:
@@ -170,7 +172,9 @@ class Job:
     parent_id: int | None = None
     """The job this one is a sub job of, in the same project. A sub job has none of its own."""
     holds_parent: bool = False
-    """The parent's present wait is for this job too. Never changed by a move."""
+    """The parent's present wait is for this job too. Never changed by its own moves."""
+    parent_version: int | None = None
+    """The parent's ``version`` at the ``jobs`` step that opened this one. None when a person opened it."""
     working: bool = False
     """True while a worker holds the job: its claim has not run out. Read from the store, never saved."""
 

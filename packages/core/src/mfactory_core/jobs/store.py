@@ -48,7 +48,7 @@ from mfactory_core.jobs.model import (
     job_holder,
     waited_job,
 )
-from mfactory_core.jobs.sub_jobs import results
+from mfactory_core.jobs.sub_jobs import ends_wait, results
 from mfactory_core.jobs.trace import PostgresTraceStore, TraceStore
 from mfactory_core.usage import TokenUsage
 
@@ -60,7 +60,7 @@ _COLUMNS: Final = (
     "id, project, pipe, pipe_digest, pipe_declaration, title, text, status, step, step_type, created_at, "
     "taken, history, attempts, note, version, finished_at, number, issue_source, issue_key, issue_url, "
     "issue_author, issue_author_name, branch, head_sha, pr_number, pr_url, issue_note, assignee, "
-    "waiting_for, waiting_reason, waiting_by, waiting_since, parent_id, holds_parent, "
+    "waiting_for, waiting_reason, waiting_by, waiting_since, parent_id, holds_parent, parent_version, "
     "COALESCE(claimed_until >= now(), false)"
 )
 _NOT_WAITING: Final = "waiting_for = '', waiting_reason = '', waiting_by = '', waiting_since = NULL"
@@ -87,6 +87,16 @@ class JobStore(Protocol):
 
         Raises JobConflictError, and stores nothing, for a parent that has finished meanwhile, is itself a sub job, or
         waits for anything but its sub jobs.
+        """
+        ...
+
+    def open_sub_jobs(
+        self, job: Job, worker: str, opened: Sequence[tuple[Job, Sequence[JobFile]]], at: datetime
+    ) -> None:
+        """Store the sub jobs of a ``jobs`` step with the files each is given, make ``job`` wait for them, and give up
+        the worker's claim on it, in one transaction.
+
+        Raises JobConflictError, and stores nothing, when the job has moved, waits, or is no longer the worker's.
         """
         ...
 
@@ -132,8 +142,9 @@ class JobStore(Protocol):
 
         Returns the job with its new version. Raises JobConflictError, and stores nothing, when someone did.
         A job from an issue that is now at a human step, or has ended, also gets its comment in the outbox. A job that
-        is now ``done`` ends the wait of every job that waits for it, and the last of the sub jobs a parent waits for
-        ends the parent's, which then gets their results as a file.
+        is now ``done`` ends the wait of every job that waits for it. The last sub job to let its parent go (see
+        ``sub_jobs.ends_wait``) ends the parent's, which then gets their results as a file. A job that leaves its
+        ``jobs`` step waits for that step's sub jobs no longer.
         """
         ...
 
@@ -274,7 +285,7 @@ def _job(row: Sequence[Any]) -> Job:
     number, source, key, url, author, author_name = values[17:23]
     branch, head_sha, pr_number, pr_url, note, assignee = values[23:29]
     waiting_for, waiting_reason, waiting_by, waiting_since = values[29:33]
-    parent_id, holds_parent, working = values[33:]
+    parent_id, holds_parent, parent_version, working = values[33:]
     issue: IssueRef | None = None if key is None else IssueRef(key, url, author, source, author_name)
     return Job(
         *values[:17],
@@ -292,6 +303,7 @@ def _job(row: Sequence[Any]) -> Job:
         waiting_since=waiting_since,
         parent_id=parent_id,
         holds_parent=holds_parent,
+        parent_version=parent_version,
         working=working,
     )
 
@@ -372,6 +384,23 @@ class PostgresJobStore:
                 )
         return created
 
+    def open_sub_jobs(
+        self, job: Job, worker: str, opened: Sequence[tuple[Job, Sequence[JobFile]]], at: datetime
+    ) -> None:
+        with self._db() as db:
+            row = db.execute(
+                f"""UPDATE {JOBS_TABLE} SET waiting_for = %s, waiting_since = %s, attempts = 0, note = '',
+                claimed_by = NULL, claimed_until = NULL
+                WHERE id = %s AND version = %s AND claimed_by = %s AND waiting_for = '' RETURNING id""",
+                (SUB_JOBS, at, job.id, job.version, worker),
+            ).fetchone()
+            if row is None:
+                raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
+            for new, files in opened:
+                created: Job | None = self._insert(db, new)
+                assert created is not None  # only a job from an issue can be refused
+                _write(db, created.id, files)
+
     def _insert(self, db: psycopg.Connection[Any], job: Job) -> Job | None:
         """The new job with its id and number. None when another writer has stored its issue's job meanwhile."""
         issue: IssueRef | None = job.issue
@@ -387,9 +416,9 @@ class PostgresJobStore:
                 f"""INSERT INTO {JOBS_TABLE} (project, pipe, pipe_digest, pipe_declaration, title, text, status,
                 step, step_type, created_at, taken, history, attempts, note, version, finished_at, number,
                 issue_source, issue_key, issue_number, issue_url, issue_author, issue_author_name,
-                assignee, parent_id, holds_parent)
+                assignee, parent_id, holds_parent, parent_version)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s)
+                %s, %s, %s, %s, %s)
                 RETURNING id""",
                 (
                     job.project,
@@ -417,6 +446,7 @@ class PostgresJobStore:
                     job.assignee,
                     job.parent_id,
                     job.holds_parent,
+                    job.parent_version,
                 ),
             ).fetchone()
         except UniqueViolation:
@@ -525,18 +555,26 @@ class PostgresJobStore:
             if row is None:
                 raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
             _write(db, job.id, files)
+            # Only a `jobs` step's own sub jobs: a wait a person asked for outlasts a move.
+            left = db.execute(
+                f"""UPDATE {JOBS_TABLE} SET holds_parent = false
+                WHERE parent_id = %s AND holds_parent AND parent_version IS NOT NULL RETURNING id""",
+                (job.id,),
+            ).fetchone()
+            if left is not None:
+                db.execute(f"UPDATE {JOBS_TABLE} SET {_NOT_WAITING} WHERE id = %s", (job.id,))
             if job.status == "done":  # who waited for this job goes on, at once
                 db.execute(
                     f"UPDATE {JOBS_TABLE} SET {_NOT_WAITING}, run_after = now() WHERE waiting_for = %s",
                     (job_holder(job.id),),
                 )
-                if job.parent_id is not None and parent is not None and parent[0] == SUB_JOBS:
-                    siblings: list[Job] = _sub_jobs(db, job.parent_id)
-                    if all(other.status == "done" for other in siblings if other.holds_parent):
-                        written = [(other, _files(db, other.id)) for other in siblings]
-                        _resume(db, job.parent_id, [results(parent[1], written, datetime.now(UTC))])
+            if not job.open and job.parent_id is not None and parent is not None and parent[0] == SUB_JOBS:
+                siblings: list[Job] = _sub_jobs(db, job.parent_id)
+                if ends_wait(siblings):
+                    written = [(other, _files(db, other.id)) for other in siblings]
+                    _resume(db, job.parent_id, [results(parent[1], written, datetime.now(UTC))])
             moved: Job = replace(job, version=row[0], working=False)  # a move releases the claim
-            if not moved.open:  # a job that ended waits for nobody
+            if not moved.open or left is not None:  # a job that ended waits for nobody
                 moved = replace(moved, waiting_for="", waiting_reason="", waiting_by="", waiting_since=None)
             self._enqueue(db, moved)
         return moved

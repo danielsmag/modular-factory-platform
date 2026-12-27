@@ -28,6 +28,17 @@ ONE_ANSWER: Final = Pipeline(
 """Not among a project's pipes: a sub job runs it when it names no pipe."""
 
 
+def lets_go(job: Job) -> bool:
+    """Whether the parent no longer waits for this sub job. One a person opened has to be ``done``; one a ``jobs`` step
+    opened only has to end, since the step's ``FAIL`` edge says what a rejected one means."""
+    return job.status == "done" or (job.parent_version is not None and not job.open)
+
+
+def ends_wait(sub_jobs: Iterable[Job]) -> bool:
+    """Whether nothing holds the parent any more."""
+    return all(lets_go(job) for job in sub_jobs if job.holds_parent)
+
+
 def last_text(job: Job, files: Iterable[JobFile]) -> str:
     """The newest text a step of the job ended with, "" for none. A build's ``diff.md``, say, is no answer."""
     written: list[JobFile] = [file for file in files if file.name == f"{file.step}.md"]

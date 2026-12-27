@@ -16,7 +16,7 @@ function answeredBy(job: JobDetail): string {
 
 export function replyPanel(job: JobDetail): HTMLElement | null {
   if (!job.outcomes.length) return null;
-  if (job.waiting_for) {
+  if (job.waiting_for && !job.waits_at_jobs_step) {
     return el("div", { class: "job-reply" },
       el("h3", { text: `Waiting for ${job.waiting_name}` }),
       el("p", { class: "sub", text: `It takes no answer until it goes on. ${sentence(job.waiting_reason)}` }));
@@ -30,6 +30,7 @@ export function replyPanel(job: JobDetail): HTMLElement | null {
   if (!job.may_answer) {
     return el("div", { class: "job-reply" },
       el("h3", { text: person ? `Waiting for ${whoText(job.who) || "a person"}` : `The ${job.step} step is running` }),
+      job.waits_at_jobs_step ? el("p", { class: "sub", text: `It waits for ${job.waiting_name}, and ends by itself.` }) : null,
       person && job.ask ? el("p", { class: "sub", text: sentence(job.ask) }) : null,
       el("p", { class: "sub", text: `You may not answer it. It is for ${answeredBy(job)} and the organization's admin.` }));
   }
@@ -51,7 +52,10 @@ export function replyPanel(job: JobDetail): HTMLElement | null {
           `Or answer on the ${jira ? "ticket" : "issue"}: a reply that starts with `, el("code", { text: "/mfactory" }),
           ` and says what you want in your own words, from ${job.team ? `a member of the team ${job.team}` : "someone who may answer it"}, moves the job.`)
         : null,
-    person ? null : el("p", { class: "sub" }, "A worker runs this step when an agent named ", el("code", { text: job.step_type === "review" ? "reviewer" : job.step }),
+    job.step_type === "jobs" ? el("p", { class: "sub", text: job.waits_at_jobs_step
+      ? `It waits for ${job.waiting_name}, and ends by itself: PASS when all are done, FAIL when one was not. You can end it now instead. Its open sub jobs then carry on.`
+      : "A worker opens this step's sub jobs, and the step ends with them. You can end it here instead." })
+      : person ? null : el("p", { class: "sub" }, "A worker runs this step when an agent named ", el("code", { text: job.step_type === "review" ? "reviewer" : job.step }),
       " is deployed. To do the step another way, report the outcome here: it moves the job on."),
     failure(key, "Not sent"),
     field(`Text (saved as ${job.step}.md for the next steps)`, el("textarea", {

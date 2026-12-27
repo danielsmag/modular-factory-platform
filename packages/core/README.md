@@ -52,6 +52,20 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
 - `sub_jobs.py`: a job may open others (`JobService.open_sub_job`, one level), and waits until all are `done`. The store
   then writes how each ended in the parent's `sub-jobs.md`. `input_text` gives a sub job its parent's request, fenced
   as in the parent ([ADR 0022](../../docs/adr/0022-sub-jobs.md)).
+- A `jobs` step opens them from the pipe, and ends with `PASS` when all are `done`, else `FAIL`:
+
+  ```yaml
+  approvals:
+    type: jobs
+    open:
+      - { title: DevOps review, team: devops, shows: spec.md }
+      - { title: Security review, team: ciso, shows: spec.md }
+    on:
+      PASS: build
+      FAIL: escalated
+  ```
+
+  `team` is a team's id. `pipe` names one of the project's pipes; without it a person answers the sub job once.
 - A job has a `number` within its project (`hello-world #3`, from `mfactory_job_numbers`) and, when it came from
   an issue, an `issue` (number, link, author). An issue gives one job, ever: `JobStore.create` returns None for
   a second ([ADR 0002](../../docs/adr/0002-issue-jobs.md)).

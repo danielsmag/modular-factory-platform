@@ -36,7 +36,7 @@ const FEED_TICK_MS = 15000;
 const BLOCKS_KEY = "mfactory.board.collapsed";
 const GH_FILTER_KEY = "mfactory.github.filter";
 const GH_FILTER_NAMES = ["all", "mine", "outside"];
-const RUNNING = new Set(["agent", "checks", "review", "merge", "verify"]);
+const RUNNING = new Set(["agent", "checks", "review", "merge", "verify", "jobs"]);
 const READ_ONLY = "Read-only here. Copy a reply and run it in your coding tool, or comment on the issue.";
 const FALLBACK = [
   ["intake", ["intake", "ask-author"]],

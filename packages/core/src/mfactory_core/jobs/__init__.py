@@ -12,6 +12,7 @@ from mfactory_core.jobs.engine import (
 )
 from mfactory_core.jobs.inputs import input_text, latest_files
 from mfactory_core.jobs.model import (
+    JOBS_STEP,
     SUB_JOBS,
     Asked,
     HistoryEntry,
@@ -57,6 +58,7 @@ __all__ = [
     "MAX_TEXT_CHARS",
     "MAX_TOOL_OUTPUT_CHARS",
     "MERGED_BY_HAND",
+    "JOBS_STEP",
     "SUB_JOBS",
     "WORKER_STEP_TYPES",
     "Asked",

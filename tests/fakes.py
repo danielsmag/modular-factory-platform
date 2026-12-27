@@ -21,7 +21,7 @@ from mfactory_core.jobs import (
     TraceEvent,
 )
 from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
-from mfactory_core.jobs.sub_jobs import results
+from mfactory_core.jobs.sub_jobs import ends_wait, results
 from mfactory_core.usage import TokenUsage
 from mfactory_core.users import ApiToken, Desk, Member, Team, User
 
@@ -59,6 +59,20 @@ class MemoryJobStore:
         if not self.rows[job.parent_id].waiting_for:
             self.wait(job.parent_id, SUB_JOBS, "", by, at)
         return created
+
+    def open_sub_jobs(
+        self, job: Job, worker: str, opened: Sequence[tuple[Job, Sequence[JobFile]]], at: datetime
+    ) -> None:
+        kept: Job = self.rows[job.id]
+        if kept.version != job.version or kept.waiting_for or self.claims[job.id][0] != worker:
+            raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
+        for new, files in opened:
+            created: Job | None = self.create(new)
+            assert created is not None
+            self.written[created.id] = list(files)
+        self.wait(job.id, SUB_JOBS, "", "", at)
+        self.rows[job.id] = replace(self.rows[job.id], attempts=0, note="")
+        del self.claims[job.id]
 
     def sub_jobs(self, job_id: int) -> list[Job]:
         return [self._read(j) for j in self.rows.values() if j.parent_id == job_id]
@@ -121,16 +135,19 @@ class MemoryJobStore:
             waiting_since=kept.waiting_since if job.open else None,
         )
         self.written.setdefault(job.id, []).extend(files)
+        own: list[Job] = [j for j in self.sub_jobs(job.id) if j.holds_parent and j.parent_version is not None]
+        if own:
+            self.resume(job.id)
         if job.status == "done":
             for waiting in [j.id for j in self.rows.values() if j.waiting_for == f"job:{job.id}"]:
                 self.resume(waiting)
                 self.due[waiting] = self._clock()
-            parent: Job | None = None if job.parent_id is None else self.rows[job.parent_id]
-            if parent is not None and parent.waiting_for == SUB_JOBS:
-                siblings: list[Job] = self.sub_jobs(parent.id)
-                if all(j.status == "done" for j in siblings if j.holds_parent):
-                    found = [(j, self.files(j.id)) for j in siblings]
-                    self.resume(parent.id, [results(parent.step, found, self._clock())])
+        parent: Job | None = None if job.parent_id is None else self.rows[job.parent_id]
+        if not job.open and parent is not None and parent.waiting_for == SUB_JOBS:
+            siblings: list[Job] = self.sub_jobs(parent.id)
+            if ends_wait(siblings):
+                found = [(j, self.files(j.id)) for j in siblings]
+                self.resume(parent.id, [results(parent.step, found, self._clock())])
         self.due[job.id] = self._clock()
         self.claims.pop(job.id, None)
         self._enqueue(self.rows[job.id])
