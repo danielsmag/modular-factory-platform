@@ -177,6 +177,16 @@ class JobService:
         }
 
     @staticmethod
+    def steps(job: Job) -> list[str]:
+        """The steps of the job's pipe that are switched on, in the pipe's order.
+
+        Read from the declaration as it is kept, without rebuilding the pipe: one job whose pipe no longer builds
+        must not break a list of jobs.
+        """
+        declared: dict[str, Any] = dict(job.pipe_declaration.get("steps") or {})
+        return [name for name, step in declared.items() if step.get("enabled", True)]
+
+    @staticmethod
     def run_json(run: Run) -> dict[str, Any]:
         return {
             "id": run.id,

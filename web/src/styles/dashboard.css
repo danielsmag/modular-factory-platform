@@ -884,7 +884,7 @@ button.chip:hover { border-color: var(--accent); }
 .desk-summary { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; color: var(--text-2); font-size: var(--fs-meta); }
 .desk-summary span, .desk-state { display: flex; align-items: center; gap: 6px; }
 .desk-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.desk-board { display: grid; grid-template-columns: repeat(5, minmax(208px, 1fr)); gap: 10px; overflow-x: auto; padding-bottom: 8px; }
+.desk-board { display: grid; grid-template-columns: var(--desk-cols, repeat(5, minmax(208px, 1fr))); gap: 10px; overflow-x: auto; padding-bottom: 8px; }
 /* Tall enough that a filter menu is never cut off by the board's scroll. */
 .desk-col { position: relative; min-width: 0; min-height: 420px; background: var(--side); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .desk-col-head { display: flex; align-items: center; gap: 8px; height: 24px; margin-bottom: 8px; padding-left: 2px; }
@@ -907,6 +907,15 @@ button.chip:hover { border-color: var(--accent); }
 .desk-filter:focus-visible { outline: none; }
 .desk-filter:focus-visible::after { content: ""; position: absolute; left: 5px; right: 5px; bottom: 0; height: 2px; background: var(--accent); }
 .desk-filter-ico { width: 16px; height: 16px; }
+.desk-size { width: 20px; height: 24px; margin-left: auto; display: grid; place-items: center; flex: none; color: var(--muted); }
+.desk-filter + .desk-size { margin-left: -4px; }
+.desk-size:hover { color: var(--text); }
+.desk-size-ico { width: 14px; height: 14px; flex: none; }
+.desk-col.narrow { display: flex; padding: 0; }
+.desk-strip { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0; border-radius: 6px; color: var(--muted); }
+.desk-strip:hover { background: var(--hover); color: var(--text); }
+.desk-strip:focus-visible { outline-offset: -2px; }
+.desk-strip-name { writing-mode: vertical-rl; font: 600 var(--fs-body)/20px var(--sans); color: var(--text); white-space: nowrap; }
 .desk-picked { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -4px 2px 8px; }
 .desk-picked button { font-size: var(--fs-meta); color: var(--nav-ico-on); }
 .desk-picked button:hover { color: var(--text); }
@@ -935,6 +944,8 @@ button.chip:hover { border-color: var(--accent); }
 @media (max-width: 700px) {
   .desk-board { grid-template-columns: minmax(0, 1fr); }
   .desk-col { min-height: 0; }
+  .desk-strip { flex-direction: row; padding: 8px 10px; }
+  .desk-strip-name { writing-mode: horizontal-tb; order: -1; }
   .desk-menu { position: static; margin-bottom: 8px; box-shadow: none; }
 }
 
