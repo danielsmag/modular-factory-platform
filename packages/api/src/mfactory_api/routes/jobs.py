@@ -44,6 +44,7 @@ from mfactory_api.trace_hub import TraceHub
 from mfactory_api.viewer import Viewers
 from mfactory_core.dashboard import ProjectError, ProjectNotFoundError
 from mfactory_core.jobs import (
+    SUB_JOBS,
     Job,
     JobError,
     JobNotFoundError,
@@ -79,6 +80,15 @@ class Assignment(BaseModel):
     """With no ``team`` either, "" is nobody."""
     team: str = ""
     """A team's id, in place of ``username``."""
+
+
+class NewSubJob(Assignment):
+    """``username`` or ``team`` is who it is assigned to."""
+
+    title: str = Field(min_length=1)
+    text: str = ""
+    pipe: str | None = None
+    """One of the project's pipes. When not given a person answers the job once, and no agent runs."""
 
 
 class Wait(Assignment):
@@ -167,6 +177,12 @@ def jobs_router(
                 waiting_name, waiting_job = f"{other.project} #{other.number}", other.id
             else:
                 waiting_name = "another job"
+        elif job.waiting_for == SUB_JOBS:
+            waiting_name = ", ".join(
+                f"#{sub.number} {sub.title}" + ("" if sub.open else f" ({sub.status})")
+                for sub in jobs.sub_jobs(job.id)
+                if sub.holds_parent and sub.status != "done"
+            )
         return {
             "team": viewer.team_of(job.project),
             "assignee_name": names.get(job.assignee, job.assignee),
@@ -196,11 +212,39 @@ def jobs_router(
             raise HTTPException(status.HTTP_409_CONFLICT, "jobs cannot be assigned: sign-in is off")
         return viewer.user
 
+    def family(job: Job, viewer: Viewer, names: dict[str, str]) -> dict[str, Any]:
+        """The job this one is part of, and its own sub jobs. Who sees the job reads its parent's request, and how its
+        sub jobs stand, but gets an ``id`` to open only for one they see."""
+        parent: Job | None = jobs.parent(job)
+        return {
+            "parent": None
+            if parent is None
+            else {
+                "id": parent.id if viewer.sees_job(parent) else None,
+                "number": parent.number,
+                "title": parent.title,
+                "text": parent.text,
+            },
+            "sub_jobs": [
+                {
+                    "id": sub.id if viewer.sees_job(sub) else None,
+                    "number": sub.number,
+                    "title": sub.title,
+                    "status": sub.status,
+                    "assignee_name": names.get(sub.assignee, sub.assignee),
+                    "finished_at": sub.finished_at.isoformat() if sub.finished_at else None,
+                }
+                for sub in jobs.sub_jobs(job.id)
+            ],
+        }
+
     def detail(job: Job, viewer: Viewer) -> dict[str, Any]:
         people: list[User] = [] if viewer.user is None else assignable(job)
         found: list[Team] = [] if viewer.user is None else teams()
         try:
-            return jobs.detail(job, jobs.files(job.id), jobs.runs(job.id)) | shown(job, viewer, viewers.names()) | {
+            names: dict[str, str] = viewers.names()
+            found_job: dict[str, Any] = jobs.detail(job, jobs.files(job.id), jobs.runs(job.id))
+            return found_job | shown(job, viewer, names) | family(job, viewer, names) | {
                 "assignable": [{"username": u.username, "name": u.name} for u in people],
                 "assignable_teams": [{"team": t.slug, "name": t.name} for t in found],
                 "may_answer": may_answer(viewer, job, jobs),
@@ -365,6 +409,19 @@ def jobs_router(
         except (JobError, PipeError) as e:
             raise refused(e) from None
 
+    @router.post("/jobs/{job_id}/sub-jobs", status_code=status.HTTP_201_CREATED, dependencies=write)
+    def open_sub_job(job_id: int, body: NewSubJob, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
+        """Open a job this one waits for. Answers this one, with the new job in ``sub_jobs``."""
+        try:
+            job: Job = visible(job_id, viewer)
+            if body.username or body.team:
+                signed_in(viewer)
+            by: str = viewer.user.username if viewer.user else ""
+            jobs.open_sub_job(job_id, body.pipe or None, body.title, body.text, holder(job, body), by)
+            return detail(jobs.get(job_id), viewer)
+        except (JobError, ProjectError, PipeError) as e:
+            raise refused(e) from None
+
     @router.put("/jobs/{job_id}/waiting", dependencies=write)
     def make_job_wait(job_id: int, body: Wait, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
         try:
@@ -384,7 +441,7 @@ def jobs_router(
     def continue_job(job_id: int, body: Continue, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
         try:
             job: Job = visible(job_id, viewer)
-            if waited_job(job.waiting_for) is None:
+            if waited_job(job.waiting_for) is None and job.waiting_for != SUB_JOBS:
                 signed_in(viewer)
             text: str = body.text.strip()
             note: str = f"{viewer.user.name}: {text}" if text and viewer.user else text

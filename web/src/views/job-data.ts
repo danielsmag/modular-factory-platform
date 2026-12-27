@@ -50,7 +50,8 @@ export type Job = {
   /** Who the job is assigned to: a username, `team:<id>`, or "" for nobody. */
   assignee: string;
   assignee_name: string;
-  /** Who the job waits for, written as `assignee` is, or `job:<id>`, "" for nobody. Nothing moves it while it waits. */
+  /** Who the job waits for, written as `assignee` is, `job:<id>`, or `jobs:` for its own sub jobs, "" for nobody.
+   * Nothing moves it while it waits. */
   waiting_for: string;
   waiting_name: string;
   waiting_reason: string;
@@ -113,7 +114,13 @@ export type TraceEvent = { seq: number; rev: number; at: string; kind: TraceKind
 export type HistoryEntry = { step: string; outcome: string | null; to: string; at: string; reason: string; by: string | null; by_name: string; skipped: boolean; usage: Usage | null };
 export type GraphStep = { name: string; type: string; enabled: boolean; skip: string | null; who: unknown; edges: { outcome: string; to: string; max: number | null }[] };
 export type Graph = { pipeline: string; start: string; escalate_to: string; end_states: string[]; steps: GraphStep[] };
+/** A job as its parent lists it. `id` is null for one this user does not see. */
+export type SubJob = { id: number | null; number: number; title: string; status: Status; assignee_name: string; finished_at: string | null };
+/** The job a sub job is part of, with its request. `id` is null when this user does not see it. */
+export type ParentJob = { id: number | null; number: number; title: string; text: string };
 export type JobDetail = Job & {
+  parent: ParentJob | null;
+  sub_jobs: SubJob[];
   /** Whether this user may answer the job's step. */
   may_answer: boolean;
   /** The users and teams the job may be assigned to, or wait for. Both empty with sign-in off. */
@@ -179,6 +186,8 @@ export const drafts = {
   reply: { jobId: 0, text: "" },
   /** The "Wait for" form of a job, which `open` shows, and the note written when it goes on. */
   wait: { jobId: 0, open: false, to: "", reason: "", note: "" },
+  /** The "Add sub job" form of a job, which `open` shows. */
+  sub: { jobId: 0, open: false, title: "", text: "", to: "", pipe: "" },
 };
 
 // ---- the writes ----
@@ -259,6 +268,13 @@ export const assign = (id: number, to: string): Promise<boolean> =>
 /** Make the job wait for a user, a team or another job. */
 export const wait = (id: number, to: string, reason: string): Promise<boolean> =>
   send(`wait:${id}`, "PUT", `${API}/jobs/${id}/waiting`, { ...waited(to), reason });
+
+/** `waiting_for` of a job that waits for its own sub jobs. */
+export const SUB_JOBS = "jobs:";
+
+/** Open a job this one waits for. With no pipe a person answers it once, and no agent runs. */
+export const openSubJob = (id: number, sub: { title: string; text: string; to: string; pipe: string }): Promise<boolean> =>
+  send(`sub:${id}`, "POST", `${API}/jobs/${id}/sub-jobs`, { title: sub.title, text: sub.text, pipe: sub.pipe || null, ...holder(sub.to) });
 
 /** End the job's wait, with a note for its later steps. */
 export const resume = (id: number, text: string): Promise<boolean> =>

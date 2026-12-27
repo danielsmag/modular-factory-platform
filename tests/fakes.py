@@ -8,6 +8,7 @@ from typing import Any
 
 from mfactory_core.jobs import (
     ABANDONED,
+    SUB_JOBS,
     Asked,
     EventKind,
     Job,
@@ -20,6 +21,7 @@ from mfactory_core.jobs import (
     TraceEvent,
 )
 from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
+from mfactory_core.jobs.sub_jobs import results
 from mfactory_core.usage import TokenUsage
 from mfactory_core.users import ApiToken, Desk, Member, Team, User
 
@@ -50,6 +52,17 @@ class MemoryJobStore:
         self._enqueue(job)
         return job
 
+    def create_sub_job(self, job: Job, by: str, at: datetime) -> Job:
+        assert job.parent_id is not None
+        created: Job | None = self.create(job)
+        assert created is not None
+        if not self.rows[job.parent_id].waiting_for:
+            self.wait(job.parent_id, SUB_JOBS, "", by, at)
+        return created
+
+    def sub_jobs(self, job_id: int) -> list[Job]:
+        return [self._read(j) for j in self.rows.values() if j.parent_id == job_id]
+
     def _read(self, job: Job) -> Job:
         """As PostgreSQL's columns read it: ``working`` while a claim has not run out."""
         held: tuple[str, datetime] | None = self.claims.get(job.id)
@@ -71,6 +84,8 @@ class MemoryJobStore:
         self.rows[job_id] = replace(
             self.rows[job_id], waiting_for="", waiting_reason="", waiting_by="", waiting_since=None
         )
+        for sub in self.sub_jobs(job_id):
+            self.rows[sub.id] = replace(self.rows[sub.id], holds_parent=False)
         self.written.setdefault(job_id, []).extend(files)
 
     def jobs(
@@ -110,6 +125,12 @@ class MemoryJobStore:
             for waiting in [j.id for j in self.rows.values() if j.waiting_for == f"job:{job.id}"]:
                 self.resume(waiting)
                 self.due[waiting] = self._clock()
+            parent: Job | None = None if job.parent_id is None else self.rows[job.parent_id]
+            if parent is not None and parent.waiting_for == SUB_JOBS:
+                siblings: list[Job] = self.sub_jobs(parent.id)
+                if all(j.status == "done" for j in siblings if j.holds_parent):
+                    found = [(j, self.files(j.id)) for j in siblings]
+                    self.resume(parent.id, [results(parent.step, found, self._clock())])
         self.due[job.id] = self._clock()
         self.claims.pop(job.id, None)
         self._enqueue(self.rows[job.id])

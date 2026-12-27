@@ -6,6 +6,7 @@ or a tool error. The ``dict`` shapes are what ``/api/v1/jobs`` answers and what 
 """
 
 from collections.abc import Collection, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -13,6 +14,7 @@ from mfactory_core.dashboard import DashboardSource
 from mfactory_core.jobs.engine import by_a_person, move, outcomes, pr_closed, start
 from mfactory_core.jobs.inputs import input_text, latest_files
 from mfactory_core.jobs.model import (
+    SUB_JOBS,
     HistoryEntry,
     Job,
     JobConflictError,
@@ -25,6 +27,7 @@ from mfactory_core.jobs.model import (
     waited_job,
 )
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, history_to_json
+from mfactory_core.jobs.sub_jobs import ONE_ANSWER, results
 from mfactory_core.jobs.trace import Run, TraceEvent
 from mfactory_core.pipes.model import Pipeline
 from mfactory_core.pipes.report import graph_view
@@ -63,6 +66,38 @@ class JobService:
         title: str = ticket.title.strip() or f"Issue {ticket.ref.key}"
         return self.store.create(start(pipeline, project=project, title=title, text=ticket.text, issue=ticket.ref))
 
+    def open_sub_job(self, job_id: int, pipe: str | None, title: str, text: str, assignee: str, by: str) -> Job:
+        """A job opened for another one of the project, which waits for it, and for the sub jobs it already waits for,
+        until all are ``done``. With no ``pipe`` a person answers it once and no agent runs. Returns the new job.
+
+        ``by`` is the username of who asks, "" with sign-in off. Who may be assigned is the caller's to check. Raises
+        JobError for a job that has finished, is itself a sub job or waits for something else, and what ``create``
+        raises.
+        """
+        parent: Job = self.get(job_id)
+        if not parent.open:
+            raise OutcomeError(f"job {job_id} has finished ({parent.status})")
+        if parent.parent_id is not None:
+            raise JobError(f"job {job_id} is itself a sub job: it cannot open others")
+        if parent.waiting_for not in ("", SUB_JOBS):
+            raise JobPausedError(f"job {job_id} already waits for something else. Let it go on first")
+        if not title.strip():
+            raise JobError("a sub job needs a title")
+        pipeline: Pipeline = ONE_ANSWER if pipe is None else self._source.pipeline(parent.project, pipe)
+        job: Job = start(pipeline, project=parent.project, title=title.strip(), text=text.strip())
+        if not job.open:
+            raise JobError(f'the pipe "{pipeline.name}" has no step switched on: there is nothing to wait for')
+        job = replace(job, assignee=assignee, parent_id=job_id, holds_parent=True)
+        return self.store.create_sub_job(job, by, datetime.now(UTC))
+
+    def sub_jobs(self, job_id: int) -> list[Job]:
+        """The job's sub jobs, oldest first."""
+        return self.store.sub_jobs(job_id)
+
+    def parent(self, job: Job) -> Job | None:
+        """The job this one is a sub job of."""
+        return None if job.parent_id is None else self.get(job.parent_id)
+
     def get(self, job_id: int) -> Job:
         job: Job | None = self.store.get(job_id)
         if job is None:
@@ -98,6 +133,8 @@ class JobService:
         job: Job = self.get(job_id)
         if not job.open:
             raise OutcomeError(f"job {job_id} has finished ({job.status})")
+        if job.waiting_for == SUB_JOBS:
+            raise JobPausedError(f"job {job_id} waits for its sub jobs. Let it go on first")
         target: int | None = waited_job(holder)
         if not holder or (target is None and not reason.strip()):
             raise JobError("say who the job waits for, and why")
@@ -111,16 +148,23 @@ class JobService:
         if not other.open:
             raise JobError(f"job {target} has finished ({other.status}): there is nothing to wait for")
         seen: set[int] = set()
-        following: int | None = target
-        while following is not None and following not in seen:
+        todo: list[int] = [target]
+        while todo:
+            following: int = todo.pop()
             if following == job_id:
                 raise JobError(f"job {target} is this job, or waits for it: neither would ever go on")
+            if following in seen:
+                continue
             seen.add(following)
-            following = waited_job(self.get(following).waiting_for)
+            holder: str = self.get(following).waiting_for
+            if holder == SUB_JOBS:
+                todo += [sub.id for sub in self.sub_jobs(following) if sub.holds_parent and sub.open]
+            elif (next_job := waited_job(holder)) is not None:
+                todo.append(next_job)
 
     def resume(self, job_id: int, text: str = "") -> Job:
-        """The wait is over. ``text`` is saved as ``waiting.md``, which later steps read. Raises JobError for a job
-        that does not wait."""
+        """The wait is over. ``text`` is saved as ``waiting.md``, which later steps read, and so is how its sub jobs
+        stand when it waited for them. Raises JobError for a job that does not wait."""
         job: Job = self.get(job_id)
         if not job.waiting_for:
             raise JobError(f"job {job_id} does not wait for anyone")
@@ -130,6 +174,9 @@ class JobService:
             why: str = f": {job.waiting_reason}" if job.waiting_reason else ""
             body = f"The job waited{why}\n\nWhen it went on, this was written:\n\n{body}"
             written.append(JobFile("waiting.md", job.step, body, datetime.now(UTC)))
+        if job.waiting_for == SUB_JOBS:
+            found = [(sub, self.files(sub.id)) for sub in self.sub_jobs(job_id)]
+            written.append(results(job.step, found, datetime.now(UTC)))
         self.store.resume(job_id, written)
         return self.get(job_id)
 
@@ -197,7 +244,7 @@ class JobService:
 
     def input_for(self, job: Job) -> str:
         """What an agent at the job's step is given: the request, then what the earlier steps wrote."""
-        return input_text(job, self.files(job.id))
+        return input_text(job, self.files(job.id), self.parent(job))
 
     # ---- the shapes the API and the tools answer ----
 
@@ -234,6 +281,7 @@ class JobService:
             "waiting_reason": job.waiting_reason,
             "waiting_by": job.waiting_by,
             "waiting_since": job.waiting_since.isoformat() if job.waiting_since else None,
+            "parent_id": job.parent_id,
             "working": job.working,
             "decided": None
             if decided is None

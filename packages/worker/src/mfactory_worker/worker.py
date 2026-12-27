@@ -181,7 +181,8 @@ class Worker:
         if problem:
             return self._park(job, f"{agent_name} {problem}")
 
-        text: str = input_text(job, self._jobs.files(job.id))
+        parent: Job | None = None if job.parent_id is None else self._jobs.get(job.parent_id)
+        text: str = input_text(job, self._jobs.files(job.id), parent)
         allowed: list[str] = outcomes(job, pipeline)
         trace: TraceWriter | None = self._open_trace(job, agent_name, agent)
         try:

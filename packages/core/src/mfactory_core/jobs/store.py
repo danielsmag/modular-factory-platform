@@ -22,7 +22,7 @@ import secrets
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Final, Protocol
 
 import psycopg
@@ -35,6 +35,7 @@ from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
 from mfactory_core.jobs.model import (
     OPEN_STATUSES,
+    SUB_JOBS,
     Asked,
     HistoryEntry,
     IssueRef,
@@ -47,6 +48,7 @@ from mfactory_core.jobs.model import (
     job_holder,
     waited_job,
 )
+from mfactory_core.jobs.sub_jobs import results
 from mfactory_core.jobs.trace import PostgresTraceStore, TraceStore
 from mfactory_core.usage import TokenUsage
 
@@ -58,7 +60,7 @@ _COLUMNS: Final = (
     "id, project, pipe, pipe_digest, pipe_declaration, title, text, status, step, step_type, created_at, "
     "taken, history, attempts, note, version, finished_at, number, issue_source, issue_key, issue_url, "
     "issue_author, issue_author_name, branch, head_sha, pr_number, pr_url, issue_note, assignee, "
-    "waiting_for, waiting_reason, waiting_by, waiting_since, "
+    "waiting_for, waiting_reason, waiting_by, waiting_since, parent_id, holds_parent, "
     "COALESCE(claimed_until >= now(), false)"
 )
 _NOT_WAITING: Final = "waiting_for = '', waiting_reason = '', waiting_by = '', waiting_since = NULL"
@@ -80,7 +82,19 @@ class JobStore(Protocol):
         """
         ...
 
+    def create_sub_job(self, job: Job, by: str, at: datetime) -> Job:
+        """Store a new job, as ``create`` does, and make its parent (``parent_id``) wait for it, in one transaction.
+
+        Raises JobConflictError, and stores nothing, for a parent that has finished meanwhile, is itself a sub job, or
+        waits for anything but its sub jobs.
+        """
+        ...
+
     def get(self, job_id: int) -> Job | None: ...
+
+    def sub_jobs(self, job_id: int) -> list[Job]:
+        """The job's sub jobs, oldest first."""
+        ...
 
     def jobs(
         self,
@@ -110,7 +124,7 @@ class JobStore(Protocol):
         ...
 
     def resume(self, job_id: int, files: Sequence[JobFile] = ()) -> None:
-        """Stop the job waiting, and store the files written with that. Not a move."""
+        """Stop the job waiting, and store the files written with that. Not a move. Its sub jobs no longer hold it."""
         ...
 
     def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:
@@ -118,7 +132,8 @@ class JobStore(Protocol):
 
         Returns the job with its new version. Raises JobConflictError, and stores nothing, when someone did.
         A job from an issue that is now at a human step, or has ended, also gets its comment in the outbox. A job that
-        is now ``done`` ends the wait of every job that waits for it.
+        is now ``done`` ends the wait of every job that waits for it, and the last of the sub jobs a parent waits for
+        ends the parent's, which then gets their results as a file.
         """
         ...
 
@@ -258,7 +273,8 @@ def _job(row: Sequence[Any]) -> Job:
     values[12] = history_from_json(values[12])  # history
     number, source, key, url, author, author_name = values[17:23]
     branch, head_sha, pr_number, pr_url, note, assignee = values[23:29]
-    waiting_for, waiting_reason, waiting_by, waiting_since, working = values[29:]
+    waiting_for, waiting_reason, waiting_by, waiting_since = values[29:33]
+    parent_id, holds_parent, working = values[33:]
     issue: IssueRef | None = None if key is None else IssueRef(key, url, author, source, author_name)
     return Job(
         *values[:17],
@@ -274,6 +290,8 @@ def _job(row: Sequence[Any]) -> Job:
         waiting_reason=waiting_reason,
         waiting_by=waiting_by,
         waiting_since=waiting_since,
+        parent_id=parent_id,
+        holds_parent=holds_parent,
         working=working,
     )
 
@@ -284,6 +302,26 @@ def _write(db: psycopg.Connection[Any], job_id: int, files: Sequence[JobFile]) -
             f"INSERT INTO {FILES_TABLE} (job_id, name, step, body, at) VALUES (%s, %s, %s, %s, %s)",
             (job_id, file.name, file.step, file.body, file.at),
         )
+
+
+def _files(db: psycopg.Connection[Any], job_id: int) -> list[JobFile]:
+    rows = db.execute(
+        f"SELECT name, step, body, at FROM {FILES_TABLE} WHERE job_id = %s ORDER BY at, id", (job_id,)
+    ).fetchall()
+    return [JobFile(*row) for row in rows]
+
+
+def _sub_jobs(db: psycopg.Connection[Any], job_id: int) -> list[Job]:
+    rows = db.execute(
+        f"SELECT {_COLUMNS} FROM {JOBS_TABLE} WHERE parent_id = %s ORDER BY id", (job_id,)
+    ).fetchall()
+    return [_job(row) for row in rows]
+
+
+def _resume(db: psycopg.Connection[Any], job_id: int, files: Sequence[JobFile]) -> None:
+    db.execute(f"UPDATE {JOBS_TABLE} SET {_NOT_WAITING}, run_after = now() WHERE id = %s", (job_id,))
+    db.execute(f"UPDATE {JOBS_TABLE} SET holds_parent = false WHERE parent_id = %s AND holds_parent", (job_id,))
+    _write(db, job_id, files)
 
 
 class PostgresJobStore:
@@ -315,58 +353,88 @@ class PostgresJobStore:
                 (job.project, issue.source, issue.key),
             ).fetchone():
                 return None
-            # The number and the job are one transaction, so a job that is not stored does not use up a number.
-            numbered = db.execute(
-                f"""INSERT INTO {NUMBERS_TABLE} (project, last) VALUES (%s, 1)
-                ON CONFLICT (project) DO UPDATE SET last = {NUMBERS_TABLE}.last + 1 RETURNING last""",
-                (job.project,),
+            return self._insert(db, job)
+
+    def create_sub_job(self, job: Job, by: str, at: datetime) -> Job:
+        with self._db() as db:
+            # Held until the commit: the parent cannot end, or stop waiting, between this check and the insert.
+            row = db.execute(
+                f"SELECT status, waiting_for, parent_id FROM {JOBS_TABLE} WHERE id = %s FOR UPDATE", (job.parent_id,)
             ).fetchone()
-            assert numbered is not None  # INSERT ... RETURNING gives a row
-            try:
-                row = db.execute(
-                    f"""INSERT INTO {JOBS_TABLE} (project, pipe, pipe_digest, pipe_declaration, title, text, status,
-                    step, step_type, created_at, taken, history, attempts, note, version, finished_at, number,
-                    issue_source, issue_key, issue_number, issue_url, issue_author, issue_author_name)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s, %s, %s, %s, %s,
-                    %s)
-                    RETURNING id""",
-                    (
-                        job.project,
-                        job.pipe,
-                        job.pipe_digest,
-                        Json(dict(job.pipe_declaration)),  # json keeps the steps' order
-                        job.title,
-                        job.text,
-                        job.status,
-                        job.step,
-                        job.step_type,
-                        job.created_at,
-                        Jsonb(dict(job.taken)),
-                        Jsonb(history_to_json(job.history)),
-                        job.attempts,
-                        job.note,
-                        job.finished_at,
-                        numbered[0],
-                        issue.source if issue else None,
-                        issue.key if issue else None,
-                        issue.number if issue else None,
-                        issue.url if issue else None,
-                        issue.author if issue else None,
-                        issue.author_name if issue else "",
-                    ),
-                ).fetchone()
-            except UniqueViolation:
-                db.rollback()  # another writer stored this issue's job between the check and the insert
-                return None
-            assert row is not None  # INSERT ... RETURNING gives a row
-            created: Job = replace(job, id=row[0], number=numbered[0], version=1)
-            self._enqueue(db, created)
+            if row is None or row[0] not in OPEN_STATUSES or row[1] not in ("", SUB_JOBS) or row[2] is not None:
+                raise JobConflictError(f"job {job.parent_id} takes no sub job as it is now: read it again")
+            created: Job | None = self._insert(db, job)
+            assert created is not None  # only a job from an issue can be refused
+            if not row[1]:
+                db.execute(
+                    f"UPDATE {JOBS_TABLE} SET waiting_for = %s, waiting_by = %s, waiting_since = %s WHERE id = %s",
+                    (SUB_JOBS, by, at, job.parent_id),
+                )
+        return created
+
+    def _insert(self, db: psycopg.Connection[Any], job: Job) -> Job | None:
+        """The new job with its id and number. None when another writer has stored its issue's job meanwhile."""
+        issue: IssueRef | None = job.issue
+        # The number and the job are one transaction, so a job that is not stored does not use up a number.
+        numbered = db.execute(
+            f"""INSERT INTO {NUMBERS_TABLE} (project, last) VALUES (%s, 1)
+            ON CONFLICT (project) DO UPDATE SET last = {NUMBERS_TABLE}.last + 1 RETURNING last""",
+            (job.project,),
+        ).fetchone()
+        assert numbered is not None  # INSERT ... RETURNING gives a row
+        try:
+            row = db.execute(
+                f"""INSERT INTO {JOBS_TABLE} (project, pipe, pipe_digest, pipe_declaration, title, text, status,
+                step, step_type, created_at, taken, history, attempts, note, version, finished_at, number,
+                issue_source, issue_key, issue_number, issue_url, issue_author, issue_author_name,
+                assignee, parent_id, holds_parent)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s)
+                RETURNING id""",
+                (
+                    job.project,
+                    job.pipe,
+                    job.pipe_digest,
+                    Json(dict(job.pipe_declaration)),  # json keeps the steps' order
+                    job.title,
+                    job.text,
+                    job.status,
+                    job.step,
+                    job.step_type,
+                    job.created_at,
+                    Jsonb(dict(job.taken)),
+                    Jsonb(history_to_json(job.history)),
+                    job.attempts,
+                    job.note,
+                    job.finished_at,
+                    numbered[0],
+                    issue.source if issue else None,
+                    issue.key if issue else None,
+                    issue.number if issue else None,
+                    issue.url if issue else None,
+                    issue.author if issue else None,
+                    issue.author_name if issue else "",
+                    job.assignee,
+                    job.parent_id,
+                    job.holds_parent,
+                ),
+            ).fetchone()
+        except UniqueViolation:
+            db.rollback()  # another writer stored this issue's job between the check and the insert
+            return None
+        assert row is not None  # INSERT ... RETURNING gives a row
+        created: Job = replace(job, id=row[0], number=numbered[0], version=1)
+        self._enqueue(db, created)
         return created
 
     def get(self, job_id: int) -> Job | None:
         with self._db() as db:
             row = db.execute(f"SELECT {_COLUMNS} FROM {JOBS_TABLE} WHERE id = %s", (job_id,)).fetchone()
         return None if row is None else _job(row)
+
+    def sub_jobs(self, job_id: int) -> list[Job]:
+        with self._db() as db:
+            return _sub_jobs(db, job_id)
 
     def jobs(
         self,
@@ -419,11 +487,17 @@ class PostgresJobStore:
 
     def resume(self, job_id: int, files: Sequence[JobFile] = ()) -> None:
         with self._db() as db:
-            db.execute(f"UPDATE {JOBS_TABLE} SET {_NOT_WAITING} WHERE id = %s", (job_id,))
-            _write(db, job_id, files)
+            # The job first and its sub jobs after it, the order ``save`` takes them in.
+            _resume(db, job_id, files)
 
     def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:
         with self._db() as db:
+            parent = None
+            if job.parent_id is not None:
+                # Held until the commit, so of two sub jobs that end together the second sees that the first has.
+                parent = db.execute(
+                    f"SELECT waiting_for, step FROM {JOBS_TABLE} WHERE id = %s FOR UPDATE", (job.parent_id,)
+                ).fetchone()
             # A move also releases the job: the worker that held it is done, or a person moved it past the worker.
             row = db.execute(
                 f"""UPDATE {JOBS_TABLE} SET status = %s, step = %s, step_type = %s, taken = %s, history = %s,
@@ -456,6 +530,11 @@ class PostgresJobStore:
                     f"UPDATE {JOBS_TABLE} SET {_NOT_WAITING}, run_after = now() WHERE waiting_for = %s",
                     (job_holder(job.id),),
                 )
+                if job.parent_id is not None and parent is not None and parent[0] == SUB_JOBS:
+                    siblings: list[Job] = _sub_jobs(db, job.parent_id)
+                    if all(other.status == "done" for other in siblings if other.holds_parent):
+                        written = [(other, _files(db, other.id)) for other in siblings]
+                        _resume(db, job.parent_id, [results(parent[1], written, datetime.now(UTC))])
             moved: Job = replace(job, version=row[0], working=False)  # a move releases the claim
             if not moved.open:  # a job that ended waits for nobody
                 moved = replace(moved, waiting_for="", waiting_reason="", waiting_by="", waiting_since=None)
@@ -466,10 +545,7 @@ class PostgresJobStore:
         """Write the comment this version of the job owes its issue, in the transaction that stored the version."""
         if job.issue is None or (job.open and job.status != "waiting"):
             return  # most moves: nothing is owed, and the files are not read
-        rows = db.execute(
-            f"SELECT name, step, body, at FROM {FILES_TABLE} WHERE job_id = %s ORDER BY at, id", (job.id,)
-        ).fetchall()
-        owed: tuple[str, str] | None = due(job, [JobFile(*row) for row in rows])
+        owed: tuple[str, str] | None = due(job, _files(db, job.id))
         if owed is not None:
             db.execute(
                 f"""INSERT INTO {OUTBOX_TABLE} (job_id, version, kind, body, token) VALUES (%s, %s, %s, %s, %s)
@@ -479,10 +555,7 @@ class PostgresJobStore:
 
     def files(self, job_id: int) -> list[JobFile]:
         with self._db() as db:
-            rows = db.execute(
-                f"SELECT name, step, body, at FROM {FILES_TABLE} WHERE job_id = %s ORDER BY at, id", (job_id,)
-            ).fetchall()
-        return [JobFile(*row) for row in rows]
+            return _files(db, job_id)
 
     def claim(self, worker: str, step_types: Sequence[str], lease_seconds: float) -> Job | None:
         with self._db() as db:

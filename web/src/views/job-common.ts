@@ -65,8 +65,9 @@ export function look(job: Job): Look {
   return shown === "blocked" ? { ...BLOCKED, hint: stopped(job) } : STATUS[shown];
 }
 
-export function statusPill(job: Job): HTMLElement {
-  const l = look(job);
+export const statusPill = (job: Job): HTMLElement => pill(look(job));
+
+export function pill(l: Look): HTMLElement {
   return el("span", { class: `pill ${l.cls}`, title: l.hint }, el("i", { class: "dot" }), l.text);
 }
 

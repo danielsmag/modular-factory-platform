@@ -9,6 +9,7 @@ The API and the worker both call these functions and save what they return, so b
 - ``done``, ``rejected`` and ``failed`` finish the job.
 - A person who merged by hand reports ``MERGED`` at a human step. The job continues from the merge step's
   ``MERGED`` edge, as if that step had run, or finishes as ``done`` when the pipe has no merge step.
+  A pipe with only human steps makes nothing to merge, so it does not take ``MERGED``.
 - A step done by a person (``by_a_person``) is one no worker runs: a human step, a step with ``manual: true``, or
   a ``checks``, ``merge`` or ``verify`` step, which no worker runs yet. The job waits there, as at a human step, so
   no worker claims it, and the person ends it with one of the step's own outcomes.
@@ -73,7 +74,8 @@ def outcomes(job: Job, pipeline: Pipeline) -> list[str]:
         return []
     step: Step = pipeline.steps[job.step]
     found: list[str] = list(live_edges(step))
-    if step.type == "human" and MERGED_BY_HAND not in found:
+    builds: bool = any(other.type != "human" for other in pipeline.steps.values())
+    if step.type == "human" and builds and MERGED_BY_HAND not in found:
         found.append(MERGED_BY_HAND)
     return found
 

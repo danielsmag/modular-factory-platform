@@ -21,6 +21,9 @@ type IssueSource = Literal["github", "jira"]
 JOB_HOLDER: Final = "job:"
 """``waiting_for`` of a job that waits for another job: this and that job's id. No username has a colon."""
 
+SUB_JOBS: Final = "jobs:"
+"""``waiting_for`` of a job that waits for its own sub jobs: those with ``holds_parent``."""
+
 
 def job_holder(job_id: int) -> str:
     return f"{JOB_HOLDER}{job_id}"
@@ -156,13 +159,18 @@ class Job:
     """Who the job is assigned to: a username, ``team:<slug>``, or "" for nobody. Set by ``JobStore.assign``,
     never by a move."""
     waiting_for: str = ""
-    """Who the job waits for, written as ``assignee`` is, or ``job:<id>`` for another job, "" for nobody. While it is
-    set no worker claims the job and no answer moves it. Set by ``JobStore.wait``, and cleared by ``JobStore.resume``,
-    the job's end, or the end of the job it waits for in ``done``."""
+    """Who the job waits for, written as ``assignee`` is, or ``job:<id>`` for another job, ``SUB_JOBS`` for its own, ""
+    for nobody. While it is set no worker claims the job and no answer moves it. Set by ``JobStore.wait`` and
+    ``JobStore.create_sub_job``, and cleared by ``JobStore.resume``, the job's end, or the end in ``done`` of what it
+    waits for."""
     waiting_reason: str = ""
     waiting_by: str = ""
     """The username of who made it wait."""
     waiting_since: datetime | None = None
+    parent_id: int | None = None
+    """The job this one is a sub job of, in the same project. A sub job has none of its own."""
+    holds_parent: bool = False
+    """The parent's present wait is for this job too. Never changed by a move."""
     working: bool = False
     """True while a worker holds the job: its claim has not run out. Read from the store, never saved."""
 
