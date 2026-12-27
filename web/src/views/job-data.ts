@@ -50,13 +50,16 @@ export type Job = {
   /** Who the job is assigned to: a username, `team:<id>`, or "" for nobody. */
   assignee: string;
   assignee_name: string;
-  /** Who the job waits for, written as `assignee` is, "" for nobody. Nothing moves it while it waits. */
+  /** Who the job waits for, written as `assignee` is, or `job:<id>`, "" for nobody. Nothing moves it while it waits. */
   waiting_for: string;
   waiting_name: string;
   waiting_reason: string;
   waiting_by: string;
   waiting_by_name: string;
   waiting_since: string | null;
+  /** The id of the job it waits for, when this user sees that one, and how that one stands. */
+  waiting_job: number | null;
+  waiting_status: Status | null;
   /** The job is with this user or a team of theirs. */
   mine: boolean;
   /** A worker holds the job right now. */
@@ -245,13 +248,17 @@ async function send(key: string, method: "POST" | "PUT", path: string, body: unk
 const holder = (to: string): { username: string } | { team: string } =>
   to.startsWith("team:") ? { team: to.slice(5) } : { username: to };
 
+/** What a job may wait for: a holder, or `job:<id>`. */
+const waited = (to: string): { username: string } | { team: string } | { job: number } =>
+  to.startsWith("job:") ? { job: Number(to.slice(4)) } : holder(to);
+
 /** Assign the job to a user or a team, or with "" to nobody. */
 export const assign = (id: number, to: string): Promise<boolean> =>
   send(`assign:${id}`, "PUT", `${API}/jobs/${id}/assignee`, holder(to));
 
-/** Make the job wait for a user or a team. */
+/** Make the job wait for a user, a team or another job. */
 export const wait = (id: number, to: string, reason: string): Promise<boolean> =>
-  send(`wait:${id}`, "PUT", `${API}/jobs/${id}/waiting`, { ...holder(to), reason });
+  send(`wait:${id}`, "PUT", `${API}/jobs/${id}/waiting`, { ...waited(to), reason });
 
 /** End the job's wait, with a note for its later steps. */
 export const resume = (id: number, text: string): Promise<boolean> =>

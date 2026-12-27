@@ -7,7 +7,7 @@ import { el } from "../lib/dom";
 import { ago, between, plural, tokensShort, when } from "../lib/format";
 import { layoutClass, noPanel } from "../lib/side-panel";
 import { drawTraces } from "../lib/trace-view";
-import { byPerson, byText, failure, field, issueLink, jobLabel, notice, prLink, statusPill, tokenTotal, whoText } from "./job-common";
+import { byPerson, byText, ended, failure, field, issueLink, jobLabel, notice, prLink, statusPill, tokenTotal, whoText } from "./job-common";
 import * as data from "./job-data";
 import type { Graph, JobDetail, Slot } from "./job-data";
 import { filesSidebarOpen, setFilesSidebarOpen } from "./job-files";
@@ -139,7 +139,7 @@ function waitDraft(job: JobDetail): typeof data.drafts.wait {
 const open = (job: JobDetail): boolean => job.status === "running" || job.status === "waiting";
 
 function waitButton(job: JobDetail, redraw: () => void): HTMLElement | null {
-  if (!canHold(job) || !open(job) || job.waiting_for) return null;
+  if (!open(job) || job.waiting_for) return null;
   const draft = waitDraft(job);
   return el("button", { type: "button", class: "btn", "aria-expanded": String(draft.open), "data-focus": "job-wait", text: "Wait for…", onclick: () => {
     draft.open = !draft.open;
@@ -147,29 +147,42 @@ function waitButton(job: JobDetail, redraw: () => void): HTMLElement | null {
   } });
 }
 
-/** The form that makes the job wait for a team or a person. */
+/** The open jobs this one can wait for: not itself, and not one that waits for it. */
+function jobOptions(job: JobDetail, value: string): HTMLElement | null {
+  const listed = data.listing();
+  if (listed.state !== "ready") return null;
+  const found = listed.data.jobs.filter((other) => (other.status === "running" || other.status === "waiting")
+    && other.id !== job.id && other.waiting_for !== `job:${job.id}`);
+  if (!found.length) return null;
+  return el("optgroup", { label: "Jobs" }, found.map((other) =>
+    el("option", { value: `job:${other.id}`, text: `${jobLabel(other)} ${other.title}`, selected: value === `job:${other.id}` })));
+}
+
+/** The form that makes the job wait for a team, a person or another job. */
 function waitForm(job: JobDetail, redraw: () => void): HTMLElement | null {
   const draft = waitDraft(job);
-  if (!draft.open || !canHold(job) || !open(job) || job.waiting_for) return null;
+  if (!draft.open || !open(job) || job.waiting_for) return null;
   const sending = data.pendingOf(`wait:${job.id}`)?.state === "sending";
-  const ready = (): boolean => !sending && draft.to !== "" && draft.reason.trim() !== "";
+  // A job says by itself what is waited for; a team or a person has to be told.
+  const ready = (): boolean => !sending && draft.to !== "" && (draft.to.startsWith("job:") || draft.reason.trim() !== "");
   const send = el("button", { type: "button", class: "btn primary", disabled: !ready(), "data-focus": "job-wait-send", text: "Wait", onclick: async () => {
     if (await data.wait(job.id, draft.to, draft.reason.trim())) Object.assign(draft, { open: false, to: "", reason: "" });
     redraw();
   } });
   return el("div", { class: "panel conn-form" },
-    el("h3", { text: "Wait for someone" }),
+    el("h3", { text: "Wait for" }),
     el("div", { class: "conn-grid" },
-      field("Who", el("select", {
+      field("Who or what", el("select", {
         "data-focus": "job-wait-to",
         onchange: (ev: Event) => {
           draft.to = (ev.target as HTMLSelectElement).value;
           send.disabled = !ready();
         },
-      }, el("option", { value: "", text: "Choose a team or a person", disabled: true, selected: !draft.to }),
-      holderOptions(job, draft.to, draft.to)), "The job stays with its assignee, and nothing moves it until it goes on."),
+      }, el("option", { value: "", text: "Choose a team, a person or a job", disabled: true, selected: !draft.to }),
+      holderOptions(job, draft.to.startsWith("job:") ? "" : draft.to, draft.to), jobOptions(job, draft.to)),
+      "Nothing moves the job until it goes on. A job waited for lets it go on when it is done."),
       field("Why", el("input", {
-        type: "text", value: draft.reason, maxlength: 500, "data-focus": "job-wait-reason", placeholder: "Needs a DNS record",
+        type: "text", value: draft.reason, maxlength: 500, "data-focus": "job-wait-reason", placeholder: "Needs a DNS record (optional for a job)",
         oninput: (ev: Event) => {
           draft.reason = (ev.target as HTMLInputElement).value;
           send.disabled = !ready();
@@ -182,13 +195,15 @@ function waitForm(job: JobDetail, redraw: () => void): HTMLElement | null {
       } })));
 }
 
-/** Who the job waits for and why, and the button that lets it go on. */
+/** What the job waits for and why, and the button that lets it go on. */
 function blockedBanner(job: JobDetail): HTMLElement | null {
   if (!job.waiting_for) return null;
   const draft = waitDraft(job);
   return el("div", { class: "banner wait job-blocked", role: "status" },
-    el("div", {}, el("strong", { text: `Waiting for ${job.waiting_name}` }), ` — ${job.waiting_reason}`,
-      el("span", { class: "dim", title: when(job.waiting_since), text: ` · asked by ${job.waiting_by_name} ${ago(job.waiting_since)}` })),
+    el("div", {}, el("strong", {}, "Waiting for ",
+      job.waiting_job === null ? job.waiting_name : el("a", { href: jobHref(job.waiting_job), text: job.waiting_name })),
+      ended(job), job.waiting_reason ? ` — ${job.waiting_reason}` : "",
+      el("span", { class: "dim", title: when(job.waiting_since), text: ` · asked ${job.waiting_by_name ? `by ${job.waiting_by_name} ` : ""}${ago(job.waiting_since)}` })),
     el("input", {
       type: "text", class: "tbox-input", value: draft.note, "aria-label": "Note for the next steps", placeholder: "Note for the next steps (optional)",
       "data-focus": "job-continue-note",

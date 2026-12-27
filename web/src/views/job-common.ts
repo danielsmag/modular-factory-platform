@@ -48,8 +48,14 @@ export function displayStatus(job: Job): Shown {
 }
 
 /** Why a job is not moving, "" when it is. */
-export const stopped = (job: Job): string =>
-  job.waiting_for ? `Waiting for ${job.waiting_name}: ${job.waiting_reason}` : job.note;
+export function stopped(job: Job): string {
+  if (!job.waiting_for) return job.note;
+  return `Waiting for ${job.waiting_name}${ended(job)}${job.waiting_reason ? `: ${job.waiting_reason}` : ""}`;
+}
+
+/** Said of a job waited for that will not get to done, so someone has to let the waiting one go on. */
+export const ended = (job: Job): string =>
+  job.waiting_status === "failed" ? ", which failed" : job.waiting_status === "rejected" ? ", which was rejected" : "";
 
 export const BLOCKED: Look = { cls: "st-retry", text: "Blocked", hint: "Not moving: it says why." };
 

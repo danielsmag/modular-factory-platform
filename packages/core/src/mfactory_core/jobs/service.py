@@ -22,6 +22,7 @@ from mfactory_core.jobs.model import (
     JobPausedError,
     OutcomeError,
     Ticket,
+    waited_job,
 )
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, history_to_json
 from mfactory_core.jobs.trace import Run, TraceEvent
@@ -87,18 +88,35 @@ class JobService:
         return self.get(job_id)
 
     def wait(self, job_id: int, holder: str, reason: str, by: str) -> Job:
-        """Make the job wait for a user or team: its assignee stays, and nothing moves it until ``resume``.
+        """Make the job wait for a user, a team or another job (``job:<id>``): its assignee stays, and nothing moves it
+        until ``resume``, or until the other job is ``done``.
 
-        ``by`` is the username of who asks. Who may be waited for is the caller's to check. Raises JobError for a job
-        that has finished, and without a holder or a reason.
+        ``by`` is the username of who asks, "" with sign-in off. Who may be waited for is the caller's to check. Raises
+        JobError for a job that has finished, without a holder or (but for a job) a reason, and for a job waited for
+        that has finished or waits for this one, itself or through others.
         """
         job: Job = self.get(job_id)
         if not job.open:
             raise OutcomeError(f"job {job_id} has finished ({job.status})")
-        if not holder or not reason.strip():
+        target: int | None = waited_job(holder)
+        if not holder or (target is None and not reason.strip()):
             raise JobError("say who the job waits for, and why")
+        if target is not None:
+            self._check_waitable(job_id, target)
         self.store.wait(job_id, holder, reason.strip(), by, datetime.now(UTC))
         return self.get(job_id)
+
+    def _check_waitable(self, job_id: int, target: int) -> None:
+        other: Job = self.get(target)
+        if not other.open:
+            raise JobError(f"job {target} has finished ({other.status}): there is nothing to wait for")
+        seen: set[int] = set()
+        following: int | None = target
+        while following is not None and following not in seen:
+            if following == job_id:
+                raise JobError(f"job {target} is this job, or waits for it: neither would ever go on")
+            seen.add(following)
+            following = waited_job(self.get(following).waiting_for)
 
     def resume(self, job_id: int, text: str = "") -> Job:
         """The wait is over. ``text`` is saved as ``waiting.md``, which later steps read. Raises JobError for a job
@@ -109,7 +127,8 @@ class JobService:
         body: str = text.strip()
         written: list[JobFile] = []
         if body:
-            body = f"The job waited: {job.waiting_reason}\n\nWhen it went on, this was written:\n\n{body}"
+            why: str = f": {job.waiting_reason}" if job.waiting_reason else ""
+            body = f"The job waited{why}\n\nWhen it went on, this was written:\n\n{body}"
             written.append(JobFile("waiting.md", job.step, body, datetime.now(UTC)))
         self.store.resume(job_id, written)
         return self.get(job_id)
@@ -158,7 +177,8 @@ class JobService:
         """
         job: Job = self.get(job_id)
         if job.waiting_for:
-            raise JobPausedError(f"job {job_id} waits: {job.waiting_reason}. It goes on when someone says so")
+            why: str = f": {job.waiting_reason}" if job.waiting_reason else ""
+            raise JobPausedError(f"job {job_id} waits{why}. It takes no outcome until it goes on")
         if step != job.step:
             raise JobConflictError(f"job {job_id} has moved on: it is at {job.step} now")
         moved: Job = move(job, self.pipeline(job), outcome.strip(), by=(by or "").strip() or None, by_name=by_name)

@@ -557,3 +557,21 @@ def test_a_job_that_waits_for_a_team_is_paused_and_theirs_until_it_goes_on(tmp_p
     assert "done, TTL 300" in author.get("/api/v1/jobs/1/files/waiting.md").text
     assert author.post("/api/v1/jobs/1/outcome", json=answer).status_code == 200
 
+
+def test_a_job_that_waits_for_another_job_goes_on_when_that_one_is_done(tmp_path: Path) -> None:
+    container = Container(env={})
+    container.job_store.override(providers.Object(JobStoreState(MemoryJobStore())))
+    container.source.override(providers.Object(TeamSource(tmp_path)))
+    client = TestClient(container.app(), base_url="http://127.0.0.1", headers={"X-Requested-By": "mfactory"})
+    for title in ("Deploy", "Add the DNS record"):
+        assert client.post("/api/v1/jobs", json={"project": "shop", "title": title}).status_code == 201
+
+    paused = client.put("/api/v1/jobs/1/waiting", json={"job": 2}).json()
+    assert (paused["waiting_for"], paused["waiting_name"], paused["waiting_job"]) == ("job:2", "shop #2", 2)
+    assert client.put("/api/v1/jobs/2/waiting", json={"job": 1}).status_code == 409  # neither would go on
+
+    for step, outcome in (("intake", "ACCEPT"), ("spec", "DONE"), ("spec-approval", "MERGED")):
+        assert client.post("/api/v1/jobs/2/outcome", json={"step": step, "outcome": outcome}).status_code == 200
+    assert client.get("/api/v1/jobs/2").json()["status"] == "done"
+    assert client.get("/api/v1/jobs/1").json()["waiting_for"] == ""
+

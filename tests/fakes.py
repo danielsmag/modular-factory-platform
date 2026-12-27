@@ -106,6 +106,10 @@ class MemoryJobStore:
             waiting_since=kept.waiting_since if job.open else None,
         )
         self.written.setdefault(job.id, []).extend(files)
+        if job.status == "done":
+            for waiting in [j.id for j in self.rows.values() if j.waiting_for == f"job:{job.id}"]:
+                self.resume(waiting)
+                self.due[waiting] = self._clock()
         self.due[job.id] = self._clock()
         self.claims.pop(job.id, None)
         self._enqueue(self.rows[job.id])

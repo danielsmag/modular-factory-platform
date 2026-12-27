@@ -17,7 +17,10 @@ its part had no way to say so: the job looked like it was moving, and the other 
    note that later steps read (`waiting.md`).
 3. Who is assigned or waited for holds the job: they see it and answer its steps as a maintainer, though they do not
    see its project. They get that one job, and only while they hold it.
-4. Anyone who sees a job may assign it, make it wait, or let it go on. Any team may be named; a user must see the
+4. A job may wait for another job instead. It goes on by itself when that one is `done`, in the same transaction; if
+   that one is rejected or failed it stays paused until someone says to go on. Who asks has to see both jobs, and a
+   circle of jobs waiting for each other is refused. It gives nobody access, and works with sign-in off.
+5. Anyone who sees a job may assign it, make it wait, or let it go on. Any team may be named; a user must see the
    project or be in a team the job is with.
 
 ## Consequences
@@ -29,3 +32,4 @@ its part had no way to say so: the job looked like it was moving, and the other 
 - Replies written on the issue while the job waits are read once it goes on. A holder who does not see the project
   answers on the page, not with `/mfactory`.
 - Nobody is notified: a held job shows under "Assigned to me".
+- Someone who does not see the job waited for is told only that it is another job, and how it stands.
