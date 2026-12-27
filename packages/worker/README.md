@@ -5,13 +5,16 @@ builds; the API and the engine in `mfactory_core.jobs` do everything else ([docs
 
 A job in PostgreSQL is waiting at a step. The worker:
 
-1. **claims** the oldest running job at an `agent` or `review` step (`FOR UPDATE SKIP LOCKED`, so two workers never
+1. **claims** the oldest running job at an `agent`, `review` or `jobs` step (`FOR UPDATE SKIP LOCKED`, so two workers never
    take the same one). The claim is a lease it renews while it works;
 2. finds the step's agent: the **latest deployment** of the agent named after the step (a `review` step runs
    `reviewer`), else the default agent of that name. A draft in the home is never used;
 3. runs it once with LangGraph, giving it the job's text and what the earlier steps wrote;
 4. saves its answer as `<step>.md`, and moves the job with the engine on the `OUTCOME:` the answer ends with. The
    tokens the run used are kept on the job's history entry.
+
+A `jobs` step has no agent (`jobs_step.py`): the worker opens its sub jobs, the job waits, and when they have all ended a
+worker takes the step again and reports `PASS` or `FAIL` ([ADR 0022](../../docs/adr/0022-sub-jobs.md)).
 
 While the agent runs, the worker writes what it does to the job's trace (`trace_writer.py`): its text as it is written
 (at most four writes a second), each tool call and its answer, and what is committed or opened. A page reads it live from

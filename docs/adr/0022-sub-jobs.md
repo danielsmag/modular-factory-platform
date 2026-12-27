@@ -20,7 +20,13 @@ one other job at a time, nothing linked the two, and what the other team wrote d
 5. When the wait ends, the parent gets `sub-jobs.md`: how every sub job ended, and the last text of each.
 6. A sub job shows its parent's request on its page and gives it to its agents, fenced as in the parent. The request is
    never copied into the sub job's own text, which is not fenced.
-7. A pipe with only human steps does not take `MERGED`: it makes nothing to merge.
+7. A step of the type `jobs` opens the sub jobs listed under `open`, each with a `title` and optionally `text`, `team`,
+   `pipe` and `shows` (a file of the parent to give it, fenced for agents). A worker does it, with no agent. It ends
+   with `PASS` when all are `done`, and with `FAIL` when all have ended and one was not: the pipe says what that means,
+   so here the parent does not stay paused. A step visited again opens a new set.
+8. While a `jobs` step waits, "Continue" is refused, because anyone who sees the job may press it. Who may answer the
+   step can end it early with `PASS` or `FAIL`, and the history says who did.
+9. A pipe with only human steps does not take `MERGED`: it makes nothing to merge.
 
 ## Consequences
 
@@ -28,7 +34,9 @@ one other job at a time, nothing linked the two, and what the other team wrote d
 - Who sees only the parent reads the titles, states and results of its sub jobs, but cannot open them.
 - A maintainer of the project may answer a sub job given to another team, and anyone who sees it may assign it
   elsewhere: the history says who answered, and nothing makes it be that team.
-- A parent that ends early leaves its open sub jobs running: there is no way to cancel a job.
+- A `jobs` step whose team or pipe is not there parks the job with a note, as a missing agent does. A pipe that names a
+  missing pipe, or one that opens jobs itself, does not load.
+- A parent that ends early, or whose `jobs` step is ended early, leaves its open sub jobs running: there is no way to cancel a job.
 
 ## Alternatives
 
