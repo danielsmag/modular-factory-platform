@@ -26,7 +26,8 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | `GET /api/v1/jobs/{id}/runs/{run}/stream` | the same as server-sent events that go on while the run does (`event`, `run`, `end`; the browser's `Last-Event-ID` resumes). 503 when the API cannot listen to the database: ask for the events instead |
 | `GET /api/v1/jobs/{id}/files/{name}` | the newest file of that name, such as `intake.md`, as text |
 | `POST /api/v1/jobs/{id}/outcome` | body `{"step", "outcome", "text"?, "by"?}`: answers a human step, or reports any step's outcome by hand. 409 when the job has moved on from `step`, or the step takes no such outcome. `text` is saved as `<step>.md` |
-| `GET /api/v1/docs` | the interactive OpenAPI page |
+| `GET /api/v1/docs` | the Swagger UI page. **Authorize** takes an API token, and `mfactory` as the write header |
+| `GET /api/v1/openapi.json` | the OpenAPI schema |
 | `POST /mcp` | the MCP tools over streamable HTTP; see `packages/mcp/README.md` |
 
 With sign-in on, a script sends an API token, made on the Account page, as `Authorization: Bearer <token>`, in place of
