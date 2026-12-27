@@ -11,9 +11,10 @@ they hold is theirs to see whatever its project, and it alone of that project. E
 from.
 
 ``PUT /jobs/{id}/assignee`` assigns a job to a user or a team, or to nobody. ``PUT /jobs/{id}/waiting`` makes it
-wait for one, with a reason, and ``POST /jobs/{id}/continue`` ends the wait. Anyone who sees the job may do all
-three. A user must see the project or be in a team the job is with; any team may be named. While a job waits, no
-worker claims it and no outcome is taken.
+wait for one, with a reason, or for another job that who asks sees, and ``POST /jobs/{id}/continue`` ends the wait.
+Anyone who sees the job may do all three. A user must see the project or be in a team the job is with; any team may
+be named. While a job waits, no worker claims it and no outcome is taken. A wait for a job ends by itself when that
+job is ``done``, and needs no sign-in.
 
 ``POST /jobs/{id}/outcome`` both answers a human step and reports any other step's outcome by hand, such as
 a ``checks`` step no worker runs yet. It names the step it answers, so an answer sent from a page that is out
@@ -50,6 +51,8 @@ from mfactory_core.jobs import (
     JobStoreError,
     Run,
     TraceEvent,
+    job_holder,
+    waited_job,
 )
 from mfactory_core.pipes.model import PipeError, PipeNotFoundError
 from mfactory_core.users import Desks, Team, User, UserStoreError, Viewer, holder_team, team_holder
@@ -79,7 +82,10 @@ class Assignment(BaseModel):
 
 
 class Wait(Assignment):
-    reason: str
+    job: int | None = None
+    """Another job's id, in place of ``username`` and ``team``."""
+    reason: str = ""
+    """Needed for a user or a team."""
 
 
 class Continue(BaseModel):
@@ -149,11 +155,24 @@ def jobs_router(
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e)) from None
 
     def shown(job: Job, viewer: Viewer, names: dict[str, str]) -> dict[str, Any]:
-        """The names beside the ids of who holds a job."""
+        """The names beside the ids of who holds a job, and the job it waits for."""
+        waiting_name: str = names.get(job.waiting_for, job.waiting_for)
+        waiting_job: int | None = None
+        waiting_status: str | None = None
+        target: int | None = waited_job(job.waiting_for)
+        if target is not None:
+            other: Job = jobs.get(target)
+            waiting_status = other.status
+            if viewer.sees_job(other):
+                waiting_name, waiting_job = f"{other.project} #{other.number}", other.id
+            else:
+                waiting_name = "another job"
         return {
             "team": viewer.team_of(job.project),
             "assignee_name": names.get(job.assignee, job.assignee),
-            "waiting_name": names.get(job.waiting_for, job.waiting_for),
+            "waiting_name": waiting_name,
+            "waiting_job": waiting_job,
+            "waiting_status": waiting_status,
             "waiting_by_name": names.get(job.waiting_by, job.waiting_by),
             "mine": viewer.holds(job),
         }
@@ -348,19 +367,27 @@ def jobs_router(
 
     @router.put("/jobs/{job_id}/waiting", dependencies=write)
     def make_job_wait(job_id: int, body: Wait, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
-        user: User = signed_in(viewer)
         try:
             job: Job = visible(job_id, viewer)
-            return detail(jobs.wait(job_id, holder(job, body), body.reason, user.username), viewer)
+            if body.job is None:
+                username: str = signed_in(viewer).username
+                return detail(jobs.wait(job_id, holder(job, body), body.reason, username), viewer)
+            if body.username or body.team:
+                raise HTTPException(status.HTTP_409_CONFLICT, "name a user, a team or a job, not several")
+            visible(body.job, viewer)  # one who asks does not see is not there to wait for
+            by: str = viewer.user.username if viewer.user else ""
+            return detail(jobs.wait(job_id, job_holder(body.job), body.reason, by), viewer)
         except (JobError, PipeError) as e:
             raise refused(e) from None
 
     @router.post("/jobs/{job_id}/continue", dependencies=write)
     def continue_job(job_id: int, body: Continue, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
-        user: User = signed_in(viewer)
         try:
-            visible(job_id, viewer)
-            note: str = f"{user.name}: {body.text.strip()}" if body.text.strip() else ""
+            job: Job = visible(job_id, viewer)
+            if waited_job(job.waiting_for) is None:
+                signed_in(viewer)
+            text: str = body.text.strip()
+            note: str = f"{viewer.user.name}: {text}" if text and viewer.user else text
             return detail(jobs.resume(job_id, note), viewer)
         except (JobError, PipeError) as e:
             raise refused(e) from None

@@ -26,6 +26,8 @@ from mfactory_core.jobs.model import (
     OutcomeError,
     Outgoing,
     Ticket,
+    job_holder,
+    waited_job,
 )
 from mfactory_core.jobs.service import JobService
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, PostgresJobStore, job_store_state
@@ -85,10 +87,12 @@ __all__ = [
     "clip",
     "escalate",
     "input_text",
+    "job_holder",
     "job_store_state",
     "latest_files",
     "move",
     "outcomes",
     "pr_closed",
     "start",
+    "waited_job",
 ]

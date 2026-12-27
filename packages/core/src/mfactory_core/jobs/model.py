@@ -18,6 +18,19 @@ type JobStatus = Literal["running", "waiting", "done", "rejected", "failed"]
 type IssueSource = Literal["github", "jira"]
 """The tracker a job's issue or ticket is in."""
 
+JOB_HOLDER: Final = "job:"
+"""``waiting_for`` of a job that waits for another job: this and that job's id. No username has a colon."""
+
+
+def job_holder(job_id: int) -> str:
+    return f"{JOB_HOLDER}{job_id}"
+
+
+def waited_job(holder: str) -> int | None:
+    """The id of the job ``holder`` names, None when it names a user, a team or nobody."""
+    return int(holder.removeprefix(JOB_HOLDER)) if holder.startswith(JOB_HOLDER) else None
+
+
 OPEN_STATUSES: Final[frozenset[str]] = frozenset({"running", "waiting"})
 DECISIONS: Final[tuple[str, ...]] = ("APPROVE", "REJECT")
 """The outcomes by which a person approves or turns down what a job made."""
@@ -143,8 +156,9 @@ class Job:
     """Who the job is assigned to: a username, ``team:<slug>``, or "" for nobody. Set by ``JobStore.assign``,
     never by a move."""
     waiting_for: str = ""
-    """Who the job waits for, written as ``assignee`` is, "" for nobody. While it is set no worker claims the job and
-    no answer moves it. Set by ``JobStore.wait``, and cleared by ``JobStore.resume`` or the job's end."""
+    """Who the job waits for, written as ``assignee`` is, or ``job:<id>`` for another job, "" for nobody. While it is
+    set no worker claims the job and no answer moves it. Set by ``JobStore.wait``, and cleared by ``JobStore.resume``,
+    the job's end, or the end of the job it waits for in ``done``."""
     waiting_reason: str = ""
     waiting_by: str = ""
     """The username of who made it wait."""

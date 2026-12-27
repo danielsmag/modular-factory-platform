@@ -34,6 +34,7 @@ from mfactory_core.errors import DatabaseError
 from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
 from mfactory_core.jobs.model import (
+    OPEN_STATUSES,
     Asked,
     HistoryEntry,
     IssueRef,
@@ -43,6 +44,8 @@ from mfactory_core.jobs.model import (
     JobError,
     JobFile,
     Outgoing,
+    job_holder,
+    waited_job,
 )
 from mfactory_core.jobs.trace import PostgresTraceStore, TraceStore
 from mfactory_core.usage import TokenUsage
@@ -100,7 +103,10 @@ class JobStore(Protocol):
         ...
 
     def wait(self, job_id: int, holder: str, reason: str, by: str, at: datetime) -> None:
-        """Make the job wait for the user or team. Not a move, as ``assign`` is not."""
+        """Make the job wait for the user, team or job (``job:<id>``). Not a move, as ``assign`` is not.
+
+        Raises JobConflictError, and stores nothing, for a job waited for that has finished meanwhile.
+        """
         ...
 
     def resume(self, job_id: int, files: Sequence[JobFile] = ()) -> None:
@@ -111,7 +117,8 @@ class JobStore(Protocol):
         """Store a move and the files written with it, if nobody saved the job since ``job.version`` was read.
 
         Returns the job with its new version. Raises JobConflictError, and stores nothing, when someone did.
-        A job from an issue that is now at a human step, or has ended, also gets its comment in the outbox.
+        A job from an issue that is now at a human step, or has ended, also gets its comment in the outbox. A job that
+        is now ``done`` ends the wait of every job that waits for it.
         """
         ...
 
@@ -398,6 +405,12 @@ class PostgresJobStore:
 
     def wait(self, job_id: int, holder: str, reason: str, by: str, at: datetime) -> None:
         with self._db() as db:
+            target: int | None = waited_job(holder)
+            if target is not None:
+                # Held until the commit, so the job cannot end between this check and the wait being stored.
+                row = db.execute(f"SELECT status FROM {JOBS_TABLE} WHERE id = %s FOR SHARE", (target,)).fetchone()
+                if row is None or row[0] not in OPEN_STATUSES:
+                    raise JobConflictError(f"job {target} has finished meanwhile: there is nothing to wait for")
             db.execute(
                 f"""UPDATE {JOBS_TABLE} SET waiting_for = %s, waiting_reason = %s, waiting_by = %s,
                 waiting_since = %s WHERE id = %s""",
@@ -438,6 +451,11 @@ class PostgresJobStore:
             if row is None:
                 raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
             _write(db, job.id, files)
+            if job.status == "done":  # who waited for this job goes on, at once
+                db.execute(
+                    f"UPDATE {JOBS_TABLE} SET {_NOT_WAITING}, run_after = now() WHERE waiting_for = %s",
+                    (job_holder(job.id),),
+                )
             moved: Job = replace(job, version=row[0], working=False)  # a move releases the claim
             if not moved.open:  # a job that ended waits for nobody
                 moved = replace(moved, waiting_for="", waiting_reason="", waiting_by="", waiting_since=None)
