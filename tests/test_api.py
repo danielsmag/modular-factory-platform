@@ -575,3 +575,47 @@ def test_a_job_that_waits_for_another_job_goes_on_when_that_one_is_done(tmp_path
     assert client.get("/api/v1/jobs/2").json()["status"] == "done"
     assert client.get("/api/v1/jobs/1").json()["waiting_for"] == ""
 
+
+def test_a_job_waits_for_its_sub_jobs_and_gets_what_they_wrote(tmp_path: Path) -> None:
+    users = MemoryUserStore()
+    dana = users.create("dana", "Dana", hash_password("s3cret-pw"))
+    omer = users.create("omer", "Omer", hash_password("s3cret-pw"))
+    web = users.create_team("web", "Web")
+    devops = users.create_team("devops", "DevOps")
+    assert dana is not None and omer is not None and web is not None and devops is not None
+    assert users.create_team("ciso", "CISO") is not None
+    users.set_member(web.id, dana.id, admin=False)
+    users.set_member(devops.id, omer.id, admin=False)
+    container = Container(env={})
+    container.user_store.override(providers.Object(UserStoreState(users)))
+    container.job_store.override(providers.Object(JobStoreState(MemoryJobStore())))
+    container.source.override(providers.Object(TeamSource(tmp_path)))
+
+    def signed_in(username: str) -> TestClient:
+        client = TestClient(container.app(), base_url="http://127.0.0.1", headers={"X-Requested-By": "mfactory"})
+        body: dict[str, str] = {"username": username, "password": "s3cret-pw"}
+        assert client.post("/api/v1/auth/login", json=body).status_code == 200
+        return client
+
+    author, ops = signed_in("dana"), signed_in("omer")
+    request: dict[str, str] = {"project": "shop", "title": "New checkout", "text": "Take cards"}
+    assert author.post("/api/v1/jobs", json=request).status_code == 201
+    for title, team in (("DNS", "devops"), ("Security review", "ciso")):
+        opened = author.post("/api/v1/jobs/1/sub-jobs", json={"title": title, "team": team})
+        assert opened.status_code == 201
+    assert (opened.json()["waiting_for"], opened.json()["waiting_name"]) == ("jobs:", "#2 DNS, #3 Security review")
+
+    # The team sees its sub job and the request it is for, not the parent; and a sub job opens none.
+    mine = ops.get("/api/v1/jobs/2").json()
+    assert (mine["parent"]["id"], mine["parent"]["text"], mine["outcomes"]) == (None, "Take cards", ["DONE", "REJECT"])
+    assert ops.get("/api/v1/jobs/1").status_code == 404
+    assert ops.post("/api/v1/jobs/2/sub-jobs", json={"title": "More"}).status_code == 409
+    assert author.put("/api/v1/jobs/3/waiting", json={"job": 1}).status_code == 409  # neither would go on
+
+    done: dict[str, str] = {"step": "answer", "outcome": "DONE"}
+    assert ops.post("/api/v1/jobs/2/outcome", json=done | {"text": "TTL 300"}).status_code == 200
+    assert author.get("/api/v1/jobs/1").json()["waiting_name"] == "#3 Security review"
+    assert author.post("/api/v1/jobs/3/outcome", json=done | {"text": "No findings"}).status_code == 200
+    assert author.get("/api/v1/jobs/1").json()["waiting_for"] == ""
+    written: str = author.get("/api/v1/jobs/1/files/sub-jobs.md").text
+    assert "TTL 300" in written and "No findings" in written

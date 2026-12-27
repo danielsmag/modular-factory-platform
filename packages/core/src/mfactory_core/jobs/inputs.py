@@ -57,9 +57,12 @@ def _written(file: JobFile, by: dict[str, HistoryEntry]) -> str:
     )
 
 
-def input_text(job: Job, files: Iterable[JobFile]) -> str:
-    """The job's request as Markdown, then each earlier step's newest file under its name."""
+def input_text(job: Job, files: Iterable[JobFile], parent: Job | None = None) -> str:
+    """The job's request as Markdown, then each earlier step's newest file under its name. A sub job's is followed by
+    its ``parent``'s request, fenced as the parent's own agents are given it."""
     parts: list[str] = _request(job)
+    if parent is not None:
+        parts += ["## The request of the job this one is part of", *_request(parent)]
     earlier: list[JobFile] = latest_files(files)
     if earlier:
         by: dict[str, HistoryEntry] = {h.step: h for h in job.history if not h.skipped}  # the latest move of each step
