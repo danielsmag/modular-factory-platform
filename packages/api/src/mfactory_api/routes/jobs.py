@@ -5,7 +5,8 @@ use the pipe the job started with. Every move goes through ``mfactory_core.jobs.
 MCP tools' do; ``JobService`` is what they share.
 
 ``GET /jobs?desk=<id>`` is only the jobs of that job desk's projects (see ``desks.py``), and ``?assignee=me`` only
-those assigned to who asks, on every desk or off them.
+those assigned to who asks, on every desk or off them. Each row names its pipe as it was by ``pipe_digest``, and
+``pipes`` gives the steps of each, which is what the desk's view by steps draws its columns from.
 
 ``PUT /jobs/{id}/assignee`` assigns a job to a user who sees its project, or to nobody. Anyone who sees the job may.
 
@@ -175,18 +176,23 @@ def jobs_router(
                 raise HTTPException(status.HTTP_409_CONFLICT, "nothing is assigned: sign-in is off")
             assignee = viewer.user.username
         if jobs.error is not None:
-            return {"jobs": [], "error": jobs.error}
+            return {"jobs": [], "pipes": {}, "error": jobs.error}
         try:
             found: list[Job] = jobs.jobs(project, status, limit, only, assignee)
             names: dict[str, str] = viewers.names()
             rows: list[dict[str, Any]] = [
                 jobs.summary(job)
-                | {"team": viewer.team_of(job.project), "assignee_name": names.get(job.assignee, job.assignee)}
+                | {
+                    "team": viewer.team_of(job.project),
+                    "assignee_name": names.get(job.assignee, job.assignee),
+                    "pipe_digest": job.pipe_digest,
+                }
                 for job in found
             ]
-            return {"jobs": rows, "error": None}
+            pipes: dict[str, list[str]] = {job.pipe_digest: jobs.steps(job) for job in found}
+            return {"jobs": rows, "pipes": pipes, "error": None}
         except JobStoreError as e:
-            return {"jobs": [], "error": str(e)}
+            return {"jobs": [], "pipes": {}, "error": str(e)}
 
     @router.get("/jobs/{job_id}")
     def show_job(job_id: int, response: Response, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:

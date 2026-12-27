@@ -327,6 +327,8 @@ def test_jobs_are_created_and_moved_through_the_api(tmp_path: Path) -> None:
 
     listed = client.get("/api/v1/jobs", params={"status": "waiting"}).json()
     assert [(j["id"], j["step"]) for j in listed["jobs"]] == [(1, "ask-author")]
+    steps: list[str] = listed["pipes"][listed["jobs"][0]["pipe_digest"]]  # without debug, which is switched off
+    assert steps[:2] == ["intake", "ask-author"] and "build" in steps and "debug" not in steps
     shown = client.get("/api/v1/jobs/1").json()
     assert [(e["step"], e["outcome"], e["by"]) for e in shown["history"]] == [("intake", "NEEDS-INFO", None)]
     assert TestClient(build_app({}), base_url="http://127.0.0.1").get("/api/v1/jobs").json()["error"] == (

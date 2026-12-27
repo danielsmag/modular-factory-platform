@@ -58,6 +58,8 @@ export type Job = {
   decided: Decision | null;
   created_at: string;
   finished_at: string | null;
+  /** Which version of its pipe the job runs: a key of `Listing.pipes`. */
+  pipe_digest: string;
 };
 export type Decision = { outcome: string; step: string; by: string; by_name: string };
 
@@ -105,7 +107,6 @@ export type JobDetail = Job & {
   /** Who the job may be assigned to. Empty with sign-in off. */
   assignable: { username: string; name: string }[];
   text: string;
-  pipe_digest: string;
   version: number;
   taken: Record<string, number>;
   history: HistoryEntry[];
@@ -122,7 +123,8 @@ export type JobDetail = Job & {
   files: { name: string; step: string; at: string }[];
   graph: Graph;
 };
-export type Listing = { jobs: Job[]; error: string | null };
+/** `pipes` is, for each `pipe_digest` in the list, the names of the pipe's steps that are switched on, in order. */
+export type Listing = { jobs: Job[]; pipes: Record<string, string[]>; error: string | null };
 export type ProjectChoice = { name: string; pipes: string[]; default: string | null; problem: string | null };
 
 const slots = createSlots();

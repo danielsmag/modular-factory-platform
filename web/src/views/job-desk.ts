@@ -1,14 +1,18 @@
-// Job desk, the home page: jobs as cards on a board, in a column by their status.
+// Job desk, the home page: jobs as cards on a board, in a column by their status or by their step.
 //
 // A desk is some projects a user is on (see desks.ts); the organization's admin also has "All jobs", and everyone
 // signed in has "Assigned to me", which is their jobs from every desk. The address says which is open
 // (#/overview/<id>, /all or /mine), and the browser remembers the last one. Who manages a desk adds and removes its
 // users here.
 //
+// By step, the columns are the steps of the pipes in view, merged by name, then Done and Stopped. Any column can be
+// reduced to a strip and expanded again; until the reader chooses, only a step with no jobs is a strip.
+//
 // Nothing is dragged: a worker or a person's answer moves a job, and the card moves at the next refresh. A dot says
 // what a job is doing, and only the dot of a job a worker holds right now blinks.
 //
-// What the reader chose (search, filters, the open menu) is kept here, so a redraw keeps it.
+// What the reader chose (search, filters, the open menu) is kept here, so a redraw keeps it. The view and the sizes of
+// the columns are kept in the browser too.
 import { el, svg } from "../lib/dom";
 import { ago, plural, when } from "../lib/format";
 import type { User } from "../lib/session";
@@ -35,6 +39,8 @@ const MINE: Choice = { key: "mine", name: "Assigned to me", desk: null };
 /** The assignee filter's value for a job nobody has. No username starts with a dash. */
 const NOBODY = "-";
 const DESK_KEY = "mfactory.desk";
+const VIEW_KEY = "mfactory.desk.view";
+const SIZES_KEY = "mfactory.desk.sizes";
 
 /** One way a column's cards differ, offered in its filter menu. */
 type Group = { label: string; of: (job: Job) => string };
@@ -45,6 +51,8 @@ type Column = {
   groups: Group[];
   /** A column of finished jobs: the latest to finish first, and only some of them until asked. */
   finished?: boolean;
+  /** A column of one step of the pipes, which its cards then need not name. */
+  step?: boolean;
 };
 
 const PAGE = 10;
@@ -85,6 +93,39 @@ const COLUMNS: Column[] = [
   },
 ];
 
+// ---- the columns of the steps ----
+const isOpen = (job: Job): boolean => job.status === "running" || job.status === "waiting";
+
+/**
+ * The steps of the pipes of the open jobs, in one order; with none open, those of the newest job's pipe. The pipe with
+ * the most open jobs sets the order, and a step only another has goes right after the step before it there.
+ */
+function stepOrder(jobs: Job[], pipes: Record<string, string[]>): string[] {
+  const open = jobs.filter(isOpen);
+  const counts = new Map<string, number>();
+  for (const job of open.length ? open : jobs.slice(0, 1)) counts.set(job.pipe_digest, (counts.get(job.pipe_digest) ?? 0) + 1);
+  const order: string[] = [];
+  for (const [digest] of [...counts].sort((a, b) => b[1] - a[1])) {
+    let at = 0;
+    for (const step of pipes[digest] ?? []) {
+      const have = order.indexOf(step);
+      if (have >= 0) at = have + 1;
+      else order.splice(at++, 0, step);
+    }
+  }
+  // No open job is ever left without a column.
+  for (const job of open) if (!order.includes(job.step)) order.push(job.step);
+  return order;
+}
+
+function columnsFor(view: View, jobs: Job[], pipes: Record<string, string[]>): Column[] {
+  if (view === "status") return COLUMNS;
+  const steps: Column[] = stepOrder(jobs, pipes).map((name) => ({
+    id: `step:${name}`, title: name, holds: (job) => isOpen(job) && job.step === name, groups: [byState], step: true,
+  }));
+  return [...steps, ...COLUMNS.filter((column) => column.finished)];
+}
+
 // ---- what the reader chose ----
 const top = { query: "", team: "", project: "", pipe: "", tracker: "", assignee: "" };
 /** The desk whose users are shown, by its key. */
@@ -94,6 +135,45 @@ const ticked = new Map<string, Map<string, Set<string>>>();
 const more = new Set<string>();
 let openMenu = "";
 let listening = false;
+
+function stored(key: string): string {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function store(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // the choice then lasts only as long as the page
+  }
+}
+
+type View = "status" | "steps";
+let view: View = stored(VIEW_KEY) === "steps" ? "steps" : "status";
+
+/** A column drawn as a strip, or in full. Only what the reader chose against what it would be by itself is kept. */
+type Size = "narrow" | "wide";
+
+function storedSizes(): Map<string, Size> {
+  try {
+    return new Map(Object.entries(JSON.parse(stored(SIZES_KEY) || "{}") as Record<string, Size>));
+  } catch {
+    return new Map();
+  }
+}
+
+const sizes = storedSizes();
+
+function resize(column: string, to: Size, itself: Size): void {
+  if (to === itself) sizes.delete(column);
+  else sizes.set(column, to);
+  store(SIZES_KEY, JSON.stringify(Object.fromEntries(sizes)));
+  openMenu = "";
+}
 
 const chosen = (column: string, group: string): Set<string> => ticked.get(column)?.get(group) ?? new Set();
 
@@ -144,8 +224,10 @@ function lineIcon(path: string, cls: string): SVGElement {
 const dot = (kind: string): HTMLElement => el("i", { class: `desk-dot ${kind}`, "aria-hidden": "true" });
 
 // ---- a card ----
-function card(job: Job): HTMLElement {
+function card(job: Job, inStep: boolean): HTMLElement {
   const now = state(job);
+  // A finished job's step only repeats its status, and a column of a step already says which.
+  const step = inStep || job.step === job.status ? "" : ` · ${job.step}`;
   const href = jobHref(job.id);
   return el("article", {
     class: "desk-card",
@@ -157,7 +239,7 @@ function card(job: Job): HTMLElement {
       el("span", { text: jobLabel(job) }),
       el("span", { title: when(job.finished_at ?? job.created_at), text: ago(job.finished_at ?? job.created_at) })),
     el("a", { class: "desk-card-title", href, "data-focus": `desk:job:${job.id}`, text: job.title }),
-    el("div", { class: "desk-state" }, dot(DOT[now]), job.step === job.status ? now : `${now} · ${job.step}`),  // a finished job's step only repeats its status
+    el("div", { class: "desk-state" }, dot(DOT[now]), `${now}${step}`),
     job.note ? el("p", { class: "desk-note", text: job.note }) : null,
     job.assignee || job.team || job.decided ? el("div", { class: "desk-people" },
       job.assignee ? el("span", { class: "chip assignee", title: "Assignee", text: job.assignee_name }) : null,
@@ -192,7 +274,25 @@ function menu(column: Column, jobs: Job[], rerender: () => void): HTMLElement | 
         el("span", { class: "desk-n", text: String(jobs.filter((job) => group.of(job) === value).length) }))))));
 }
 
-function columnNode(column: Column, jobs: Job[], rerender: () => void): HTMLElement {
+const columnDot = (column: Column): HTMLElement | null => (column.step ? null : dot(column.id));
+
+/** A reduced column: all of it is one button, which says what it holds. */
+function strip(column: Column, count: string, expand: () => void): HTMLElement {
+  const mark = columnDot(column);
+  return el("section", { class: "desk-col narrow", "aria-label": column.title },
+    quietButton({
+      class: "desk-strip", title: `Expand ${column.title}`, "aria-expanded": "false",
+      "aria-label": `Expand ${column.title}, ${count} ${count === "1" ? "job" : "jobs"}`,
+      "data-focus": `desk:size:${column.id}`, onclick: expand,
+    },
+      lineIcon("M6 4l4 4-4 4", "desk-size-ico"),
+      ...(mark ? [mark] : []),
+      el("span", { class: "desk-n", text: count }),
+      el("span", { class: "desk-strip-name", text: column.title })));
+}
+
+/** `itself` is the size the column would have had the reader not chosen one. */
+function columnNode(column: Column, jobs: Job[], size: Size, itself: Size, rerender: () => void): HTMLElement {
   const mine = jobs.filter(column.holds);
   const at = (job: Job): number => new Date((column.finished && job.finished_at) || job.created_at).getTime();
   const shown = mine
@@ -203,13 +303,19 @@ function columnNode(column: Column, jobs: Job[], rerender: () => void): HTMLElem
     .sort((a, b) => at(b) - at(a));
   const rows = column.finished && !more.has(column.id) ? shown.slice(0, PAGE) : shown;
   const picked = ticks(column.id);
+  const count = picked.length ? `${shown.length} of ${mine.length}` : String(mine.length);
+  const turn = (to: Size) => (): void => {
+    resize(column.id, to, itself);
+    rerender();
+  };
+  if (size === "narrow") return strip(column, count, turn("wide"));
   const list = menu(column, mine, rerender);
   const open = list !== null && openMenu === column.id;
   return el("section", { class: "desk-col", "aria-label": column.title },
     el("div", { class: "desk-col-head" },
-      dot(column.id),
+      columnDot(column),
       el("h2", { text: column.title }),
-      el("span", { class: "desk-n", text: picked.length ? `${shown.length} of ${mine.length}` : String(mine.length) }),
+      el("span", { class: "desk-n", text: count }),
       list ? quietButton({
         class: `desk-filter${picked.length ? " on" : ""}`, title: "Filter",
         "aria-label": `Filter ${column.title}${picked.length ? ", active" : ""}`,
@@ -218,7 +324,11 @@ function columnNode(column: Column, jobs: Job[], rerender: () => void): HTMLElem
           openMenu = open ? "" : column.id;
           rerender();
         },
-      }, lineIcon("M2 4.5h12M4.5 8h7M7 11.5h2", "desk-filter-ico")) : null),
+      }, lineIcon("M2 4.5h12M4.5 8h7M7 11.5h2", "desk-filter-ico")) : null,
+      quietButton({
+        class: "desk-size", title: `Reduce ${column.title}`, "aria-label": `Reduce ${column.title}`, "aria-expanded": "true",
+        "data-focus": `desk:size:${column.id}`, onclick: turn("narrow"),
+      }, lineIcon("M10 4L6 8l4 4", "desk-size-ico"))),
     picked.length ? el("div", { class: "desk-picked" }, picked.map(({ group, value }) => quietButton({
       "aria-label": `Remove the filter ${value}`, "data-focus": `desk:picked:${column.id}:${value}`,
       onclick: () => {
@@ -227,7 +337,7 @@ function columnNode(column: Column, jobs: Job[], rerender: () => void): HTMLElem
       },
     }, `${value} ×`))) : null,
     open ? list : null,
-    rows.map(card),
+    rows.map((job) => card(job, !!column.step)),
     rows.length ? null : el("p", { class: "desk-empty", text: mine.length ? "Nothing matches." : "No jobs" }),
     rows.length < shown.length ? quietButton({
       class: "desk-more", "data-focus": `desk:more:${column.id}`,
@@ -241,18 +351,10 @@ function columnNode(column: Column, jobs: Job[], rerender: () => void): HTMLElem
 // ---- the desk ----
 let shownDesk = "";
 
-function remembered(): string {
-  try {
-    return localStorage.getItem(DESK_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
 /** The desk the address names, else the last one opened, else the first. */
 function chooseDesk(choices: Choice[]): Choice | null {
   const asked = location.hash.replace(/^#\/?/, "").split("/")[1] ?? "";
-  const found = [asked, remembered()].map((key) => choices.find((c) => c.key === key)).find(Boolean) ?? choices[0] ?? null;
+  const found = [asked, stored(DESK_KEY)].map((key) => choices.find((c) => c.key === key)).find(Boolean) ?? choices[0] ?? null;
   if (!found) return null;
   if (found.key !== shownDesk) {
     // What narrowed one desk's board means nothing on another.
@@ -260,11 +362,7 @@ function chooseDesk(choices: Choice[]): Choice | null {
     shownDesk = found.key;
     more.clear();
     openMenu = "";
-    try {
-      localStorage.setItem(DESK_KEY, found.key);
-    } catch {
-      // the choice is then only in the address
-    }
+    store(DESK_KEY, found.key);
   }
   return found;
 }
@@ -281,6 +379,22 @@ function deskPicker(choices: Choice[], chosen: Choice | null): HTMLElement | nul
 }
 
 // ---- the toolbar ----
+function viewSwitch(rerender: () => void): HTMLElement {
+  const tab = (id: View, text: string): HTMLElement => quietButton({
+    "aria-pressed": String(view === id), "data-focus": `desk:view:${id}`, text,
+    onclick: () => {
+      if (view === id) return;
+      view = id;
+      store(VIEW_KEY, id);
+      // What is ticked in one view's columns means nothing in the other's.
+      ticked.clear();
+      openMenu = "";
+      rerender();
+    },
+  });
+  return el("div", { class: "tabs", role: "group", "aria-label": "Columns by" }, tab("status", "Status"), tab("steps", "Steps"));
+}
+
 function clearFilters(): void {
   Object.assign(top, { query: "", team: "", project: "", pipe: "", tracker: "", assignee: "" });
   ticked.clear();
@@ -316,9 +430,10 @@ function assigneePick(jobs: Job[], me: string, rerender: () => void): HTMLElemen
 }
 
 /** `me` is null where the assignee is no choice: without sign-in, and on "Assigned to me". */
-function toolbar(jobs: Job[], me: string | null, rerender: () => void): HTMLElement {
-  const active = top.query !== "" || top.assignee !== "" || PICKS.some((pick) => top[pick.key]) || COLUMNS.some((c) => ticks(c.id).length);
+function toolbar(jobs: Job[], columns: Column[], me: string | null, rerender: () => void): HTMLElement {
+  const active = top.query !== "" || top.assignee !== "" || PICKS.some((pick) => top[pick.key]) || columns.some((c) => ticks(c.id).length);
   return el("div", { class: "desk-tools" },
+    viewSwitch(rerender),
     el("label", { class: "tbox-search" }, searchIcon(),
       el("input", {
         type: "search", class: "tbox-input", placeholder: "Search jobs", value: top.query, "aria-label": "Search jobs",
@@ -435,12 +550,21 @@ export function jobDesk(options: Options): HTMLElement[] {
   if (slot.state === "failed") return page(el("p", { class: "error", text: `Could not load jobs: ${slot.message}` }));
   const { error } = slot.data;
   const shown = jobs.filter(matches);
+  // Project and pipe say whose steps the board is of; the other filters only narrow the cards.
+  const scope = jobs.filter((job) => (!top.project || job.project === top.project) && (!top.pipe || job.pipe === top.pipe));
+  const columns = columnsFor(jobs.length ? view : "status", scope, slot.data.pipes);
+  const board = columns.map((column) => {
+    const itself: Size = column.step && !scope.some(column.holds) ? "narrow" : "wide";
+    const size = sizes.get(column.id) ?? itself;
+    return { size, node: columnNode(column, shown, size, itself, options.rerender) };
+  });
+  const widths = board.map(({ size }) => (size === "narrow" ? "36px" : "minmax(208px, 1fr)")).join(" ");
   return page(
     error ? el("div", { class: "banner bad", "aria-label": "Jobs database" },
       el("div", {}, el("strong", { text: "Jobs are not available" }), el("span", { text: ". They are kept in the platform database." })),
       el("div", { class: "mono wrap dim", text: error })) : null,
     chosen === MINE && choices.length === 1 ? note("You are on no job desk yet. An admin adds you to one.") : null,
     !error && !jobs.length ? note(chosen === MINE ? "Nothing is assigned to you." : chosen.desk ? "No jobs on this desk yet." : "No jobs yet. Make one with New job, or label an issue of a followed repository.") : null,
-    jobs.length ? toolbar(jobs, chosen === MINE ? null : options.user?.username ?? null, options.rerender) : null,
-    el("div", { class: "desk-board", "data-scroll-key": "desk" }, COLUMNS.map((column) => columnNode(column, shown, options.rerender))));
+    jobs.length ? toolbar(jobs, columns, chosen === MINE ? null : options.user?.username ?? null, options.rerender) : null,
+    el("div", { class: "desk-board", "data-scroll-key": "desk", style: `--desk-cols: ${widths}` }, board.map(({ node }) => node)));
 }
