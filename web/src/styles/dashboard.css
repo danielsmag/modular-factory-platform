@@ -1249,9 +1249,13 @@ a.btn { display: inline-block; text-decoration: none; }
 .banner.wait.job-blocked { grid-template-columns: minmax(0, 1fr) minmax(0, 280px) auto; }
 .banner.job-blocked .tbox-input { width: 100%; padding-left: 8px; }
 @media (max-width: 720px) { .banner.wait.job-blocked { grid-template-columns: minmax(0, 1fr); justify-items: start; } }
-.history .panel-title { padding: 12px 16px 4px; }
+.history .panel-title, .sub-jobs .panel-title { padding: 12px 16px 4px; }
 td.nowrap { white-space: nowrap; }
 .history table.jobs { min-width: 960px; }
+.sub-jobs, .sub-job-request { margin: 16px 0; }
+.sub-job-form .conn-actions { margin-top: 12px; }
+.sub-job-request summary { cursor: pointer; }
+.sub-job-request h3 { margin: 0 0 8px; }
 .history td.wrap { min-width: 220px; }
 table.jobs tbody tr.on { background: var(--nav-on); }
 table.jobs tbody tr.link:focus-visible { outline-offset: -2px; }

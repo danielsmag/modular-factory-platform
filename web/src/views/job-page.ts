@@ -5,9 +5,10 @@
 import { dagLegend, dagView } from "../lib/dag";
 import { el } from "../lib/dom";
 import { ago, between, plural, tokensShort, when } from "../lib/format";
+import { mdPreview } from "../lib/markdown-view";
 import { layoutClass, noPanel } from "../lib/side-panel";
 import { drawTraces } from "../lib/trace-view";
-import { byPerson, byText, ended, failure, field, issueLink, jobLabel, notice, prLink, statusPill, tokenTotal, whoText } from "./job-common";
+import { byPerson, byText, ended, failure, field, issueLink, jobLabel, notice, pill, prLink, STATUS, statusPill, tokenTotal, whoText } from "./job-common";
 import * as data from "./job-data";
 import type { Graph, JobDetail, Slot } from "./job-data";
 import { filesSidebarOpen, setFilesSidebarOpen } from "./job-files";
@@ -88,6 +89,8 @@ function historyPanel(job: JobDetail, visits: Visit[], panel: Panel | null): HTM
       : el("p", { class: "dim job-empty", text: "The job has not left its first step." }));
 }
 
+const parentLabel = (job: JobDetail): string => `${job.project} #${job.parent?.number}`;
+
 /** The job, and what it is doing now, in a line under its title. */
 function summaryLine(job: JobDetail, visits: Visit[]): HTMLElement {
   const issue = issueLink(job);
@@ -96,6 +99,7 @@ function summaryLine(job: JobDetail, visits: Visit[]): HTMLElement {
   return el("p", { class: "sub job-meta" },
     el("span", { class: "mono", text: jobLabel(job) }),
     job.team ? [" · team ", el("span", { class: "mono", text: job.team })] : null,
+    job.parent ? [" · part of ", job.parent.id === null ? el("span", { class: "mono", text: parentLabel(job) }) : el("a", { class: "mono", href: jobHref(job.parent.id), text: parentLabel(job) })] : null,
     " · pipe ", el("span", { class: "mono", text: job.pipe }),
     " · at ", el("span", { class: "mono", text: job.step }),
     " · ", job.finished_at ? `took ${between(job.created_at, job.finished_at)}` : ["running for ", liveSince(job.created_at)],
@@ -195,6 +199,102 @@ function waitForm(job: JobDetail, redraw: () => void): HTMLElement | null {
       } })));
 }
 
+function subDraft(job: JobDetail): typeof data.drafts.sub {
+  const draft = data.drafts.sub;
+  if (draft.jobId !== job.id) Object.assign(draft, { jobId: job.id, open: false, title: "", text: "", to: "", pipe: "" });
+  return draft;
+}
+
+/** A job takes sub jobs while it is open, is not one itself, and waits for nothing else. */
+const takesSubJobs = (job: JobDetail): boolean => open(job) && !job.parent && (!job.waiting_for || job.waiting_for === data.SUB_JOBS);
+
+function subJobButton(job: JobDetail, redraw: () => void): HTMLElement | null {
+  if (!takesSubJobs(job)) return null;
+  const draft = subDraft(job);
+  return el("button", { type: "button", class: "btn", "aria-expanded": String(draft.open), "data-focus": "job-sub", text: "Add sub job", onclick: () => {
+    draft.open = !draft.open;
+    redraw();
+  } });
+}
+
+/** The form that opens a sub job for a team or a person. */
+function subJobForm(job: JobDetail, redraw: () => void): HTMLElement | null {
+  const draft = subDraft(job);
+  if (!draft.open || !takesSubJobs(job)) return null;
+  const listed = data.projects();
+  const pipes = listed.state === "ready" ? data.choicesOf(listed.data).find((p) => p.name === job.project)?.pipes ?? [] : [];
+  const sending = data.pendingOf(`sub:${job.id}`)?.state === "sending";
+  const ready = (): boolean => !sending && draft.title.trim() !== "";
+  const send = el("button", { type: "button", class: "btn primary", disabled: !ready(), "data-focus": "job-sub-send", text: "Open sub job", onclick: async () => {
+    // Left open: a job that needs one team's answer often needs another's.
+    if (await data.openSubJob(job.id, draft)) Object.assign(draft, { title: "", text: "", to: "", pipe: "" });
+    redraw();
+  } });
+  return el("div", { class: "panel conn-form sub-job-form" },
+    el("h3", { text: "Add sub job" }),
+    el("p", { class: "sub", text: "This job waits until all its sub jobs are done. Who gets one also reads this job's request." }),
+    el("div", { class: "conn-grid" },
+      field("Title", el("input", {
+        type: "text", value: draft.title, maxlength: 200, "data-focus": "job-sub-title", placeholder: "Security review",
+        oninput: (ev: Event) => {
+          draft.title = (ev.target as HTMLInputElement).value;
+          send.disabled = !ready();
+        },
+      })),
+      canHold(job) ? field("Assign to", el("select", {
+        "data-focus": "job-sub-to",
+        onchange: (ev: Event) => {
+          draft.to = (ev.target as HTMLSelectElement).value;
+        },
+      }, el("option", { value: "", text: "Unassigned", selected: !draft.to }), holderOptions(job, draft.to, draft.to))) : null,
+      field("Pipe", el("select", {
+        "data-focus": "job-sub-pipe",
+        onchange: (ev: Event) => {
+          draft.pipe = (ev.target as HTMLSelectElement).value;
+        },
+      }, el("option", { value: "", text: "One answer (no agent)", selected: !draft.pipe }),
+      pipes.map((name) => el("option", { value: name, text: name, selected: draft.pipe === name }))),
+      "One answer: a person does it and answers DONE or REJECT.")),
+    field("What is needed", el("textarea", {
+      rows: 3, "data-focus": "job-sub-text",
+      oninput: (ev: Event) => {
+        draft.text = (ev.target as HTMLTextAreaElement).value;
+      },
+    }, draft.text)),
+    el("div", { class: "conn-actions" }, send,
+      el("button", { type: "button", class: "btn", text: "Close", onclick: () => {
+        draft.open = false;
+        redraw();
+      } })));
+}
+
+/** The job's sub jobs and how each stands. */
+function subJobsPanel(job: JobDetail): HTMLElement | null {
+  if (!job.sub_jobs.length) return null;
+  return el("div", { class: "panel flush sub-jobs" },
+    el("div", { class: "panel-title" }, el("h3", { text: "Sub jobs" }),
+      el("span", { class: "dim", text: `${job.sub_jobs.filter((s) => s.status === "done").length} of ${job.sub_jobs.length} done` })),
+    el("div", { class: "scroll" }, el("table", { class: "jobs" },
+      el("thead", {}, el("tr", {}, ["Job", "Title", "Assigned to", "Status", "Finished"].map((t) => el("th", { scope: "col", text: t })))),
+      el("tbody", {}, job.sub_jobs.map((s) => el("tr", {},
+        el("td", { class: "mono nowrap", text: `#${s.number}` }),
+        el("td", {}, s.id === null ? s.title : el("a", { href: jobHref(s.id), "data-focus": `sub:${s.id}`, text: s.title })),
+        el("td", { text: s.assignee_name || "Unassigned", class: s.assignee_name ? "" : "dim" }),
+        el("td", { class: "nowrap" }, pill(STATUS[s.status])),
+        el("td", { class: "dim nowrap", title: when(s.finished_at), text: s.finished_at ? ago(s.finished_at) : "" })))))));
+}
+
+/** What a sub job asks for, and under it the request its parent was made from, which who has only this job sees nowhere
+ * else. */
+function parentPanel(job: JobDetail): HTMLElement | null {
+  if (!job.parent) return null;
+  return el("div", { class: "panel sub-job-request" },
+    job.text.trim() ? [el("h3", { text: "What is needed" }), mdPreview(job.text, { focus: "sub-job-request", extra: "sp-md" })] : null,
+    el("details", { open: true },
+      el("summary", {}, el("strong", { text: `Part of ${parentLabel(job)}: ${job.parent.title}` })),
+      job.parent.text.trim() ? mdPreview(job.parent.text, { focus: "parent-request", extra: "sp-md" }) : el("p", { class: "dim", text: "No text." })));
+}
+
 /** What the job waits for and why, and the button that lets it go on. */
 function blockedBanner(job: JobDetail): HTMLElement | null {
   if (!job.waiting_for) return null;
@@ -254,6 +354,7 @@ export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, 
         el("div", { class: "job-actions" },
           assigneeSelect(job),
           waitButton(job, redraw),
+          subJobButton(job, redraw),
           filesSidebarOpen() ? null : el("button", { type: "button", class: "btn", "data-focus": "files-open", text: "Files", onclick: () => {
             setFilesSidebarOpen(true);
             redraw();
@@ -262,11 +363,15 @@ export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, 
             onclick: () => go(panel?.kind === "job" ? jobHref(job.id) : detailsHref(job.id), true) }))),
       failure(`assign:${job.id}`, "The job was not assigned"),
       failure(`wait:${job.id}`, "The job's wait was not changed"),
+      failure(`sub:${job.id}`, "The sub job was not opened"),
       blockedBanner(job),
       waitForm(job, redraw),
+      subJobForm(job, redraw),
       job.note ? el("div", { class: "notice", role: "status" }, el("strong", { text: job.status === "running" ? "Not moving: " : "Note: " }), job.note) : null,
       job.issue_note ? el("div", { class: "notice", role: "status" }, el("strong", { text: "Ticket not moved: " }), job.issue_note) : null,
       waitingBanner(job),
+      parentPanel(job),
+      subJobsPanel(job),
       graphPanel(job, visits, panel),
       historyPanel(job, visits, panel));
     return [el("div", { class: `${aside ? layoutClass() : "job-layout"}${aside ? " has-panel" : ""}` }, main, aside)];
