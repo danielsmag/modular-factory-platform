@@ -17,7 +17,7 @@ WRITE_HEADER = "mfactory"
 
 # These two put an "Authorize" button on the docs page and name both headers in the OpenAPI schema. They only read:
 # the functions below decide.
-_api_token = HTTPBearer(auto_error=False, scheme_name="API token", description="A token from Settings, Account.")
+api_token_scheme = HTTPBearer(auto_error=False, scheme_name="API token", description="A token from Settings, Account.")
 _write_header = APIKeyHeader(
     name="X-Requested-By",
     auto_error=False,
@@ -52,7 +52,7 @@ def signed_in(auth: Auth, request: Request) -> User:
 def require_user(auth: Auth | None) -> Callable[..., None]:
     """The dependency of a route that needs a user. ``auth`` is None when sign-in is off, and then anyone may ask."""
 
-    def check(request: Request, _: object = Security(_api_token)) -> None:
+    def check(request: Request, _: object = Security(api_token_scheme)) -> None:
         if auth is not None:
             request.state.user = signed_in(auth, request)
 

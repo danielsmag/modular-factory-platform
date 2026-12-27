@@ -6,10 +6,10 @@ The session is a cookie the page cannot read (``HttpOnly``) and the browser send
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, Security, status
 from pydantic import BaseModel
 
-from mfactory_api.routes.guards import require_write_header, session_cookie, signed_in
+from mfactory_api.routes.guards import api_token_scheme, require_write_header, session_cookie, signed_in
 from mfactory_core.users import Auth, SignInError, TooManyTriesError, User, UserStoreError
 
 
@@ -26,7 +26,7 @@ def auth_router(auth: Auth | None) -> APIRouter:
     router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
     write = [Depends(require_write_header)]
 
-    @router.get("/me")
+    @router.get("/me", dependencies=[Security(api_token_scheme)])
     def me(request: Request, response: Response) -> dict[str, Any]:
         response.headers["Cache-Control"] = "no-store"
         if auth is None:

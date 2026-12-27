@@ -76,8 +76,9 @@ def test_routes_serve_whatever_the_source_gives() -> None:
 
 def test_health(client: TestClient) -> None:
     assert client.get("/api/v1/health").json() == {"status": "ok", "version": "1.2.3"}
-    schemes = client.get("/api/v1/openapi.json").json()["components"]["securitySchemes"]
-    assert set(schemes) == {"API token", "Write header"}  # what the docs page's Authorize button asks for
+    schema = client.get("/api/v1/openapi.json").json()
+    assert set(schema["components"]["securitySchemes"]) == {"API token", "Write header"}  # the Authorize button's
+    assert schema["paths"]["/api/v1/auth/me"]["get"]["security"] == [{"API token": []}]  # so the page sends it
 
 
 def test_another_host_is_refused() -> None:
