@@ -27,6 +27,7 @@ from mfactory_agents.model import AgentError, AgentSpec
 from mfactory_agents.snapshot import agent_from_deployment
 from mfactory_agents.store import AgentStore, Deployment
 from mfactory_connections import ConnectionsError, ConnectionsState, ModelKeys, advice, needs_key
+from mfactory_core.errors import FactoryError
 from mfactory_core.jobs import (
     JOBS_STEP,
     WORKER_STEP_TYPES,
@@ -44,6 +45,7 @@ from mfactory_core.jobs import (
     outcomes,
 )
 from mfactory_core.jobs.picks import chosen_by, offer, read_pick
+from mfactory_core.jobs.proposals import Directory, ProposalError, approval_of, ask, check, read
 from mfactory_core.pipes.model import PipeError, Pipeline, Step
 from mfactory_core.pipes.resolve import pipeline_from_declaration
 from mfactory_core.pricing import PriceBook
@@ -109,6 +111,7 @@ class Worker:
     what each agent does (see ``trace_writer.py``); without it nothing is kept. ``prices`` works out the cost of a run's
     tokens (the built-in ones when not given). ``export`` is the optional OTLP copy of each run's trace (``otel.py``).
     ``jobs_step`` does the steps that open sub jobs; without it such a step waits.
+    ``directory`` is whom an agent may propose sub jobs to; without it none is asked to.
     """
 
     def __init__(
@@ -129,6 +132,7 @@ class Worker:
         prices: PriceBook | None = None,
         export: OtelExport | None = None,
         jobs_step: JobsStep | None = None,
+        directory: Callable[[], Directory] | None = None,
     ) -> None:
         self._name = name
         self._jobs = jobs
@@ -143,6 +147,7 @@ class Worker:
         self._prices = prices
         self._export = export
         self._jobs_step = jobs_step
+        self._directory = directory
         self._snapshots = snapshots
         self._settings: WorkerSettings = settings or WorkerSettings()
         self._clock = clock
@@ -190,7 +195,9 @@ class Worker:
             return self._park(job, f"{agent_name} {problem}")
 
         parent: Job | None = None if job.parent_id is None else self._jobs.get(job.parent_id)
-        text: str = input_text(job, self._jobs.files(job.id), parent, offer(pipeline, job.step))
+        others: Directory | None = self._others(job, pipeline)
+        task: str = ask(others) if others is not None else offer(pipeline, job.step)
+        text: str = input_text(job, self._jobs.files(job.id), parent, task)
         allowed: list[str] = outcomes(job, pipeline)
         trace: TraceWriter | None = self._open_trace(job, agent_name, agent)
         try:
@@ -205,6 +212,11 @@ class Worker:
         picks_for: Step | None = chosen_by(pipeline, job.step)
         if picks_for is not None and read_pick(executed.result.text, picks_for) is None:
             return self._fail(job, f"{agent_name} did not name sub jobs of the list on an `OPEN:` line", trace)
+        if others is not None:
+            try:
+                check(read(executed.result.text), others)
+            except ProposalError as e:
+                return self._fail(job, f"{agent_name} proposed sub jobs that cannot be opened: {e}", trace)
         now: datetime = self._clock()
         moved: Job = move(
             executed.job,
@@ -228,6 +240,16 @@ class Worker:
             raise
         self._end_trace(trace, "succeeded", outcome=executed.outcome)
         log.info("job %s: %s -> %s (%s)", job.id, job.step, moved.step, executed.outcome)
+
+    def _others(self, job: Job, pipeline: Pipeline) -> Directory | None:
+        """Whom the agent at the job's step may propose sub jobs to. None when it is not one that may."""
+        if self._directory is None or job.parent_id is not None or approval_of(pipeline, job.step) is None:
+            return None
+        try:
+            return self._directory().without(job.project)
+        except FactoryError as e:  # the step does not need it: the agent proposes nothing this time
+            log.warning("job %s: cannot read the projects and teams, so no sub jobs are proposed: %s", job.id, e)
+            return None
 
     def _sub_jobs(self, job: Job, pipeline: Pipeline) -> None:
         if self._jobs_step is None:

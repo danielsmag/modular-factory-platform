@@ -89,7 +89,7 @@ function historyPanel(job: JobDetail, visits: Visit[], panel: Panel | null): HTM
       : el("p", { class: "dim job-empty", text: "The job has not left its first step." }));
 }
 
-const parentLabel = (job: JobDetail): string => `${job.project} #${job.parent?.number}`;
+const parentLabel = (job: JobDetail): string => `${job.parent?.project} #${job.parent?.number}`;
 
 /** The job, and what it is doing now, in a line under its title. */
 function summaryLine(job: JobDetail, visits: Visit[]): HTMLElement {
@@ -278,7 +278,7 @@ function subJobsPanel(job: JobDetail): HTMLElement | null {
     el("div", { class: "scroll" }, el("table", { class: "jobs" },
       el("thead", {}, el("tr", {}, ["Job", "Title", "Assigned to", "Status", "Finished"].map((t) => el("th", { scope: "col", text: t })))),
       el("tbody", {}, job.sub_jobs.map((s) => el("tr", {},
-        el("td", { class: "mono nowrap", text: `#${s.number}` }),
+        el("td", { class: "mono nowrap", text: s.project === job.project ? `#${s.number}` : `${s.project} #${s.number}` }),
         el("td", {}, s.id === null ? s.title : el("a", { href: jobHref(s.id), "data-focus": `sub:${s.id}`, text: s.title })),
         el("td", { text: s.assignee_name || "Unassigned", class: s.assignee_name ? "" : "dim" }),
         el("td", { class: "nowrap" }, pill(STATUS[s.status])),

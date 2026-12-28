@@ -9,8 +9,8 @@ import re
 from collections.abc import Collection, Iterable
 from typing import Any, Final
 
-from mfactory_core.jobs.inputs import latest_files
-from mfactory_core.jobs.model import JOBS_STEP, HistoryEntry, Job, JobFile
+from mfactory_core.jobs.inputs import last_written
+from mfactory_core.jobs.model import JOBS_STEP, Job, JobFile
 from mfactory_core.pipes.model import Pipeline, Step, entry_name
 
 _OPEN_LINE: Final = re.compile(r"^OPEN:(.*)$")
@@ -65,10 +65,8 @@ def picked(job: Job, jobs: Step, files: Iterable[JobFile]) -> list[dict[str, Any
     chooser: str | None = jobs.options.get("choose")
     if chooser is None:
         return entries
-    move: HistoryEntry | None = next((h for h in reversed(job.history) if h.step == chooser), None)
-    file: JobFile | None = next((f for f in latest_files(files) if f.name == f"{chooser}.md"), None)
-    # A file older than the step's last move is an earlier visit's: this time the step wrote nothing.
-    if move is None or move.skipped or file is None or file.at < move.at:
+    file: JobFile | None = last_written(job, chooser, files)
+    if file is None:
         return entries
     names: Collection[str] | None = read_pick(file.body, jobs)
     return entries if names is None else [e for e in entries if e.get("always") or entry_name(e) in names]

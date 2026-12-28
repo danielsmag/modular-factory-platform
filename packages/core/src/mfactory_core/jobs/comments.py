@@ -24,9 +24,10 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Final
 
-from mfactory_core.jobs.engine import outcomes
-from mfactory_core.jobs.inputs import latest_files
+from mfactory_core.jobs.engine import outcomes, waits_for_author, waits_for_maintainer
+from mfactory_core.jobs.inputs import latest_files, without_proposal
 from mfactory_core.jobs.model import HistoryEntry, IssueRef, IssueSource, Job, JobFile, Outgoing
+from mfactory_core.jobs.proposals import proposed
 from mfactory_core.pipes.model import Pipeline, Step
 from mfactory_core.pipes.resolve import pipeline_from_declaration
 
@@ -63,23 +64,6 @@ def answered_by(body: str, source: IssueSource, who: str) -> str:
 def name_of(project: str, number: int) -> str:
     """A job as people name it: ``hello-world #3``."""
     return f"{project} #{number}"
-
-
-def waits_for_author(step: Step) -> bool:
-    """True when the step's ``who`` includes the author: GitHub knows who wrote a reply, so a reply on the issue can
-    answer it. A step for anyone else (a maintainer) is answered on the page."""
-    return "author" in _who(step)
-
-
-def waits_for_maintainer(step: Step) -> bool:
-    """True when the step's ``who`` includes a maintainer: someone who can push to the repository (on a Jira
-    ticket, anyone who can comment) answers it, on the page or with a ``/mfactory`` reply on the issue."""
-    return "maintainer" in _who(step)
-
-
-def _who(step: Step) -> list[object]:
-    who: object = step.options.get("who")
-    return [who] if isinstance(who, str) else who if isinstance(who, list) else []
 
 
 def choices(job: Job, pipeline: Pipeline) -> dict[str, str]:
@@ -143,7 +127,11 @@ def _waiting(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
         parts.append(f"Why: {inert(last.reason)}")
     shown: JobFile | None = next((f for f in latest_files(files) if f.name == options.get("shows")), None)
     if shown is not None and shown.body.strip():
-        parts.append(_shown(shown.body, issue.source))
+        parts.append(_shown(without_proposal(shown.body), issue.source))
+    # Only how many: an issue can be public, and the names of teams and projects are not.
+    if count := len(proposed(job, pipeline, files)):
+        jobs: str = "1 sub job" if count == 1 else f"{count} sub jobs"
+        parts.append(f"Approving it also opens {jobs} for other teams: see the job's page.")
     here: str = "ticket" if issue.source == "jira" else "issue"
     if step is not None and waits_for_author(step):
         ends: str = "Moving the ticket to a done status" if issue.source == "jira" else "Closing the issue"
@@ -171,7 +159,7 @@ def _ended(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
             parts.append(f"Why: {inert(last.reason)}")
         written: JobFile | None = next((f for f in latest_files(files) if f.name == f"{last.step}.md"), None)
         if written is not None and written.body.strip():
-            parts.append(_shown(written.body, issue.source))
+            parts.append(_shown(without_proposal(written.body), issue.source))
     return "\n\n".join(parts)
 
 

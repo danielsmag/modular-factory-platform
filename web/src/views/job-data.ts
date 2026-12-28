@@ -115,14 +115,21 @@ export type HistoryEntry = { step: string; outcome: string | null; to: string; a
 export type GraphStep = { name: string; type: string; enabled: boolean; skip: string | null; who: unknown; edges: { outcome: string; to: string; max: number | null }[] };
 export type Graph = { pipeline: string; start: string; escalate_to: string; end_states: string[]; steps: GraphStep[] };
 /** A job as its parent lists it. `id` is null for one this user does not see. */
-export type SubJob = { id: number | null; number: number; title: string; status: Status; assignee_name: string; finished_at: string | null };
+export type SubJob = { id: number | null; project: string; number: number; title: string; status: Status; assignee_name: string; finished_at: string | null };
 /** The job a sub job is part of, with its request. `id` is null when this user does not see it. */
-export type ParentJob = { id: number | null; number: number; title: string; text: string };
+export type ParentJob = { id: number | null; project: string; number: number; title: string; text: string };
+/** A sub job an agent proposed: it opens when the step is approved. `project` is "" for one in this job's project, and
+ * `team` is who would get it, "" for nobody. */
+export type Proposed = { title: string; text: string; project: string; team: string; team_name: string };
 export type JobDetail = Job & {
   parent: ParentJob | null;
   sub_jobs: SubJob[];
   /** Whether this user may answer the job's step. */
   may_answer: boolean;
+  /** What the approval of the step opens. Empty at any other step. */
+  proposed: Proposed[];
+  /** Whether this user may let agents do this sub job, in place of the person it waits for. */
+  may_run_pipe: boolean;
   /** The users and teams the job may be assigned to, or wait for. Both empty with sign-in off. */
   assignable: { username: string; name: string }[];
   assignable_teams: { team: string; name: string }[];
@@ -182,11 +189,16 @@ export function choicesOf(found: { projects: Record<string, unknown>[] }): Proje
 }
 
 // ---- what the reader has typed, kept across redraws ----
+export type ProposedDraft = { on: boolean; title: string; text: string; project: string; team: string };
 export const drafts = {
   /** The New job form. `open` shows it. */
   job: { open: false, project: "", pipe: "", title: "", text: "" },
   /** The reply under a job: what is written with an outcome. */
   reply: { jobId: 0, text: "" },
+  /** The proposed sub jobs as the approver leaves them, for one version of a job. */
+  proposed: { key: "", rows: [] as ProposedDraft[] },
+  /** The pipe a sub job is to run. */
+  runPipe: { jobId: 0, pipe: "" },
   /** The "Wait for" form of a job, which `open` shows, and the note written when it goes on. */
   wait: { jobId: 0, open: false, to: "", reason: "", note: "" },
   /** The "Add sub job" form of a job, which `open` shows. */
@@ -221,12 +233,15 @@ export async function createJob(project: string, pipe: string, title: string, te
 }
 
 /** End the job's step with an outcome. `step` is the step the page showed: the API refuses it if the job moved on. */
-export async function report(job: JobDetail, outcome: string, text: string): Promise<boolean> {
+export async function report(job: JobDetail, outcome: string, text: string, subJobs: ProposedDraft[] | null = null): Promise<boolean> {
   const key = `report:${job.id}`;
   pending.set(key, { state: "sending" });
   slots.redraw();
   try {
-    await request<JobDetail>("POST", `${API}/jobs/${job.id}/outcome`, { step: job.step, outcome, text });
+    await request<JobDetail>("POST", `${API}/jobs/${job.id}/outcome`, {
+      step: job.step, outcome, text,
+      sub_jobs: subJobs && subJobs.filter((s) => s.on).map(({ title, text: needed, project, team }) => ({ title, text: needed, project, team })),
+    });
     pending.delete(key);
     refresh();
     slots.redraw();
@@ -278,6 +293,10 @@ export const SUB_JOBS = "jobs:";
 /** Open a job this one waits for. With no pipe a person answers it once, and no agent runs. */
 export const openSubJob = (id: number, sub: { title: string; text: string; to: string; pipe: string }): Promise<boolean> =>
   send(`sub:${id}`, "POST", `${API}/jobs/${id}/sub-jobs`, { title: sub.title, text: sub.text, pipe: sub.pipe || null, ...holder(sub.to) });
+
+/** Let agents do a sub job: it starts over on a pipe of its project, "" for the default one. */
+export const runPipe = (id: number, pipe: string): Promise<boolean> =>
+  send(`pipe:${id}`, "PUT", `${API}/jobs/${id}/pipe`, { pipe: pipe || null });
 
 /** End the job's wait, with a note for its later steps. */
 export const resume = (id: number, text: string): Promise<boolean> =>

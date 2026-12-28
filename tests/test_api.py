@@ -619,3 +619,50 @@ def test_a_job_waits_for_its_sub_jobs_and_gets_what_they_wrote(tmp_path: Path) -
     assert author.get("/api/v1/jobs/1").json()["waiting_for"] == ""
     written: str = author.get("/api/v1/jobs/1/files/sub-jobs.md").text
     assert "TTL 300" in written and "No findings" in written
+
+
+def test_the_approver_changes_what_is_proposed_and_the_owner_runs_their_pipe(tmp_path: Path) -> None:
+    users = MemoryUserStore()
+    dana = users.create("dana", "Dana", hash_password("s3cret-pw"))
+    omer = users.create("omer", "Omer", hash_password("s3cret-pw"))
+    web, pay = users.create_team("web", "Web"), users.create_team("pay", "Pay")
+    assert dana is not None and omer is not None and web is not None and pay is not None
+    users.set_member(web.id, dana.id, admin=False)
+    users.set_member(pay.id, omer.id, admin=False)
+    container = Container(env={})
+    container.user_store.override(providers.Object(UserStoreState(users)))
+    container.job_store.override(providers.Object(JobStoreState(MemoryJobStore())))
+    container.source.override(providers.Object(TeamSource(tmp_path)))
+
+    def signed_in(username: str) -> TestClient:
+        client = TestClient(container.app(), base_url="http://127.0.0.1", headers={"X-Requested-By": "mfactory"})
+        body: dict[str, str] = {"username": username, "password": "s3cret-pw"}
+        assert client.post("/api/v1/auth/login", json=body).status_code == 200
+        return client
+
+    author, owner = signed_in("dana"), signed_in("omer")
+    author.post("/api/v1/jobs", json={"project": "shop", "title": "Export", "text": "Export invoices"})
+    spec = "The spec.\n```sub-jobs\n- project: bank\n  title: Endpoint\n- team: pay\n  title: Check it\n```"
+    outcome = "/api/v1/jobs/1/outcome"
+    author.post(outcome, json={"step": "intake", "outcome": "ACCEPT"})
+    asked = author.post(outcome, json={"step": "spec", "outcome": "DONE", "text": spec}).json()
+    assert [(p["title"], p["project"], p["team_name"]) for p in asked["proposed"]] == [
+        ("Endpoint", "bank", "Pay"),
+        ("Check it", "", "Pay"),
+    ]
+
+    def approve(project: str) -> Any:
+        kept = [{"title": "Export endpoint", "text": "GET /exports", "project": project}]
+        return author.post(outcome, json={"step": "spec-approval", "outcome": "APPROVE", "sub_jobs": kept})
+
+    assert approve("other").status_code == 409  # only a project that was proposed
+    approved = approve("bank").json()
+    assert (approved["step"], approved["waiting_name"]) == ("build", "bank #1 Export endpoint")
+    assert [(s["id"], s["project"], s["assignee_name"]) for s in approved["sub_jobs"]] == [(None, "bank", "Pay")]
+
+    assert owner.get("/api/v1/jobs/2").json()["may_run_pipe"] is True
+    assert author.put("/api/v1/jobs/2/pipe", json={}).status_code == 404  # not a job they see
+    begun = owner.put("/api/v1/jobs/2/pipe", json={}).json()
+    assert (begun["pipe"], begun["step"], begun["may_run_pipe"]) == ("default", "intake", False)
+    assert begun["history"][-1]["by"] == "user:omer"
+    assert author.get("/api/v1/jobs/1").json()["waiting_for"] == "jobs:"
