@@ -14,6 +14,7 @@ import { accountView, resetAccount } from "../views/account";
 import { resetTeams, teamsView } from "../views/teams";
 import { desksView, resetDesks } from "../views/desks";
 import { resetUsers, usersView } from "../views/users";
+import { policiesView } from "../views/policies";
 import { evalRoute, evalsView } from "../views/evals";
 import { refresh as refreshJobData } from "../views/job-data";
 import { bindFilePanes, bindShellResize } from "../lib/pane-resize";
@@ -3157,7 +3158,7 @@ function configView() {
 // ---- shell ----
 function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter((part) => part.length);
-  const view = ["board", "pipeline", "jobs", "overview", "config", "user", "planner", "projects", "agents", "evals"].includes(parts[0]) ? parts[0] : "overview";
+  const view = ["board", "pipeline", "jobs", "overview", "config", "user", "planner", "projects", "agents", "evals", "policies"].includes(parts[0]) ? parts[0] : "overview";
   // Account was a page of Settings: an old link to it opens the profile.
   if (view === "config" && parts[1] === "account") return { view: "user", project: null, id: null };
   if (view === "jobs" && state.workspace && parts.length >= 3) {
@@ -3398,12 +3399,12 @@ function render() {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = workspaceFoot();
     document.title = "factory";
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "user" ? accountView(render, userPage()) : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "user" ? accountView(render, userPage()) : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : view === "policies" ? policiesView(render) : board();
   } else {
     document.getElementById("foot-left").textContent = footLine(view);
     document.getElementById("foot-right").textContent = `factory ${state.index.version} · ${state.index.tools.join(", ")}`;
     document.title = `factory · ${state.index.repo}`;
-    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "user" ? accountView(render, userPage()) : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : board();
+    content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "user" ? accountView(render, userPage()) : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : view === "policies" ? policiesView(render) : board();
   }
   const banners = ready ? [homeBanner(state.homeProblems, view), pipeBanner(view)].filter(Boolean) : [];
   if (banners.length) content = [...banners, ...content];
@@ -3683,7 +3684,7 @@ export function start(user: User | null = null) {
   // and a job a worker moved, or one made by another person, on the Jobs page.
   setInterval(() => {
     const view = route().view;
-    if (view === "agents" || view === "evals") refreshAgentData();
+    if (view === "agents" || view === "evals" || view === "policies") refreshAgentData();
     if (view === "jobs" || view === "overview") refreshJobData();
   }, REFRESH_MS);
   setInterval(paintLive, 1000);

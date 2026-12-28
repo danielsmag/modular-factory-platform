@@ -18,13 +18,14 @@ function SidebarView({ user }: { user: User | null }) {
         <div className="nav-group">Setup</div>
         <a href="#/projects" data-view="projects" title="Projects"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span className="nav-label">Projects</span></a>
         <a href="#/pipeline" data-view="pipeline" title="Pipelines"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 7h6v4H4zM14 13h6v4h-6zM7 11v2h10"/></svg><span className="nav-label">Pipelines</span></a>
-        {/* Hovering or focusing Agents opens a small flyout with Agents and Evals: plain CSS, see .nav-fly. */}
+        {/* Hovering or focusing Agents opens a small flyout with Agents, Evals and Policies: plain CSS, see .nav-fly. */}
         <div className="nav-fly">
-          <a href="#/agents" data-view="agents" data-views="agents evals" title="Agents" aria-haspopup="true"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01M9 16.5h6"/></svg><span className="nav-label">Agents</span><svg className="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+          <a href="#/agents" data-view="agents" data-views="agents evals policies" title="Agents" aria-haspopup="true"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01M9 16.5h6"/></svg><span className="nav-label">Agents</span><svg className="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
           <div className="fly">
             <div className="fly-panel">
               <a className="fly-self" href="#/agents" data-view="agents" tabIndex={-1}>Agents</a>
               <a href="#/evals" data-view="evals">Evals</a>
+              <a href="#/policies" data-view="policies">Policies</a>
             </div>
           </div>
         </div>
