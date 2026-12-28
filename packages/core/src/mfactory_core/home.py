@@ -117,6 +117,12 @@ class TraceSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class PoliciesSettings:
+    mode: str = "enforce"
+    """``log``: the home's ``policies/`` refuse nothing, and a run's trace says what they would have (ADR 0027)."""
+
+
+@dataclass(frozen=True, slots=True)
 class AuthSettings:
     login: bool = True
     """Whether the page and the API need a signed-in user. It takes the platform database: without one, nobody signs
@@ -138,6 +144,7 @@ class PlatformSettings:
     jira: JiraSettings = field(default_factory=JiraSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
     trace: TraceSettings = field(default_factory=TraceSettings)
+    policies: PoliciesSettings = field(default_factory=PoliciesSettings)
     prices: dict[str, Price] = field(default_factory=dict)
     """``[prices."provider:model"]``: what a model costs per million tokens, over the built-in prices."""
 
@@ -272,6 +279,8 @@ def load_platform_settings(home: Path, env: Mapping[str, str]) -> PlatformSettin
         settings = replace(settings, **{name: replace(getattr(settings, name), **values)})
     if settings.issues.authors not in ("anyone", "users", "team"):
         raise HomeError(f'issues.authors must be "anyone", "users" or "team", not {settings.issues.authors!r}')
+    if settings.policies.mode not in ("enforce", "log"):
+        raise HomeError(f'policies.mode must be "enforce" or "log", not {settings.policies.mode!r}')
     if settings.jira.sprint not in ("", "open"):
         raise HomeError(f'jira.sprint must be "open" or left out, not {settings.jira.sprint!r}')
     return settings
@@ -324,8 +333,14 @@ def init_home(home: Path) -> list[InitResult]:
 
     The one change to an existing file: ``.gitignore`` gets ``.env`` if it lacks it, so the secrets
     written next to it are never committed.
+
+    ``policies/`` is written only when the home has none: a file a person removed from it, such as the one that permits
+    everything, must not come back.
     """
-    results: list[InitResult] = write_missing(home, home_starter_files())
+    written: dict[str, Callable[[], str]] = home_starter_files()
+    if (home / "policies").exists():
+        written = {path: text for path, text in written.items() if not path.startswith("policies/")}
+    results: list[InitResult] = write_missing(home, written)
     ignore: Path = home / ".gitignore"
     lines: list[str] = ignore.read_text(encoding="utf-8").splitlines()
     if ".env" not in (line.strip() for line in lines):

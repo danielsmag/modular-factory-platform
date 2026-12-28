@@ -7,10 +7,11 @@ else. It is the ``run`` extra's: importing it needs ``mfactory-agents[run]``.
 import logging
 import os
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final
 
 from langchain.agents import create_agent
+from langchain.agents.middleware import wrap_tool_call
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.tools import StructuredTool
@@ -18,6 +19,7 @@ from langgraph.errors import GraphRecursionError
 
 from mfactory_agents.loader import TOOLS_FILE
 from mfactory_agents.model import AgentError, AgentSpec
+from mfactory_agents.policies import Decision, ToolGuard
 from mfactory_agents.runner import (
     AgentResult,
     AgentTool,
@@ -36,6 +38,7 @@ from mfactory_agents.runner import (
     system_prompt,
 )
 from mfactory_agents.tools import load_tool_functions
+from mfactory_agents.workspace_tools import READ_ONLY_TOOLS
 from mfactory_core.usage import TokenUsage
 
 log = logging.getLogger("mfactory.agents")
@@ -108,7 +111,7 @@ class LangGraphRunner:
     The model comes from ``agent.model`` (``provider:model``). Its key comes from ``keys`` when that finds one, asked
     at every run so a connection changed in the web applies at once; else the provider's own environment variable.
     A graph is built once per agent content, so an eval of many cases imports ``tools.py`` once; a run that is given
-    tools of its own builds its graph for that run.
+    tools of its own, or a guard, builds its graph for that run.
     """
 
     def __init__(self, keys: ModelKeys | None = None, clock: Callable[[], float] = time.monotonic) -> None:
@@ -118,13 +121,18 @@ class LangGraphRunner:
         self._graphs: dict[tuple[str, str, str, str], Any] = {}
 
     def run(
-        self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = (), listener: RunListener | None = None
+        self,
+        agent: AgentSpec,
+        text: str,
+        tools: Sequence[AgentTool] = (),
+        listener: RunListener | None = None,
+        guard: ToolGuard | None = None,
     ) -> AgentResult:
         started: float = self._clock()
         state: dict[str, Any] | None = None
         narrator: _Narrator | None = _Narrator(listener) if listener else None
         try:
-            stream = self._graph(agent, tools).stream(
+            stream = self._graph(agent, tools, guard).stream(
                 {"messages": [HumanMessage(text)]},
                 config={"recursion_limit": agent.max_steps},
                 # `values` is the state after each step, so a cap is checked between steps; `messages` is the model's
@@ -162,7 +170,7 @@ class LangGraphRunner:
                 f"{agent.name}: ran for {seconds / 60:.0f} minutes, over its timeout_minutes of {agent.timeout_minutes}"
             )
 
-    def _graph(self, agent: AgentSpec, tools: Sequence[AgentTool]) -> Any:
+    def _graph(self, agent: AgentSpec, tools: Sequence[AgentTool], guard: ToolGuard | None) -> Any:
         credentials: ModelCredentials | None = self._keys(agent) if self._keys else None
         key: tuple[str, str, str, str] = (
             agent.name,
@@ -170,13 +178,16 @@ class LangGraphRunner:
             credentials.api_key if credentials else "",
             credentials.base_url if credentials else "",
         )
-        if tools or key not in self._graphs:
+        own: bool = bool(tools) or guard is not None
+        if own or key not in self._graphs:
+            functions: list[Any] = self._tools(agent)
             built: Any = create_agent(
                 init_chat_model(agent.model, **_client_options(credentials)),
-                tools=[*self._tools(agent), *map(_as_langchain, tools)],
+                tools=[*functions, *map(_as_langchain, tools)],
                 system_prompt=system_prompt(agent),
+                middleware=[] if guard is None else [_guarding(guard, _writing(functions, tools))],
             )
-            if tools:
+            if own:
                 return built
             self._graphs[key] = built
         return self._graphs[key]
@@ -188,6 +199,34 @@ class LangGraphRunner:
         if agent.folder is None:
             raise AgentError(f"{agent.name}: a default agent has no tools.py to load its tools from")
         return list(load_tool_functions(agent.folder / TOOLS_FILE, agent.tools))
+
+
+def _name(tool: Any) -> str:
+    return getattr(tool, "name", None) or tool.__name__
+
+
+def _writing(own: Sequence[Any], tools: Sequence[AgentTool]) -> dict[str, bool]:
+    """Which tools of a run can change something. What the platform cannot tell of, as an agent's own function,
+    can."""
+    found: dict[str, bool] = {_name(tool): True for tool in own}
+    for tool in tools:
+        read_only: bool = tool.read_only if isinstance(tool, SchemaTool) else _name(tool) in READ_ONLY_TOOLS
+        found[_name(tool)] = not read_only
+    return found
+
+
+def _guarding(guard: ToolGuard, writing: Mapping[str, bool]) -> Any:
+    """The middleware that asks ``guard`` before each tool call. A refused call is answered, and not made."""
+
+    @wrap_tool_call
+    def policies(request: Any, handler: Callable[[Any], Any]) -> Any:
+        call = request.tool_call
+        decision: Decision = guard(call["name"], writing.get(call["name"], True))
+        if decision.allowed:
+            return handler(request)
+        return ToolMessage(decision.message, tool_call_id=call["id"], name=call["name"])
+
+    return policies
 
 
 def _as_langchain(tool: AgentTool) -> Any:

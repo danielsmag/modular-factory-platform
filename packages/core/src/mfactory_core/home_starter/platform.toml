@@ -65,6 +65,11 @@ schema = 1
 #
 # The postgres store reads MFACTORY_DATABASE_URL and MFACTORY_FERNET_KEY from the environment.
 
+[policies]
+# The files in policies/ say which tools an agent may call. "log" refuses nothing, and a run's trace says what would
+# have been refused: look there first, then change it to "enforce".
+mode = "log"
+
 [prices]
 # What a model costs, in dollars per million tokens, shown as a run's estimated cost. The platform knows the default
 # Claude models; add another, or replace one, by "provider:model". cache_read and cache_write are optional (a token

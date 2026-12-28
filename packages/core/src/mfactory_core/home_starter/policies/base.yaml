@@ -1,0 +1,15 @@
+# What an agent may call. A call goes through when a policy that applies to the run permits it and none forbids it, so
+# without this file every call is refused (or, with [policies] mode = "log" in platform.toml, only noted). Narrow with
+# other files beside this one, each attached by agents, teams, pipes or projects:
+#
+#   # policies/legal.yaml
+#   schema: 1
+#   description: The legal team's jobs change no file.
+#   teams: [legal]
+#   forbid:
+#     - tools: [write_file, edit_file, delete_file]
+
+schema: 1
+description: Every agent may use every tool it has. The other policies narrow this.
+permit:
+  - tools: ["*"]

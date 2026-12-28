@@ -57,6 +57,10 @@ class WorkspaceAccess(Protocol):
         ...
 
 
+READ_ONLY_TOOLS: Final = frozenset({"list_files", "read_file", "search", "diff"})
+"""The workspace tools that change nothing."""
+
+
 def workspace_tools(workspace: WorkspaceAccess, *, writable: bool) -> list[AgentTool]:
     """The tools for ``workspace``. With ``writable`` the ones that change files too."""
 

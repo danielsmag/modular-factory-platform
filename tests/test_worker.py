@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import BinaryIO
+from unittest.mock import patch
 
 import pytest
 import uvicorn
@@ -23,6 +24,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from dependency_injector import providers
 from fakes import MemoryJobStore, MemoryTraceStore
 from fastapi.testclient import TestClient
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage
 from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 
@@ -39,14 +42,18 @@ from mfactory_agents import (
     ToolEnded,
     ToolStarted,
     agent_from_deployment,
+    langgraph_runner,
     spec_json,
 )
+from mfactory_agents.langgraph_runner import LangGraphRunner
+from mfactory_agents.policies import load_policies
 from mfactory_agents.runner import AgentTool, SchemaTool
 from mfactory_agents.store import Deployment
 from mfactory_api.container import Container
 from mfactory_connections import GitHubAppTokens, HttpResponse
 from mfactory_core import EmptyDashboardSource
 from mfactory_core.github import NewTreeEntry, PullRequest
+from mfactory_core.home import init_home
 from mfactory_core.jobs import IssueRef, Job, JobError, JobFile, JobService, JobStoreState, Run, input_text, move, start
 from mfactory_core.jobs.proposals import Directory, Place
 from mfactory_core.pipes import Pipeline, load_pipes
@@ -894,3 +901,64 @@ def test_an_agent_gets_the_projects_github_app_token_narrowed_to_read_its_reposi
     jira = connections.server(job, "jira", "read")
     assert jira.url == "https://mcp.atlassian.com/v2/mcp" and "acme.atlassian.net" in jira.note
     assert jira.headers["Authorization"] == "Basic YUBiLmM6dDBrZW4="
+
+
+def test_a_policy_attached_to_a_team_refuses_a_tool_call(tmp_path: Path) -> None:
+    class Writing:
+        """A model that asks to write a file, then answers: the real runner, so the guard is the real one."""
+
+        def run(self, agent, text, tools=(), listener=None, guard=None):  # type: ignore[no-untyped-def]
+            write = {"name": "write_file", "args": {"path": "a.py", "content": "x\n"}, "id": "1"}
+            model = Scripted(
+                responses=[AIMessage(content="", tool_calls=[write]), AIMessage(content="Done.\nOUTCOME: READY")]
+            )
+            with patch.object(langgraph_runner, "init_chat_model", lambda *a, **k: model):
+                result = LangGraphRunner().run(agent, text, tools, listener, guard)
+            return result
+
+    class Scripted(FakeMessagesListChatModel):
+        def bind_tools(self, tools, **kwargs):  # type: ignore[no-untyped-def]
+            return self
+
+    home: Path = tmp_path / "home"
+    init_home(home)  # writes policies/base.yaml, which permits everything
+    (home / "policies" / "legal.yaml").write_text(
+        "description: Legal changes no file.\nteams: [legal]\nforbid:\n  - tools: [write_file]\n"
+    )
+    clock = Clock()
+    jobs, traces = MemoryJobStore(clock), MemoryTraceStore()
+    pipe: Pipeline = load_pipes(tmp_path).get("default")
+    at_build: Job = move(
+        move(move(start(pipe, project="shop", title="Add a.py", text=""), pipe, "ACCEPT"), pipe, "DONE"),
+        pipe,
+        "APPROVE",
+        by="noa",
+    )
+    held: Job = jobs.create(replace(at_build, assignee="team:legal"))  # type: ignore[assignment]
+    free: Job = jobs.create(at_build)  # type: ignore[assignment]
+    github, runner = FakeGitHub(), Writing()
+    with serving(tmp_path / "workspaces") as sandbox:
+        worker = Worker(
+            "w1",
+            jobs,
+            Deployed(),
+            AgentLoader(),
+            runner,
+            {"ANTHROPIC_API_KEY": "k"},
+            tmp_path / "snapshots",
+            WorkerSettings(),
+            clock,
+            workspaces=WorkspaceRuns(sandbox, github, github, Shop(), jobs),
+            traces=traces,
+            policies=lambda: load_policies(home),
+            project_team=lambda project: "web",
+        )  # type: ignore[arg-type]
+        assert worker.run_one() is True and worker.run_one() is True
+
+    # The legal team's job: the call was answered with the policy's name, and nothing was written or committed.
+    (refused,) = traces.runs(held.id)
+    notes = [e.data["text"] for e in traces.events(refused.id) if e.kind == "note"]
+    assert "write_file refused by legal: Legal changes no file." in notes
+    assert jobs.rows[held.id].branch is None
+    # The other job: the same call went through.
+    assert jobs.rows[free.id].branch == "factory/shop-2"
