@@ -175,6 +175,9 @@ class Job:
     """The parent's present wait is for this job too. Never changed by its own moves."""
     parent_version: int | None = None
     """The parent's ``version`` at the ``jobs`` step that opened this one. None when a person opened it."""
+    private_text: bool = False
+    """An agent of this job read other systems and the repository is public, so what the agents write is not put on
+    GitHub. Set by ``JobStore.keep_text_private``, never cleared."""
     working: bool = False
     """True while a worker holds the job: its claim has not run out. Read from the store, never saved."""
 

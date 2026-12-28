@@ -159,6 +159,10 @@ class GitHubContents(Protocol):
         """The name of the repository's default branch."""
         ...
 
+    def is_private(self, repo: str) -> bool:
+        """False when anyone can read the repository, its issues and its pull requests."""
+        ...
+
     def tarball(self, repo: str, commit: str, out: BinaryIO) -> None:
         """Write ``commit``'s files to ``out`` as a ``.tar.gz`` under one top folder. Submodules and LFS files are
         left out.
@@ -489,6 +493,10 @@ class HttpGitHubClient:
     def default_branch(self, repo: str) -> str:
         found: Any = self._json(f"/repos/{repo}", repo)
         return str(found["default_branch"])
+
+    def is_private(self, repo: str) -> bool:
+        found: Any = self._json(f"/repos/{repo}", repo)
+        return found.get("private") is True
 
     def commit_tree(self, repo: str, commit: str) -> str:
         found: Any = self._json(f"/repos/{repo}/git/commits/{commit}", repo)

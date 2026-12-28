@@ -61,7 +61,7 @@ _COLUMNS: Final = (
     "taken, history, attempts, note, version, finished_at, number, issue_source, issue_key, issue_url, "
     "issue_author, issue_author_name, branch, head_sha, pr_number, pr_url, issue_note, assignee, "
     "waiting_for, waiting_reason, waiting_by, waiting_since, parent_id, holds_parent, parent_version, "
-    "COALESCE(claimed_until >= now(), false)"
+    "private_text, COALESCE(claimed_until >= now(), false)"
 )
 _NOT_WAITING: Final = "waiting_for = '', waiting_reason = '', waiting_by = '', waiting_since = NULL"
 _LIMIT: Final = 500
@@ -197,6 +197,10 @@ class JobStore(Protocol):
         """
         ...
 
+    def keep_text_private(self, job_id: int) -> None:
+        """What this job's agents write is not put on GitHub from now on (``Job.private_text``). Not a move."""
+        ...
+
     def outbox(self, limit: int = 50) -> list[Outgoing]:
         """The comments not yet written on their issues, oldest first."""
         ...
@@ -293,7 +297,7 @@ def _job(row: Sequence[Any]) -> Job:
     number, source, key, url, author, author_name = values[17:23]
     branch, head_sha, pr_number, pr_url, note, assignee = values[23:29]
     waiting_for, waiting_reason, waiting_by, waiting_since = values[29:33]
-    parent_id, holds_parent, parent_version, working = values[33:]
+    parent_id, holds_parent, parent_version, private_text, working = values[33:]
     issue: IssueRef | None = None if key is None else IssueRef(key, url, author, source, author_name)
     return Job(
         *values[:17],
@@ -312,6 +316,7 @@ def _job(row: Sequence[Any]) -> Job:
         parent_id=parent_id,
         holds_parent=holds_parent,
         parent_version=parent_version,
+        private_text=private_text,
         working=working,
     )
 
@@ -424,9 +429,10 @@ class PostgresJobStore:
                 f"""INSERT INTO {JOBS_TABLE} (project, pipe, pipe_digest, pipe_declaration, title, text, status,
                 step, step_type, created_at, taken, history, attempts, note, version, finished_at, number,
                 issue_source, issue_key, issue_number, issue_url, issue_author, issue_author_name,
-                assignee, parent_id, holds_parent, parent_version)
+                assignee, parent_id, holds_parent, parent_version, private_text)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s)
+                %s, %s, %s, %s, %s,
+                COALESCE((SELECT private_text FROM {JOBS_TABLE} WHERE id = %s), false))
                 RETURNING id""",
                 (
                     job.project,
@@ -455,6 +461,7 @@ class PostgresJobStore:
                     job.parent_id,
                     job.holds_parent,
                     job.parent_version,
+                    job.parent_id,  # a sub job is given what its parent's agents wrote
                 ),
             ).fetchone()
         except UniqueViolation:
@@ -568,7 +575,7 @@ class PostgresJobStore:
                 attempts = %s, note = %s, finished_at = %s, branch = %s, head_sha = %s, pr_number = %s, pr_url = %s,
                 version = version + 1, updated_at = now(), run_after = now(), claimed_by = NULL, claimed_until = NULL
                 {"" if job.open else ", " + _NOT_WAITING}
-                WHERE id = %s AND version = %s RETURNING version""",
+                WHERE id = %s AND version = %s RETURNING version, private_text""",
                 (
                     job.status,
                     job.step,
@@ -618,7 +625,7 @@ class PostgresJobStore:
                 if ends_wait(siblings):
                     written = [(other, _files(db, other.id)) for other in siblings]
                     _resume(db, job.parent_id, [results(parent[1], written, datetime.now(UTC))])
-            moved: Job = replace(job, version=row[0], working=False)  # a move releases the claim
+            moved: Job = replace(job, version=row[0], private_text=row[1], working=False)  # a move releases the claim
             if not moved.open or left is not None:  # a job that ended waits for nobody
                 moved = replace(moved, waiting_for="", waiting_reason="", waiting_by="", waiting_since=None)
             if opened:
@@ -691,6 +698,10 @@ class PostgresJobStore:
                 (branch, head_sha, pr_number, pr_url, job_id, worker),
             ).fetchone()
         return row is not None
+
+    def keep_text_private(self, job_id: int) -> None:
+        with self._db() as db:
+            db.execute(f"UPDATE {JOBS_TABLE} SET private_text = true WHERE id = %s", (job_id,))
 
     def outbox(self, limit: int = 50) -> list[Outgoing]:
         with self._db() as db:
