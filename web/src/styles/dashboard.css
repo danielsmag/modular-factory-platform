@@ -1084,6 +1084,10 @@ button.chip:hover { border-color: var(--accent); }
 .job-note { font-size: var(--fs-floor); margin-top: 2px; }
 .job-empty { padding: 12px 16px; margin: 0; }
 .jobs-table td.wrap { min-width: 220px; }
+.jobs-table th { color: var(--muted); }
+.jobs-table td { color: #b7c6d8; }
+.jobs-table td.wrap, .jobs-table td.wrap a.pname { color: var(--text); }
+.jobs-table td.dim, .jobs-table td.wrap .dim { color: var(--muted); }
 
 /* Projects */
 .proj-filters { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin: 0 0 12px; }
