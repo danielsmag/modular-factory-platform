@@ -13,6 +13,7 @@ from types import FrameType
 from mfactory.sdk.connections import use_resolver
 from mfactory_agents import AgentLoader, AgentSpec
 from mfactory_agents.langgraph_runner import LangGraphRunner
+from mfactory_agents.policies import load_policies
 from mfactory_agents.store import AgentStore, agent_store_state
 from mfactory_connections import GitHubConnectionTokens, ModelKey, ModelKeys, SdkConnections, connections_state
 from mfactory_core.errors import FactoryError
@@ -122,6 +123,8 @@ def main() -> int:
                 jobs_step=jobs_step,
                 connections=AgentConnections(find_connection, subscriptions, github.is_private, store),
                 directory=None if users is None else lambda: directory(home, projects, users),
+                policies=lambda: load_policies(home, settings.policies.mode),
+                project_team=lambda project: subscriptions.get(project).team,
             )
             log = logging.getLogger("mfactory.worker")
             log.info("%s is waiting for jobs", name)

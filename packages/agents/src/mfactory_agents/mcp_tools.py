@@ -161,7 +161,7 @@ def _tool(portal: BlockingPortal, client: Client, server: McpServer, tool: Tool)
         return cut(f"error: {_text(result)}" if result.is_error else _text(result))
 
     description: str = " ".join(part for part in (tool.description or tool.name, server.note) if part)
-    return SchemaTool(tool_name(server.name, tool.name), description, tool.input_schema, call)
+    return SchemaTool(tool_name(server.name, tool.name), description, tool.input_schema, call, read_only=_reads(tool))
 
 
 def _text(result: CallToolResult) -> str:

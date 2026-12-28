@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Final, Protocol
 
 from mfactory_agents.model import AgentSpec
+from mfactory_agents.policies import ToolGuard
 from mfactory_core.usage import TokenUsage
 
 PROVIDER_KEYS: Final[Mapping[str, str]] = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
@@ -27,6 +28,8 @@ class SchemaTool:
     description: str
     schema: Mapping[str, Any]
     call: Callable[[Mapping[str, Any]], str]
+    read_only: bool = False
+    """Its server says it changes nothing."""
 
 
 type AgentTool = Callable[..., object] | SchemaTool
@@ -116,11 +119,17 @@ class AgentRunner(Protocol):
     """Runs one agent on one input."""
 
     def run(
-        self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = (), listener: RunListener | None = None
+        self,
+        agent: AgentSpec,
+        text: str,
+        tools: Sequence[AgentTool] = (),
+        listener: RunListener | None = None,
+        guard: ToolGuard | None = None,
     ) -> AgentResult:
         """Run ``agent`` on ``text``. ``tools`` are for this run only, on top of the agent's own: they are what gives
-        a run a workspace to read, change and test. ``listener`` is told what the run does as it goes. Raises
-        AgentError when the run fails or passes a cap of the agent.
+        a run a workspace to read, change and test. ``listener`` is told what the run does as it goes. ``guard`` is
+        asked before each tool call, the agent's own tools' included; a call it refuses is not made, and the model is
+        told why. Raises AgentError when the run fails or passes a cap of the agent.
         """
         ...
 

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/danielsmag/modular-factory-platform/master/packages/agents/src/mfactory_agents/schema/policy.schema.json",
+  "title": "mfactory policy",
+  "description": "One policy: policies/<name>.yaml in the home repository. The file's name is the policy's name.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": 1, "description": "The format version. Optional." },
+    "description": { "type": "string", "description": "What the policy is for. An agent it refuses is told this." },
+    "enabled": { "type": "boolean", "description": "false switches the policy off and keeps the file." },
+    "mode": {
+      "enum": ["enforce", "log"],
+      "description": "log: the forbid entries refuse nothing, and a run's trace says what they would have. Default enforce."
+    },
+    "agents": {
+      "oneOf": [{ "const": "*" }, { "$ref": "#/$defs/names" }],
+      "description": "The agents it is attached to, or \"*\" for all. Default all."
+    },
+    "except": { "$ref": "#/$defs/names", "description": "Agents it is not attached to." },
+    "teams": { "$ref": "#/$defs/names", "description": "Jobs assigned to these teams, and jobs of projects they own." },
+    "pipes": { "$ref": "#/$defs/names", "description": "Jobs that run these pipes." },
+    "projects": { "$ref": "#/$defs/names", "description": "Jobs of these projects." },
+    "permit": { "$ref": "#/$defs/entries", "description": "The tools it permits." },
+    "forbid": { "$ref": "#/$defs/entries", "description": "The tools it forbids, whatever another policy permits." }
+  },
+  "$defs": {
+    "names": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tools"],
+        "properties": {
+          "tools": {
+            "$ref": "#/$defs/names",
+            "description": "Tool names and * patterns. A connection's tool is <connection id>__<tool>."
+          },
+          "except": { "$ref": "#/$defs/names", "description": "Tools the entry leaves out." },
+          "writing": { "type": "boolean", "description": "true: only the named tools that can change something." }
+        }
+      }
+    }
+  }
+}

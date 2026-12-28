@@ -6,6 +6,9 @@ run waits with a note instead of failing: there is no agent of that name, no mod
 workspace and no sandbox for it. A failed run is retried after a back-off, and the third failure sends the job to
 ``escalate_to`` with the error as the reason.
 
+Every tool call of a run is checked against the home's ``policies/`` (ADR 0027), which are read when the run starts. A
+policy file that cannot be read parks the step, so a broken file frees no agent.
+
 An agent with a ``workspace`` runs through ``WorkspaceRuns`` (``workspace_runs.py``): its tools work on a copy of the
 job's repository in the sandbox, and what it changes is committed and opened as a pull request. Everything else
 here is the same for it.
@@ -26,7 +29,8 @@ from typing import Final
 from mfactory_agents import AgentLoader, AgentRunner
 from mfactory_agents.mcp_tools import ToolsUnavailableError
 from mfactory_agents.model import AgentError, AgentSpec
-from mfactory_agents.runner import AgentTool
+from mfactory_agents.policies import Decision, PolicyError, PolicySet, RunScope, ToolGuard
+from mfactory_agents.runner import AgentResult, AgentTool, RunListener
 from mfactory_agents.snapshot import agent_from_deployment
 from mfactory_agents.store import AgentStore, Deployment
 from mfactory_connections import ConnectionsError, ConnectionsState, ModelKeys, advice, needs_key
@@ -53,6 +57,7 @@ from mfactory_core.pipes.model import PipeError, Pipeline, Step
 from mfactory_core.pipes.resolve import pipeline_from_declaration
 from mfactory_core.pricing import PriceBook
 from mfactory_core.redact import Redactor, env_secrets
+from mfactory_core.users import holder_team
 from mfactory_worker.agent_connections import AgentConnections, Connected
 from mfactory_worker.jobs_step import CannotOpenError, JobsStep
 from mfactory_worker.otel import OtelExport
@@ -107,6 +112,24 @@ class _Lease:
                 log.warning("job %s: cannot renew the claim: %s", self._job_id, e)
 
 
+class _Guarded:
+    """A runner whose tool calls are all asked of ``guard``."""
+
+    def __init__(self, runner: AgentRunner, guard: ToolGuard) -> None:
+        self._runner = runner
+        self._guard = guard
+
+    def run(
+        self,
+        agent: AgentSpec,
+        text: str,
+        tools: Sequence[AgentTool] = (),
+        listener: RunListener | None = None,
+        guard: ToolGuard | None = None,
+    ) -> AgentResult:
+        return self._runner.run(agent, text, tools, listener=listener, guard=self._guard)
+
+
 class Worker:
     """Takes its collaborators, so a test passes fakes: the stores, the loader of default agents, a runner.
 
@@ -116,7 +139,8 @@ class Worker:
     tokens (the built-in ones when not given). ``export`` is the optional OTLP copy of each run's trace (``otel.py``).
     ``jobs_step`` does the steps that open sub jobs; without it such a step waits.
     ``connections`` opens the systems an agent's ``connections`` name; without it a step with such an agent waits.
-    ``directory`` is whom an agent may propose sub jobs to; without it none is asked to.
+    ``directory`` is whom an agent may propose sub jobs to; without it none is asked to. ``policies`` reads the home's
+    policies for a run, and ``project_team`` is the team that owns a project; without them nothing is checked.
     """
 
     def __init__(
@@ -139,6 +163,8 @@ class Worker:
         jobs_step: JobsStep | None = None,
         directory: Callable[[], Directory] | None = None,
         connections: AgentConnections | None = None,
+        policies: Callable[[], PolicySet | None] | None = None,
+        project_team: Callable[[str], str] | None = None,
     ) -> None:
         self._name = name
         self._jobs = jobs
@@ -155,6 +181,8 @@ class Worker:
         self._jobs_step = jobs_step
         self._directory = directory
         self._connections = connections
+        self._policies = policies
+        self._project_team = project_team
         self._snapshots = snapshots
         self._settings: WorkerSettings = settings or WorkerSettings()
         self._clock = clock
@@ -201,6 +229,14 @@ class Worker:
         if problem:
             return self._park(job, f"{agent_name} {problem}")
 
+        try:
+            policies: PolicySet | None = self._policies() if self._policies else None
+            scope: RunScope | None = None if policies is None else self._scope(job, agent_name)
+        except PolicyError as e:
+            return self._park(job, f"{agent_name} cannot run: {e}")
+        except FactoryError as e:  # a team's policy must not be skipped because the team is not known
+            return self._park(job, f"{agent_name} cannot run: the policies need the project's team: {e}")
+
         parent: Job | None = None if job.parent_id is None else self._jobs.get(job.parent_id)
         others: Directory | None = self._others(job, pipeline)
         task: str = ask(others) if others is not None else offer(pipeline, job.step)
@@ -212,7 +248,10 @@ class Worker:
                 if agent.connections and self._connections is not None:
                     job = self._connections.mark(job, parent)
                 trace = self._open_trace(job, agent_name, agent, connected.secrets)
-                executed: Executed = self._execute(job, agent, pipeline, text, allowed, trace, connected.tools)
+                runner: AgentRunner = self._runner
+                if policies is not None and scope is not None:
+                    runner = _Guarded(runner, self._guard(policies, scope, trace))
+                executed: Executed = self._execute(job, agent, pipeline, text, allowed, trace, connected.tools, runner)
         except ToolsUnavailableError as e:
             return self._park(job, f"{agent_name} {e}")
         except Exception as e:  # a model, a tool or the network can raise anything: this step failed, not the worker
@@ -289,16 +328,34 @@ class Worker:
         allowed: list[str],
         trace: TraceWriter | None,
         tools: Sequence[AgentTool],
+        runner: AgentRunner,
     ) -> Executed:
         """Run the agent: in a workspace of the job's repository when it has one, else on the text alone."""
         # The runner finds the model's key from the agent alone, so the project's connection goes in as its `key`.
         agent = replace(agent, key=agent.key or self._project_key_for(job, agent))
         if agent.workspace == "none":
-            result = self._runner.run(agent, text, tools, listener=trace)
+            result = runner.run(agent, text, tools, listener=trace)
             return Executed(result, job, result.outcome)
         assert self._workspaces is not None  # `_workspace_problem` parked the step otherwise
         options = pipeline.steps[job.step].options
-        return self._workspaces.run(job, agent, options, text, self._runner, allowed, self._name, trace, tools)
+        return self._workspaces.run(job, agent, options, text, runner, allowed, self._name, trace, tools)
+
+    def _scope(self, job: Job, agent_name: str) -> RunScope:
+        """What the run is part of, for the policies. Raises FactoryError when the project's team cannot be read."""
+        owner: str = self._project_team(job.project) if self._project_team else ""
+        teams: frozenset[str] = frozenset(t for t in (holder_team(job.assignee), owner) if t)
+        return RunScope(agent_name, job.project, job.pipe, teams)
+
+    def _guard(self, policies: PolicySet, scope: RunScope, trace: TraceWriter | None) -> ToolGuard:
+        """Asks the policies about each call, and notes in the trace what they refused or would have."""
+
+        def guard(tool: str, writing: bool) -> Decision:
+            decision: Decision = policies.decide(scope, tool, writing=writing)
+            if decision.message and trace is not None:
+                trace.note(f"{tool} {decision.message}")
+            return decision
+
+        return guard
 
     def _open_trace(
         self, job: Job, agent_name: str, agent: AgentSpec | None, secrets: Sequence[str] = ()

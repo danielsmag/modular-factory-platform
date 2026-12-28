@@ -184,6 +184,34 @@ connection `<provider>_default` (`anthropic_default`, `openai_default`), else th
 (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`). A connection is an `anthropic` one, or an `llm` one with a `provider` (`openai`),
 a key, and a base URL for a gateway or a local model. `mfactory-cli` has no connections, so it reads the environment only.
 
+## Policies
+
+The home's `policies/` folder says which tools an agent may call ([ADR 0027](../../docs/adr/0027-policies.md)). One file
+is one policy, named after the file:
+
+```yaml
+# policies/legal.yaml
+schema: 1
+description: The legal team's jobs change no file and write to no other system.
+teams: [legal]                   # also: agents, except, pipes, projects
+forbid:
+  - tools: [write_file, edit_file, delete_file]
+  - tools: ["*__*"]              # every tool of every connection ...
+    writing: true                # ... that its server does not mark as read-only
+```
+
+- A call goes through when a policy that applies to the run permits it and none forbids it. `base.yaml`, which the
+  home starts with, permits everything.
+- A policy that names two attachments applies when both match; one that names none is for every run. A job's teams are
+  the team it is assigned to and the team that owns its project.
+- A tool is named as the model sees it: a workspace tool (`read_file`, `run`), a function of `tools.py`, or
+  `<connection id>__<tool>`. `writing: true` keeps the ones that can change something; every `tools.py` function counts.
+- A refused call is answered with the policy's name and description, and the run goes on.
+- `mode: log` in a file, or `[policies] mode = "log"` in `platform.toml` for all, refuses nothing and notes in the
+  run's trace what it would have. A new home starts so.
+- The folder is read when a run starts. A file that cannot be read parks the step.
+- A pipe's name is chosen in the project's repository, so attach what must hold by `teams`, `projects` or `agents`.
+
 ## Deploy
 
 Editing a file changes only the draft. The system keeps using the last deployed snapshot until the
