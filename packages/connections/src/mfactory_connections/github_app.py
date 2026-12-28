@@ -29,6 +29,8 @@ JWT_SECONDS: Final = 9 * 60
 CLOCK_SKEW_SECONDS: Final = 60
 """The JWT is issued a minute in the past, so a clock that runs ahead of GitHub's is still accepted."""
 REFRESH_BEFORE_SECONDS: Final = 5 * 60
+AGENT_PERMISSIONS: Final = ("contents", "issues", "pull_requests", "metadata")
+"""What an agent's token may read, of what the App was granted."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,14 +72,28 @@ class GitHubAppTokens:
                 held = self._tokens[installation] = self._new_token(repo, installation)
             return held.token
 
+    def narrow_token(self, repo: str) -> str:
+        """A new token that only reads, and only ``repo``: what an agent is given. Never kept or used again."""
+        found: Any = self._installation(repo)
+        granted: dict[str, str] = found.get("permissions", {})
+        asked: dict[str, Any] = {
+            "repositories": [repo.partition("/")[2]],
+            "permissions": {name: "read" for name in AGENT_PERMISSIONS if name in granted},
+        }
+        path: str = f"/app/installations/{int(found['id'])}/access_tokens"
+        return self._call("POST", path, f"a token for {repo}", asked)["token"]
+
     def installations(self) -> list[str]:
         """The owners the App is installed on (the first hundred), for the connection's Test button."""
         found: Any = self._call("GET", "/app/installations?per_page=100", "the App's installations")
         return sorted(str(i.get("account", {}).get("login", i.get("id"))) for i in found)
 
     def _find_installation(self, repo: str) -> int:
+        return int(self._installation(repo)["id"])
+
+    def _installation(self, repo: str) -> Any:
         try:
-            found: Any = self._call("GET", f"/repos/{repo}/installation", f"{repo}'s installation")
+            return self._call("GET", f"/repos/{repo}/installation", f"{repo}'s installation")
         except GitHubError as e:
             if e.status == 404:
                 raise GitHubError(
@@ -86,7 +102,6 @@ class GitHubAppTokens:
                     404,
                 ) from None
             raise
-        return int(found["id"])
 
     def _new_token(self, repo: str, installation: int) -> _Installed:
         try:
@@ -97,13 +112,13 @@ class GitHubAppTokens:
         expires: float = datetime.fromisoformat(made["expires_at"]).timestamp()
         return _Installed(made["token"], expires - REFRESH_BEFORE_SECONDS)
 
-    def _call(self, method: str, path: str, what: str) -> Any:
+    def _call(self, method: str, path: str, what: str, send: dict[str, Any] | None = None) -> Any:
         headers: dict[str, str] = {
             "Authorization": f"Bearer {self._jwt()}",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": API_VERSION,
         }
-        body: bytes | None = json_body({}) if method == "POST" else None
+        body: bytes | None = json_body(send or {}) if method == "POST" else None
         try:
             response: HttpResponse = self._http(self._api + path, {"User-Agent": "mfactory-platform", **headers}, body)
         except (urllib.error.URLError, TimeoutError, OSError) as e:
