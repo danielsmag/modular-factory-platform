@@ -23,7 +23,7 @@ on one project.
 4. **One issue, one job, ever.** A unique index on `(project, issue_number)` means a second poll, a second
    scheduler, or a label taken off and put on again never makes another job. The check and the insert are one
    transaction with the number, so a refused job does not use a number up.
-5. **Job numbers:** every job has a number within its project (`hello-world #3`), from a counter per project
+5. **Job numbers** (no longer shown: [0029](0029-job-keys.md) names a job by its key): every job has a number within its project (`hello-world #3`), from a counter per project
    (`mfactory_job_numbers`) that is never reused. The global `id` stays what the API's routes and the page's
    addresses use. The issue's number is kept separately, with its link and its author, as the job's `issue`.
 6. **Issue text is untrusted data.** Anyone who can open an issue can write it. `input_text` puts the title and
