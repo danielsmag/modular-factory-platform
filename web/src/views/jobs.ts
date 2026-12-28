@@ -4,8 +4,9 @@
 // the human steps; a coding tool can report the rest (see the MCP tools). The page shows all of them alike.
 //
 // Routes: #/jobs, #/jobs/<id>, and a step's or the job's panel on it (see job-route.ts).
+import { bindEdgeGrip, makeGrip, storedWidths, storeWidths } from "../lib/col-resize";
 import { el } from "../lib/dom";
-import { ago, plural, when } from "../lib/format";
+import { ago, inTimeRange, plural, stamp, TIME_RANGES } from "../lib/format";
 import { noPanel } from "../lib/side-panel";
 import { tableBox } from "../lib/table-box";
 import type { Choice } from "../lib/table-box";
@@ -30,6 +31,109 @@ type Options = {
 };
 
 const ORDER: Shown[] = ["running", "blocked", "waiting", "done", "failed", "rejected"];
+
+const COLS = [
+  { id: "job", label: "Job", min: 160 },
+  { id: "project", label: "Project", min: 80 },
+  { id: "team", label: "Team", min: 72 },
+  { id: "pipe", label: "Pipe", min: 72 },
+  { id: "step", label: "Step", min: 72 },
+  { id: "status", label: "Status", min: 96 },
+  { id: "decided", label: "Decided", min: 96 },
+  { id: "made", label: "Made", min: 132 },
+] as const;
+type ColId = (typeof COLS)[number]["id"];
+const COL_WIDTHS = "mfactory.jobs.cols";
+const SORT_KEY = "mfactory.jobs.sort";
+const TIME_KEY = "mfactory.jobs.time";
+const DEFAULT_WIDTHS: Record<ColId, number> = {
+  job: 280, project: 160, team: 100, pipe: 100, step: 100, status: 130, decided: 140, made: 180,
+};
+
+type Sort = { key: ColId; dir: 1 | -1 };
+
+function readSort(): Sort {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SORT_KEY) || "null") as Sort | null;
+    if (raw && COLS.some((c) => c.id === raw.key) && (raw.dir === 1 || raw.dir === -1)) return raw;
+  } catch {
+    // the default below
+  }
+  return { key: "made", dir: -1 };
+}
+
+function readTime(): string {
+  try {
+    const raw = localStorage.getItem(TIME_KEY) ?? "";
+    return TIME_RANGES.some((r) => r.value === raw) ? raw : "";
+  } catch {
+    return "";
+  }
+}
+
+let sort: Sort = readSort();
+let timeRange = readTime();
+
+function sortValue(job: Job, key: ColId): string | number {
+  switch (key) {
+    case "job": return job.key.toLowerCase();
+    case "project": return job.project.toLowerCase();
+    case "team": return (job.team || "").toLowerCase();
+    case "pipe": return job.pipe.toLowerCase();
+    case "step": return job.step.toLowerCase();
+    case "status": return ORDER.indexOf(displayStatus(job));
+    case "decided": return (job.decided ? deciderName(job.decided.by, job.decided.by_name) : "").toLowerCase();
+    case "made": return Date.parse(job.created_at) || 0;
+  }
+}
+
+function sortJobs(list: Job[]): Job[] {
+  return list.slice().sort((a, b) => {
+    const x = sortValue(a, sort.key);
+    const y = sortValue(b, sort.key);
+    if (x < y) return -sort.dir;
+    if (x > y) return sort.dir;
+    return b.id - a.id;
+  });
+}
+
+function applyColWidths(table: HTMLTableElement): void {
+  const widths = storedWidths(COL_WIDTHS);
+  const cols = [...table.querySelectorAll("col")];
+  table.style.tableLayout = "fixed";
+  COLS.forEach((col, i) => {
+    const w = widths[col.id] ?? DEFAULT_WIDTHS[col.id];
+    if (cols[i]) cols[i].style.width = `${Math.max(col.min, w)}px`;
+  });
+}
+
+function bindJobsTable(table: HTMLTableElement, rerender: () => void): void {
+  applyColWidths(table);
+  const heads = [...table.querySelectorAll("thead th")];
+  COLS.forEach((col, i) => {
+    const th = heads[i];
+    if (!(th instanceof HTMLElement) || th.querySelector(".col-grip")) return;
+    th.style.position = "relative";
+    const grip = makeGrip("col-grip", `Resize ${col.label}`);
+    th.append(grip);
+    bindEdgeGrip(grip, th, {
+      min: col.min,
+      max: 640,
+      onWidth: (width) => {
+        const widths = storedWidths(COL_WIDTHS);
+        widths[col.id] = Math.max(col.min, width);
+        storeWidths(COL_WIDTHS, widths);
+        applyColWidths(table);
+      },
+      onReset: () => {
+        const widths = storedWidths(COL_WIDTHS);
+        delete widths[col.id];
+        storeWidths(COL_WIDTHS, widths);
+        rerender();
+      },
+    });
+  });
+}
 
 /** Whether a job has an open pull request: one the build opened that the job has not finished with. */
 function openPr(job: Job): boolean {
@@ -140,12 +244,12 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
     el("td", { class: "mono", text: job.step }),
     el("td", {}, statusPill(job)),
     el("td", { class: "nowrap" }, (job.decided && decisionLine(job.decided.outcome, job.decided.by, job.decided.by_name)) ?? "-"),
-    el("td", { class: "dim", title: when(job.created_at), text: ago(job.created_at) })));
+    el("td", { class: "dim nowrap", title: ago(job.created_at), text: stamp(job.created_at) })));
   const table = tableBox<Job>({
     id: "jobs",
     title: "Jobs",
     items: jobs,
-    text: (job) => `${jobLabel(job)} ${job.project} ${issueText(job.issue)} ${job.title} ${stopped(job)} ${job.team} ${job.decided?.by_name ?? ""}`,
+    text: (job) => `${jobLabel(job)} ${job.project} ${issueText(job.issue)} ${job.title} ${stopped(job)} ${job.team} ${job.decided?.by_name ?? ""} ${stamp(job.created_at)}`,
     picks: [
       { key: "team", label: "Team", all: "all teams", values: (job) => (job.team ? [job.team] : []) },
       { key: "project", label: "Project", all: "all projects", values: (job) => [job.project] },
@@ -153,13 +257,20 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
       { key: "step", label: "Step", all: "all steps", values: (job) => [job.step] },
       { key: "decider", label: "Decided by", all: "anyone", values: (job) => (job.decided ? [deciderName(job.decided.by, job.decided.by_name)] : []) },
     ],
+    choices: [timeChoice(options)],
     choice: statusChoice(jobs, options),
+    order: sortJobs,
     paged: true,
-    keep: (job) => (pick === "all" || (pick === "prs" ? openPr(job) : displayStatus(job) === pick)) && rowMatches(job, options.query),
+    keep: (job) => (pick === "all" || (pick === "prs" ? openPr(job) : displayStatus(job) === pick)) && rowMatches(job, options.query) && inTimeRange(job.created_at, timeRange),
     empty: "No jobs yet. Make one with New job.",
-    table: (shown) => el("div", { class: "scroll" }, el("table", { class: "jobs jobs-table" },
-      el("thead", {}, el("tr", {}, ["Job", "Project", "Team", "Pipe", "Step", "Status", "Decided", "Made"].map((t) => el("th", { scope: "col", text: t })))),
-      el("tbody", {}, rows(shown)))),
+    table: (shown) => {
+      const node = el("table", { class: "jobs jobs-table" },
+        el("colgroup", {}, COLS.map((col) => el("col", { "data-col": col.id }))),
+        el("thead", {}, el("tr", {}, COLS.map((col) => sortHeader(col, options.rerender)))),
+        el("tbody", {}, rows(shown)));
+      bindJobsTable(node, options.rerender);
+      return el("div", { class: "scroll" }, node);
+    },
     rerender: options.rerender,
   });
   const form_ = form.open ? projectsForm(options) : null;
@@ -171,6 +282,39 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
     form_,
     table,
   ].filter((node) => node !== null);
+}
+
+function sortHeader(col: (typeof COLS)[number], rerender: () => void): HTMLElement {
+  const on = sort.key === col.id;
+  return el("th", { scope: "col", "aria-sort": on ? (sort.dir > 0 ? "ascending" : "descending") : "none" },
+    el("button", {
+      type: "button", class: `sort${on ? " on" : ""}`, "data-focus": `sort:${col.id}`,
+      onclick: () => {
+        sort = { key: col.id, dir: on ? (sort.dir === 1 ? -1 : 1) : (col.id === "made" || col.id === "status" ? -1 : 1) };
+        try {
+          localStorage.setItem(SORT_KEY, JSON.stringify(sort));
+        } catch {
+          // the choice then lasts only as long as the page
+        }
+        rerender();
+      },
+    }, col.label, el("span", { class: "arrow", "aria-hidden": "true", text: on ? (sort.dir > 0 ? "▲" : "▼") : "↕" })));
+}
+
+function timeChoice(options: Options): Choice {
+  return {
+    label: "Time", all: "any time", value: timeRange,
+    set: (next) => {
+      timeRange = next;
+      try {
+        localStorage.setItem(TIME_KEY, next);
+      } catch {
+        // the choice then lasts only as long as the page
+      }
+      options.rerender();
+    },
+    options: TIME_RANGES.map((r) => ({ value: r.value, text: r.text })),
+  };
 }
 
 /** The statuses that have jobs, with their counts, and Open PRs: the filter of the jobs table. */

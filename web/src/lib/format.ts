@@ -17,6 +17,37 @@ export function when(stamp: string | null | undefined): string {
   return Number.isNaN(t) ? "" : new Date(t).toLocaleString();
 }
 
+/** Creation date and time in the reader's locale: "28 Dec 2026, 20:36". "-" when missing. */
+export function stamp(value: string | null | undefined): string {
+  const t = value ? Date.parse(value) : Number.NaN;
+  if (Number.isNaN(t)) return "-";
+  return new Date(t).toLocaleString(undefined, {
+    year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+}
+
+/** Time filters offered on the Job desk and the Jobs page. "" is every job. */
+export const TIME_RANGES: { value: string; text: string }[] = [
+  { value: "today", text: "today" },
+  { value: "7", text: "last 7 days" },
+  { value: "30", text: "last 30 days" },
+  { value: "90", text: "last 90 days" },
+];
+
+/** Whether `created` falls in the chosen range. An empty range keeps every stamp. */
+export function inTimeRange(created: string, range: string): boolean {
+  if (!range) return true;
+  const t = Date.parse(created);
+  if (Number.isNaN(t)) return false;
+  if (range === "today") {
+    const midnight = new Date();
+    midnight.setHours(0, 0, 0, 0);
+    return t >= midnight.getTime();
+  }
+  const days = Number(range);
+  return Number.isFinite(days) && t >= Date.now() - days * 86400000;
+}
+
 /** "3.1s", "2m 05s". */
 export function seconds(n: number): string {
   if (!Number.isFinite(n)) return "-";

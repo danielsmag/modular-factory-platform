@@ -14,6 +14,10 @@ export type BoxSpec<T> = {
   text: (item: T) => string;
   picks?: Pick<T>[];
   choice?: Choice;
+  /** More dropdowns whose choice the page keeps. */
+  choices?: Choice[];
+  /** Reorder the rows that passed the filters, before a page is taken. */
+  order?: (items: T[]) => T[];
   /** Show the rows a page at a time, with the size of a page to choose. */
   paged?: boolean;
   /** A filter the page keeps outside the box. The dropdowns still offer what it hides. */
@@ -68,11 +72,13 @@ export function tableBox<T>(spec: BoxSpec<T>): HTMLElement {
     .filter((entry) => entry.options.length);
   const q = st.query.trim().toLowerCase();
   // A choice the items no longer offer is not applied: its dropdown could not show it.
-  const shown = spec.items.filter((item) =>
+  const extra = [...(spec.choices ?? []), ...(spec.choice ? [spec.choice] : [])];
+  const kept = spec.items.filter((item) =>
     (spec.keep?.(item) ?? true)
     && (!q || spec.text(item).toLowerCase().includes(q))
     && picks.every(({ pick, options }) => !options.includes(st.picks[pick.key]) || pick.values(item).includes(st.picks[pick.key])));
-  const active = q !== "" || picks.some(({ pick }) => st.picks[pick.key]) || !!spec.choice?.value;
+  const shown = spec.order ? spec.order(kept) : kept;
+  const active = q !== "" || picks.some(({ pick }) => st.picks[pick.key]) || extra.some((c) => c.value);
   // The rows may have become fewer than the page the reader is on.
   st.page = Math.min(st.page, Math.max(0, Math.ceil(shown.length / st.size) - 1));
   const rows = spec.paged ? shown.slice(st.page * st.size, (st.page + 1) * st.size) : shown;
@@ -89,18 +95,18 @@ export function tableBox<T>(spec: BoxSpec<T>): HTMLElement {
       onchange: (e: Event) => { st.picks[pick.key] = (e.target as HTMLSelectElement).value; st.page = 0; spec.rerender(); },
     }, el("option", { value: "", text: pick.all, selected: !st.picks[pick.key] }),
     options.map((value) => el("option", { value, text: value, selected: st.picks[pick.key] === value })))),
-    spec.choice ? el("select", {
-      class: "tbox-select", "aria-label": spec.choice.label, title: spec.choice.label, "data-focus": `tbox:${spec.id}:choice`,
-      onchange: (e: Event) => { st.page = 0; spec.choice?.set((e.target as HTMLSelectElement).value); },
-    }, el("option", { value: "", text: spec.choice.all, selected: !spec.choice.value }),
-    spec.choice.options.map(({ value, text }) => el("option", { value, text, selected: spec.choice?.value === value }))) : null,
+    extra.map((choice, i) => el("select", {
+      class: "tbox-select", "aria-label": choice.label, title: choice.label, "data-focus": `tbox:${spec.id}:choice:${i}`,
+      onchange: (e: Event) => { st.page = 0; choice.set((e.target as HTMLSelectElement).value); },
+    }, el("option", { value: "", text: choice.all, selected: !choice.value }),
+    choice.options.map(({ value, text }) => el("option", { value, text, selected: choice.value === value })))),
     active ? el("button", {
       type: "button", class: "btn tbox-clear", text: "Clear",
       onclick: () => {
         st.query = "";
         st.picks = {};
         st.page = 0;
-        spec.choice?.set("");
+        extra.forEach((c) => c.set(""));
         spec.rerender();
       },
     }) : null) : null;

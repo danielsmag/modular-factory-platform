@@ -4,7 +4,8 @@
 import { yamlView } from "../lib/code";
 import { el, svg } from "../lib/dom";
 import { dagLegend, dagView, DAG_STATES } from "../lib/dag";
-import { elapsed as elapsedClock } from "../lib/format";
+import { elapsed as elapsedClock, versionLabel } from "../lib/format";
+import { appVersion } from "../lib/api";
 import { renderMarkdown, splitHeader } from "../lib/markdown";
 import { refresh as refreshAgentData } from "../views/agent-data";
 import { agentRoute, agentsView } from "../views/agents";
@@ -99,6 +100,7 @@ const state = {
   jobNode: null, logType: "all", logView: "trace", telemetry: null, pipeView: prefs.get("mfactory.pipeView", "default"),
   cfgPipe: prefs.get("mfactory.cfgPipe", "default"), cfgTab: "dag",
   planner: null, plannerNotify: prefs.get(PLANNER_NOTIFY_KEY, false) === true,
+  appVersion: "",
 };
 
 // An issue as people write it: a GitHub number gets "#", a named key such as PROJ-123 is shown as it is.
@@ -3332,19 +3334,14 @@ function workspaceFoot() {
   const projects = visibleProjects();
   const versions = [...new Set(projects.map((project) => project.version).filter((version) => version))];
   const tools = [...new Set(projects.flatMap((project) => project.tools || []))];
-  const bits = ["factory" + (versions.length ? " " + versions.join(", ") : "")];
+  const shown = state.appVersion ? versionLabel(state.appVersion) : (versions.length ? "v" + versions.join(", ") : "");
+  const bits = ["factory" + (shown ? " " + shown : "")];
   if (tools.length) bits.push(tools.join(", "));
   return bits.join(" · ");
 }
 function paintSide() {
   const node = document.getElementById("side-ver");
-  if (node) {
-    if (!state.workspace && state.index) node.textContent = "v" + state.index.version;
-    else if (state.workspace) {
-      const versions = [...new Set(visibleProjects().map((project) => project.version).filter(Boolean))];
-      node.textContent = versions.length ? "v" + versions.join(", ") : "";
-    } else node.textContent = "";
-  }
+  if (node) node.textContent = state.appVersion ? versionLabel(state.appVersion) : "";
   const need = document.getElementById("need-count");
   if (!need) return;
   let waiting = 0;
@@ -3402,7 +3399,7 @@ function render() {
     content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "user" ? accountView(render, userPage()) : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : view === "policies" ? policiesView(render) : board();
   } else {
     document.getElementById("foot-left").textContent = footLine(view);
-    document.getElementById("foot-right").textContent = `factory ${state.index.version} · ${state.index.tools.join(", ")}`;
+    document.getElementById("foot-right").textContent = `factory ${state.appVersion ? versionLabel(state.appVersion) : state.index.version} · ${state.index.tools.join(", ")}`;
     document.title = `factory · ${state.index.repo}`;
     content = view === "pipeline" ? pipeline() : view === "jobs" ? jobsPage() : view === "overview" ? overview() : view === "config" ? configView() : view === "user" ? accountView(render, userPage()) : view === "planner" ? plannerView() : view === "projects" ? projects() : view === "agents" ? agents() : view === "evals" ? evals() : view === "policies" ? policiesView(render) : board();
   }
@@ -3679,6 +3676,15 @@ export function start(user: User | null = null) {
   if (typeof matchMedia !== "undefined") matchMedia("(max-width: 700px)").addEventListener("change", () => render());
   render();
   refresh();
+  void appVersion().then((version) => {
+    if (!version) return;
+    state.appVersion = version;
+    paintSide();
+    const foot = document.getElementById("foot-right");
+    if (!foot || !foot.textContent) return;
+    if (state.workspace) foot.textContent = workspaceFoot();
+    else if (state.index) foot.textContent = `factory ${versionLabel(state.appVersion)} · ${state.index.tools.join(", ")}`;
+  });
   setInterval(refresh, REFRESH_MS);
   // A deploy or an eval run made from the command line shows on an open Agents or Evals page,
   // and a job a worker moved, or one made by another person, on the Jobs page.

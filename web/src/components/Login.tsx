@@ -1,4 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { appVersion } from "../lib/api";
+import { versionLabel } from "../lib/format";
 import { signIn } from "../lib/session";
 
 export function Login() {
@@ -6,6 +8,10 @@ export function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    void appVersion().then(setVersion, () => {});
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -39,6 +45,7 @@ export function Login() {
         <button type="submit" className="btn primary" disabled={busy}>
           {busy ? "Signing in…" : "Sign in"}
         </button>
+        {version && <p className="signin-ver">{versionLabel(version)}</p>}
       </form>
     </main>
   );
