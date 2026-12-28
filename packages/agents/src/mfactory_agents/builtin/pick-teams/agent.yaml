@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=../../schema/agent.schema.json
+#
+# A default agent, managed by the app: it changes only with a release and is never copied into the
+# home. To add to it, make agents/pick-teams/ in the home with `extends: pick-teams`.
+#
+# The default pipe has no such step. A project adds it before a `jobs` step that says `choose: pick-teams`, and the
+# agent is then given that step's list.
+
+schema: 1
+description: Picks which teams a request needs, from the list in the pipe.
+model: anthropic:claude-sonnet-5-5
+prompt: prompt.md
+outcomes: [DONE]

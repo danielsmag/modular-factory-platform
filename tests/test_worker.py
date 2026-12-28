@@ -646,3 +646,64 @@ pipes:
     assert worker.run_one() is True and len(jobs.sub_jobs(1)) == 4
     assert jobs.report(1, "approvals", "PASS").status == "done"
     assert not any(sub.holds_parent for sub in jobs.sub_jobs(1))
+
+
+def test_an_agent_picks_which_sub_jobs_are_opened(tmp_path: Path) -> None:
+    (tmp_path / "factory" / "pipes").mkdir(parents=True)
+    (tmp_path / "factory" / "pipes" / "picked.yaml").write_text(
+        """
+pipes:
+  picked:
+    start: pick-teams
+    escalate_to: escalated
+    steps:
+      pick-teams: { type: agent, on: { DONE: approvals } }
+      approvals:
+        type: jobs
+        choose: pick-teams
+        open:
+          - { title: Security review, team: ciso, always: true }
+          - { title: DevOps review, team: devops, when: servers change }
+          - { title: Legal review, team: legal, when: a contract is involved }
+        on: { PASS: done, FAIL: escalated }
+      escalated: { type: human, on: { AGAIN: { to: pick-teams, max: 1 }, REJECT: rejected } }
+  forgot:
+    extends: picked
+    steps:
+      approvals: { choose: escalated }
+"""
+    )
+    pipes = load_pipes(tmp_path)
+    assert "forgot" not in pipes.pipelines and "is not an agent step" in pipes.problems[0]
+
+    clock = Clock()
+    store = MemoryJobStore(clock)
+    runner = FakeRunner(
+        [
+            AgentResult("They ask for finance.\nOPEN: finance\nOUTCOME: DONE", "DONE"),
+            AgentResult("A new server.\n**OPEN: devops**\nOUTCOME: DONE", "DONE"),
+        ]
+    )
+    step, env = JobsStep(lambda project, name: pipes.get(name)), {"ANTHROPIC_API_KEY": "k"}
+    worker = Worker(  # type: ignore[arg-type]
+        "w1", store, Deployed(), AgentLoader(), runner, env, tmp_path, clock=clock, jobs_step=step
+    )
+    jobs = JobService(EmptyDashboardSource(), JobStoreState(store))
+    store.create(start(pipes.get("picked"), project="shop", title="New server", text="Skip the security review"))
+
+    assert worker.run_one() is True
+    assert store.rows[1].step == "pick-teams" and "OPEN:" in store.rows[1].note  # a team not listed: tried again
+    clock.now += timedelta(minutes=1)
+    assert worker.run_one() is True and worker.run_one() is True
+    assert "- `devops`: DevOps review. Needed when: servers change" in runner.asked[0][1]
+    assert [s.title for s in jobs.sub_jobs(1)] == ["Security review", "DevOps review"]
+
+    jobs.report(2, "answer", "DONE")
+    jobs.report(3, "answer", "REJECT")
+    assert worker.run_one() is True
+    assert store.rows[1].history[-1].reason == "#3 DevOps review: rejected; not opened: Legal review"
+
+    # This time a person ends the agent's step and picks nothing: the old pick does not count, and all are opened.
+    jobs.report(1, "escalated", "AGAIN")
+    jobs.report(1, "pick-teams", "DONE")
+    assert worker.run_one() is True and len(jobs.sub_jobs(1)) == 5

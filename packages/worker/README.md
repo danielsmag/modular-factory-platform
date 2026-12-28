@@ -14,7 +14,8 @@ A job in PostgreSQL is waiting at a step. The worker:
    tokens the run used are kept on the job's history entry.
 
 A `jobs` step has no agent (`jobs_step.py`): the worker opens its sub jobs, the job waits, and when they have all ended a
-worker takes the step again and reports `PASS` or `FAIL` ([ADR 0022](../../docs/adr/0022-sub-jobs.md)).
+worker takes the step again and reports `PASS` or `FAIL` ([ADR 0022](../../docs/adr/0022-sub-jobs.md)). With `choose`, an earlier agent step picks which
+ones: its answer needs an `OPEN:` line ([ADR 0023](../../docs/adr/0023-agents-pick-sub-jobs.md)).
 
 While the agent runs, the worker writes what it does to the job's trace (`trace_writer.py`): its text as it is written
 (at most four writes a second), each tool call and its answer, and what is committed or opened. A page reads it live from

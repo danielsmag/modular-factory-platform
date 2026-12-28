@@ -27,6 +27,7 @@ from mfactory_core.jobs.model import (
     Ticket,
     waited_job,
 )
+from mfactory_core.jobs.picks import offer
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, history_to_json
 from mfactory_core.jobs.sub_jobs import ONE_ANSWER, results
 from mfactory_core.jobs.trace import Run, TraceEvent
@@ -262,7 +263,7 @@ class JobService:
 
     def input_for(self, job: Job) -> str:
         """What an agent at the job's step is given: the request, then what the earlier steps wrote."""
-        return input_text(job, self.files(job.id), self.parent(job))
+        return input_text(job, self.files(job.id), self.parent(job), offer(self.pipeline(job), job.step))
 
     # ---- the shapes the API and the tools answer ----
 

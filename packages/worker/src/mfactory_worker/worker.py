@@ -43,7 +43,8 @@ from mfactory_core.jobs import (
     move,
     outcomes,
 )
-from mfactory_core.pipes.model import PipeError, Pipeline
+from mfactory_core.jobs.picks import chosen_by, offer, read_pick
+from mfactory_core.pipes.model import PipeError, Pipeline, Step
 from mfactory_core.pipes.resolve import pipeline_from_declaration
 from mfactory_core.pricing import PriceBook
 from mfactory_core.redact import Redactor, env_secrets
@@ -189,7 +190,7 @@ class Worker:
             return self._park(job, f"{agent_name} {problem}")
 
         parent: Job | None = None if job.parent_id is None else self._jobs.get(job.parent_id)
-        text: str = input_text(job, self._jobs.files(job.id), parent)
+        text: str = input_text(job, self._jobs.files(job.id), parent, offer(pipeline, job.step))
         allowed: list[str] = outcomes(job, pipeline)
         trace: TraceWriter | None = self._open_trace(job, agent_name, agent)
         try:
@@ -201,6 +202,10 @@ class Worker:
             return self._fail(job, f"{agent_name} did not end with OUTCOME: <{' | '.join(agent.outcomes)}>", trace)
         if executed.outcome not in allowed:
             return self._fail(job, f'step "{job.step}" takes {", ".join(allowed)}, not {executed.outcome}', trace)
+        picks_for: Step | None = chosen_by(pipeline, job.step)
+        if picks_for is not None and read_pick(executed.result.text, picks_for) is None:
+            return self._fail(job, f"{agent_name} did not name sub jobs of the list on an `OPEN:` line", trace)
+        now: datetime = self._clock()
         moved: Job = move(
             executed.job,
             pipeline,
@@ -208,8 +213,8 @@ class Worker:
             reason=executed.reason,
             by=f"agent:{agent_name}",
             usage=executed.result.usage,
+            at=now,
         )
-        now: datetime = self._clock()
         written: list[JobFile] = [JobFile(f"{job.step}.md", job.step, executed.result.text, now)]
         if executed.diff is not None:
             written.append(JobFile("diff.md", job.step, executed.diff, now))
