@@ -49,6 +49,8 @@ it costs.
   public repository's issue does not show what they read
 - [0026-agents-use-github-and-jira.md](0026-agents-use-github-and-jira.md): agents use GitHub and Jira through the
   existing connections; a GitHub App gives them a token that only reads the job's repository
+- [0027-policies.md](0027-policies.md): the home's `policies/` permit and forbid agents' tool calls, by agent, team, pipe
+  or project
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its
