@@ -219,6 +219,9 @@ class People:
             raise TakenError(f'there is already a team "{slug}"')
         return made
 
+    def describe_team(self, by: User, slug: str, does: str) -> None:
+        self._store.describe_team(self._managed(by, slug).id, " ".join(does.split()))
+
     def remove_team(self, by: User, slug: str) -> None:
         self._admin(by)
         self._store.delete_team(self._team(slug).id)

@@ -82,6 +82,10 @@ class UserStore(Protocol):
         """Add a team to the organization. None when the slug is taken."""
         ...
 
+    def describe_team(self, team_id: int, does: str) -> None:
+        """Keep what the team does."""
+        ...
+
     def delete_team(self, team_id: int) -> None: ...
 
     def members(self, team_id: int) -> list[Member]: ...
@@ -264,7 +268,7 @@ class PostgresUserStore:
 
     def teams(self) -> list[Team]:
         with self._db() as db:
-            rows = db.execute("SELECT id, slug, name FROM mfactory_teams ORDER BY slug").fetchall()
+            rows = db.execute("SELECT id, slug, name, does FROM mfactory_teams ORDER BY slug").fetchall()
         return [Team(*row) for row in rows]
 
     def create_team(self, slug: str, name: str) -> Team | None:
@@ -278,6 +282,10 @@ class PostgresUserStore:
                 (slug, name),
             ).fetchone()
         return Team(*row) if row else None
+
+    def describe_team(self, team_id: int, does: str) -> None:
+        with self._db() as db:
+            db.execute("UPDATE mfactory_teams SET does = %s WHERE id = %s", (does, team_id))
 
     def delete_team(self, team_id: int) -> None:
         with self._db() as db:

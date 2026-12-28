@@ -4,7 +4,7 @@ import { input, select } from "./connections";
 import { Loaded, check, formPanel } from "./people-common";
 
 type Member = { username: string; name: string; admin: boolean };
-type Team = { slug: string; name: string; manage: boolean; members: Member[] };
+type Team = { slug: string; name: string; does: string; manage: boolean; members: Member[] };
 type Listing = { teams: Team[]; people: { username: string; name: string }[] };
 
 export const teams = new Loaded<Listing>("/teams");
@@ -50,11 +50,29 @@ function addRow(team: Team, people: Listing["people"]): HTMLElement {
     }));
 }
 
+/** What each team's "What it does" field holds while it is changed, by team. */
+const described: Record<string, string> = {};
+
+/** What the team does, which agents read when they propose sub jobs. Who manages the team writes it. */
+function doesRow(team: Team): HTMLElement | null {
+  if (!team.manage) return team.does ? el("p", { class: "sub tbox-note", text: team.does }) : null;
+  return el("div", { class: "team-add team-does" },
+    input("What it does", described[team.slug] ?? team.does, (v) => { described[team.slug] = v; }, { help: "In a line, such as: Owns the API and its database. Agents read it to know which team to ask." }),
+    el("button", {
+      type: "button", class: "btn", text: "Save",
+      onclick: async () => {
+        const does = described[team.slug];
+        if (does !== undefined && await teams.change(`Saved ${team.slug}.`, "PUT", at(team.slug), { does })) delete described[team.slug];
+      },
+    }));
+}
+
 function teamPanel(team: Team, people: Listing["people"], orgAdmin: boolean): HTMLElement {
   return el("section", { class: "panel flush tbox", "aria-label": team.name },
     el("div", { class: "tbox-bar" },
       el("h3", { class: "tbox-title" }, team.name, " ", el("span", { class: "dim mono", text: team.slug })),
       orgAdmin ? el("button", { type: "button", class: "btn danger", onclick: () => removeTeam(team), text: "Delete team" }) : null),
+    doesRow(team),
     team.members.length ? el("div", { class: "scroll" }, el("table", { class: "conn-table" },
       el("thead", {}, el("tr", {}, ["Username", "Name", "Role", ""].map((t) => el("th", { scope: "col", text: t })))),
       el("tbody", {}, team.members.map((m) => el("tr", {},
@@ -89,5 +107,6 @@ export function teamsView(redraw: () => void, orgAdmin: boolean): HTMLElement[] 
 export function resetTeams(): void {
   adding = null;
   for (const slug of Object.keys(picked)) delete picked[slug];
+  for (const slug of Object.keys(described)) delete described[slug];
   teams.reset();
 }

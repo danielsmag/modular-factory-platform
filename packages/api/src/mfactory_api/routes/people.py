@@ -19,6 +19,7 @@ from mfactory_core.users import (
     PeopleError,
     Profile,
     TakenError,
+    Team,
     TeamMembers,
     UnknownError,
     User,
@@ -45,6 +46,11 @@ class UserEdit(BaseModel):
 class NewTeam(BaseModel):
     slug: str
     name: str = ""
+
+
+class TeamEdit(BaseModel):
+    does: str = Field(max_length=300)
+    """What the team does, in a line, for the agents that propose sub jobs."""
 
 
 class Membership(BaseModel):
@@ -107,7 +113,8 @@ def _team(found: TeamMembers) -> dict[str, Any]:
     members: list[dict[str, Any]] = [
         {"username": m.user.username, "name": m.user.name, "admin": m.admin} for m in found.members
     ]
-    return {"slug": found.team.slug, "name": found.team.name, "manage": found.manage, "members": members}
+    team: Team = found.team
+    return {"slug": team.slug, "name": team.name, "does": team.does, "manage": found.manage, "members": members}
 
 
 def people_router(people: People | None) -> APIRouter:
@@ -151,6 +158,11 @@ def people_router(people: People | None) -> APIRouter:
         with answered():
             team = a[0].add_team(a[1], body.slug, body.name)
         return {"slug": team.slug, "name": team.name}
+
+    @router.put("/teams/{slug}", status_code=status.HTTP_204_NO_CONTENT, dependencies=write)
+    def describe_team(slug: str, body: TeamEdit, a: tuple[People, User] = Depends(asking)) -> None:
+        with answered():
+            a[0].describe_team(a[1], slug, body.does)
 
     @router.delete("/teams/{slug}", status_code=status.HTTP_204_NO_CONTENT, dependencies=write)
     def remove_team(slug: str, a: tuple[People, User] = Depends(asking)) -> None:

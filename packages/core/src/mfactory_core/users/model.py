@@ -56,6 +56,8 @@ class Team:
     slug: str
     """What a project names its team by."""
     name: str
+    does: str = ""
+    """What it is asked for, in a line: "Owns the API and its database". Agents that propose sub jobs read it."""
 
 
 @dataclass(frozen=True, slots=True)
