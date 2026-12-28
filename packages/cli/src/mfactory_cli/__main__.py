@@ -65,14 +65,14 @@ def installed_version() -> str:
 def _real_evaluator() -> EvalRunner:
     """The runner and scorers that call a model. Imported here: LangGraph is slow to import, and ``list`` needs none."""
     from mfactory_agents.langgraph_runner import LangGraphRunner
-    from mfactory_agents.mcp_tools import connection_tools
+    from mfactory_agents.mcp_tools import connection_tools, resolve, servers_from
     from mfactory_agents.scorers import AgentEvalsTrajectory, OpenEvalsJudge
 
     return EvalRunner(
         LangGraphRunner(),
         OpenEvalsJudge(),
         AgentEvalsTrajectory(),
-        lambda agent: connection_tools(agent.connections, Connection.get),
+        lambda agent: connection_tools(resolve(agent.connections, servers_from(Connection.get))),
     )
 
 

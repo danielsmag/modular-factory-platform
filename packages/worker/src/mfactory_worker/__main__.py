@@ -120,9 +120,7 @@ def main() -> int:
                 prices=PriceBook(settings.prices),
                 export=export,
                 jobs_step=jobs_step,
-                connections=AgentConnections(
-                    find_connection, lambda project: github.is_private(subscriptions.get(project).repo), store
-                ),
+                connections=AgentConnections(find_connection, subscriptions, github.is_private, store),
                 directory=None if users is None else lambda: directory(home, projects, users),
             )
             log = logging.getLogger("mfactory.worker")

@@ -12,7 +12,13 @@ class JiraConnection(Connection):
     fields: ClassVar[tuple[Field, ...]] = (
         Field("url", "Site URL", required=True, help="https://acme.atlassian.net"),
         Field("email", "Account email", required=True),
-        Field("token", "API token", secret=True, required=True),
+        Field(
+            "token",
+            "API token",
+            secret=True,
+            required=True,
+            help="An agent that names this connection can reach all that the account can.",
+        ),
     )
 
     def headers(self) -> dict[str, str]:
