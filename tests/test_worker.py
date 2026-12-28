@@ -8,7 +8,7 @@ import json
 import tarfile
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -18,6 +18,8 @@ from typing import BinaryIO
 
 import pytest
 import uvicorn
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from dependency_injector import providers
 from fakes import MemoryJobStore, MemoryTraceStore
 from fastapi.testclient import TestClient
@@ -42,6 +44,7 @@ from mfactory_agents import (
 from mfactory_agents.runner import AgentTool, SchemaTool
 from mfactory_agents.store import Deployment
 from mfactory_api.container import Container
+from mfactory_connections import GitHubAppTokens, HttpResponse
 from mfactory_core import EmptyDashboardSource
 from mfactory_core.github import NewTreeEntry, PullRequest
 from mfactory_core.jobs import IssueRef, Job, JobError, JobFile, JobService, JobStoreState, Run, input_text, move, start
@@ -825,7 +828,8 @@ def test_an_agent_reads_another_system_and_a_public_issue_does_not_show_it(tmp_p
     with mcp_serving() as url:
         connections = AgentConnections(
             lambda conn_id: Connection(conn_id, "mcp", {"url": url, "token": tokens[conn_id]}),
-            lambda project: False,  # anyone can read the repository
+            Shop(),
+            lambda repo: False,  # anyone can read the repository
             store,
         )
         worker = Worker(  # type: ignore[arg-type]
@@ -848,3 +852,45 @@ def test_an_agent_reads_another_system_and_a_public_issue_does_not_show_it(tmp_p
     assert store.rows[1].step == "ask-author"
     assert "4711" in store.files(1)[-1].body  # the job's page has the answer, the public issue does not
     assert "4711" not in store.comments[-1].body and "only on the job's page" in store.comments[-1].body
+
+
+def test_an_agent_gets_the_projects_github_app_token_narrowed_to_read_its_repository(tmp_path: Path) -> None:
+    pem: str = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+    asked: list[bytes] = []
+
+    def github(url: str, headers: Mapping[str, str], body: bytes | None) -> HttpResponse:
+        if url.endswith("/repos/acme/shop/installation"):
+            return HttpResponse(200, b'{"id": 7, "permissions": {"contents": "write", "issues": "write"}}')
+        asked.append(body or b"")
+        return HttpResponse(201, b'{"token": "ghs_narrow"}')
+
+    class Followed:
+        def get(self, project: str) -> Subscription:
+            return Subscription(name="shop", repo="acme/shop", file="p.yaml", connections={"github": "acme-app"})
+
+    stored = {
+        "acme-app": Connection("acme-app", "github_app", {"app_id": "1", "private_key": pem}),
+        "jira": Connection("jira", "jira", {"url": "https://acme.atlassian.net", "email": "a@b.c", "token": "t0ken"}),
+    }
+    connections = AgentConnections(
+        stored.__getitem__,
+        Followed(),
+        lambda repo: True,
+        MemoryJobStore(),
+        lambda values, repo: GitHubAppTokens(
+            values["app_id"], values["private_key"], "https://api.github.com", http=github
+        ).narrow_token(repo),
+    )
+    job: Job = start(load_pipes(tmp_path).get("default"), project="shop", title="T", text="")
+
+    server = connections.server(job, "github", "read")  # `github`: the connection the project names
+    assert json.loads(asked[0]) == {"repositories": ["shop"], "permissions": {"contents": "read", "issues": "read"}}
+    assert (server.name, server.headers["Authorization"], server.reads_only) == ("github", "Bearer ghs_narrow", True)
+    assert server.headers["X-MCP-Readonly"] == "true" and "ghs_narrow" in server.secrets
+    assert "acme/shop" in server.note  # else the agent cannot know what to search
+
+    jira = connections.server(job, "jira", "read")
+    assert jira.url == "https://mcp.atlassian.com/v2/mcp" and "acme.atlassian.net" in jira.note
+    assert jira.headers["Authorization"] == "Basic YUBiLmM6dDBrZW4="

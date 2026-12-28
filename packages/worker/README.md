@@ -53,6 +53,10 @@ For an agent with `connections` in its `agent.yaml`, the worker opens each one's
 private, the job is first marked so that the platform puts none of its agents' text on GitHub
 ([ADR 0025](../../docs/adr/0025-agents-use-other-systems.md)). The connections' tokens are removed from the trace.
 
+`github`, `github_app` and `jira` connections use their system's hosted MCP server. From a GitHub App the worker asks
+for a token for each run that only reads the job's repository
+([ADR 0026](../../docs/adr/0026-agents-use-github-and-jira.md)).
+
 ## An agent that works on the project's files
 
 An agent with `workspace: read` or `write` in its `agent.yaml` (the default `build` agent has `write`) runs through

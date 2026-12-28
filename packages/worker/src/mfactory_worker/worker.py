@@ -53,7 +53,7 @@ from mfactory_core.pipes.model import PipeError, Pipeline, Step
 from mfactory_core.pipes.resolve import pipeline_from_declaration
 from mfactory_core.pricing import PriceBook
 from mfactory_core.redact import Redactor, env_secrets
-from mfactory_worker.agent_connections import AgentConnections
+from mfactory_worker.agent_connections import AgentConnections, Connected
 from mfactory_worker.jobs_step import CannotOpenError, JobsStep
 from mfactory_worker.otel import OtelExport
 from mfactory_worker.trace_writer import RunExport, TraceWriter
@@ -208,11 +208,11 @@ class Worker:
         allowed: list[str] = outcomes(job, pipeline)
         trace: TraceWriter | None = None
         try:
-            with _Lease(self._jobs, job.id, self._name, self._settings), self._connected(agent) as tools:
+            with _Lease(self._jobs, job.id, self._name, self._settings), self._connected(job, agent) as connected:
                 if agent.connections and self._connections is not None:
                     job = self._connections.mark(job, parent)
-                trace = self._open_trace(job, agent_name, agent)
-                executed: Executed = self._execute(job, agent, pipeline, text, allowed, trace, tools)
+                trace = self._open_trace(job, agent_name, agent, connected.secrets)
+                executed: Executed = self._execute(job, agent, pipeline, text, allowed, trace, connected.tools)
         except ToolsUnavailableError as e:
             return self._park(job, f"{agent_name} {e}")
         except Exception as e:  # a model, a tool or the network can raise anything: this step failed, not the worker
@@ -272,13 +272,13 @@ class Worker:
             return self._park(job, str(e))
         log.info("job %s: %s: %s", job.id, job.step, done)
 
-    def _connected(self, agent: AgentSpec) -> AbstractContextManager[Sequence[AgentTool]]:
-        """The tools of the agent's connections, for one run."""
+    def _connected(self, job: Job, agent: AgentSpec) -> AbstractContextManager[Connected]:
+        """What the agent's connections give one run on ``job``."""
         if not agent.connections:
-            return nullcontext(())
+            return nullcontext(Connected())
         if self._connections is None:
             raise ToolsUnavailableError("uses connections, and this worker has none")
-        return self._connections.open(agent)
+        return self._connections.open(job, agent)
 
     def _execute(
         self,
@@ -300,7 +300,9 @@ class Worker:
         options = pipeline.steps[job.step].options
         return self._workspaces.run(job, agent, options, text, self._runner, allowed, self._name, trace, tools)
 
-    def _open_trace(self, job: Job, agent_name: str, agent: AgentSpec | None) -> TraceWriter | None:
+    def _open_trace(
+        self, job: Job, agent_name: str, agent: AgentSpec | None, secrets: Sequence[str] = ()
+    ) -> TraceWriter | None:
         """Begin the run's trace, or None when none is kept. The job's version tells a second visit from a retry."""
         if self._traces is None:
             return None
@@ -317,7 +319,7 @@ class Worker:
         except JobError as e:  # the trace is not the job: run the step without it
             log.warning("job %s: cannot start a trace: %s", job.id, e)
             return None
-        redactor: Redactor = self._redactor(job, agent)
+        redactor: Redactor = self._redactor(job, agent, secrets)
         listener: RunExport | None = None
         if self._export is not None:
             try:
@@ -326,20 +328,19 @@ class Worker:
                 log.warning("job %s: cannot start the OTLP export of this run: %s", job.id, e)
         return TraceWriter(self._traces, run, prices=self._prices, redactor=redactor, export=listener)
 
-    def _redactor(self, job: Job, agent: AgentSpec | None) -> Redactor:
-        """What the trace must not keep: the worker's keys and tokens, and the key this agent's model uses.
+    def _redactor(self, job: Job, agent: AgentSpec | None, connected: Sequence[str] = ()) -> Redactor:
+        """What the trace must not keep: the worker's keys and tokens, the key this agent's model uses, and
+        ``connected``, the secrets of its connections.
 
         ``agent`` is None for a try whose agent could not be loaded: it has no model, so no key of its own.
         """
-        secrets: list[str] = env_secrets(self._env)
+        secrets: list[str] = [*env_secrets(self._env), *connected]
         try:
             found = self._keys.find(agent.provider, agent.key, self._project_key_for(job, agent)) if agent else None
         except ConnectionsError:  # the step is parked or failed for it elsewhere
             found = None
         if found is not None:
             secrets.append(found.api_key)
-        if agent is not None and self._connections is not None:
-            secrets += self._connections.secrets(agent)
         return Redactor(secrets)  # a GitHub token from a connection has the shape of one, which the redactor knows
 
     @staticmethod

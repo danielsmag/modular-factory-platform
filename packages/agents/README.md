@@ -74,8 +74,9 @@ The editor can check both files against `schema/agent.schema.json` and `schema/c
 
 ## Using other systems
 
-An agent can use the tools of any system that has an MCP server. Make an `mcp` connection for it in Settings →
-Connections (its Test button lists the tools), and name it in `agent.yaml`:
+An agent can use the tools of GitHub, of Jira and Confluence, and of any system that has an MCP server. GitHub and
+Jira need only the connections the platform already uses. For another system, make an `mcp` connection in Settings →
+Connections (its Test button lists the tools). Then name it in `agent.yaml`:
 
 ```yaml
 extends: intake
@@ -85,12 +86,43 @@ connections:
   tracker: [get_ticket]         # or only the tools named, which may write
 ```
 
+To have `intake` find duplicates and read what a request links to, and `spec` read the pages behind it:
+
+```yaml
+# agents/intake/agent.yaml
+extends: intake
+extra_prompt: extra.md          # "Look for an issue that asks for the same thing. When you find one, ask about it."
+connections:
+  github: read                  # the job's project's GitHub connection
+  jira_default: read
+```
+
+```yaml
+# agents/spec/agent.yaml
+extends: spec
+extra_prompt: extra.md          # "Read the tickets and Confluence pages the request names."
+connections:
+  github: read
+  jira_default: read
+```
+
+| Name in `agent.yaml` | What the agent reaches |
+| --- | --- |
+| `github` | The GitHub connection the job's project names, else `github_default` |
+| a `github_app` connection | The job's repository only, and only to read, so no tool that writes can be named |
+| a `github` connection | All its token can reach |
+| a `jira` connection | Jira, and Confluence when the token has its scopes. An Atlassian admin must allow API tokens |
+| an `mcp` connection | Its server's tools |
+
+GitHub's tools are those of its repositories, issues and pull requests; a tool of another area can be named. GitHub
+Enterprise is not supported. See [ADR 0026](../../docs/adr/0026-agents-use-github-and-jira.md).
+
 The model sees each tool as `<connection id>__<tool>`, and an eval case may expect it by that name. With `extends` the
 connections are added to the default's. A connection that is missing or refused makes the step wait with the reason; a
 tool that fails during a run answers with it. An answer is cut as a workspace tool's is. `mfactory-cli eval` reads the
 connection from `MFACTORY_CONN_<ID>`, as `Connection.get` does:
 `MFACTORY_CONN_DOCS='{"conn_type": "mcp", "url": "https://mcp.example.com/mcp", "token": "..."}'`. The scheduler's
-`read-reply` agent gets no connections.
+`read-reply` agent gets no connections, and `mfactory-cli` cannot use a `github_app` one.
 
 **Anyone who can open an issue can try to steer the agent**, so give a connection's token as little access as you can.
 On a repository that is not private, a job whose agent used a connection keeps what its agents write off GitHub

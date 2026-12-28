@@ -67,7 +67,8 @@ edit that leaves a secret empty sends `***`, which keeps the stored value. Write
 
 ## Tools for agents
 
-An `mcp` connection is a system's MCP server: its URL, a token sent as a bearer token, and any extra headers. An agent
+`github`, `github_app` and `jira` connections can be named by an agent as they are. For any other system, an `mcp`
+connection is its MCP server: its URL, a token sent as a bearer token, and any extra headers. An agent
 that names it in `agent.yaml` may use its tools ([packages/agents](../agents/README.md#using-other-systems)). Test signs
 in and lists them, saying which are read-only.
 
