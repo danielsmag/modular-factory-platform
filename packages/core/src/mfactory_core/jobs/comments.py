@@ -26,7 +26,15 @@ from typing import Final
 
 from mfactory_core.jobs.engine import outcomes, waits_for_author, waits_for_maintainer
 from mfactory_core.jobs.inputs import latest_files, without_proposal
-from mfactory_core.jobs.model import HistoryEntry, IssueRef, IssueSource, Job, JobFile, Outgoing
+from mfactory_core.jobs.model import (
+    HistoryEntry,
+    IssueRef,
+    IssueSource,
+    Job,
+    JobFile,
+    Outgoing,
+    job_key,
+)
 from mfactory_core.jobs.proposals import proposed
 from mfactory_core.pipes.model import Pipeline, Step
 from mfactory_core.pipes.resolve import pipeline_from_declaration
@@ -62,11 +70,6 @@ NOT_A_USER: Final = "<!-- mfactory not-a-user -->"
 def answered_by(body: str, source: IssueSource, who: str) -> str:
     """A question with ``who`` in the place of the sentence that says who the tracker lets answer."""
     return body.replace(_WHO_ANSWERS[source], who)
-
-
-def name_of(project: str, number: int) -> str:
-    """A job as people name it: ``hello-world #3``."""
-    return f"{project} #{number}"
 
 
 def choices(job: Job, pipeline: Pipeline) -> dict[str, str]:
@@ -120,7 +123,7 @@ def _waiting(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
     step: Step | None = pipeline.steps.get(job.step)
     options = step.options if step is not None else {}
     fallback: str = f"does {job.step} by hand" if step is not None and step.type != "human" else "needs a person"
-    parts: list[str] = [f"**{name_of(job.project, job.number)}: {options.get('ask') or fallback}**"]
+    parts: list[str] = [f"**{job.key}: {options.get('ask') or fallback}**"]
     last: HistoryEntry | None = job.history[-1] if job.history else None
     # The last move a person or an agent made: a step that is switched off is passed through, not decided.
     moved: HistoryEntry | None = next((h for h in reversed(job.history) if not h.skipped), None)
@@ -156,7 +159,7 @@ def _waiting(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
 
 
 def _ended(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
-    parts: list[str] = [f"**{name_of(job.project, job.number)} {_ENDED[job.status]}.**"]
+    parts: list[str] = [f"**{job.key} {_ENDED[job.status]}.**"]
     if job.decisions:
         parts.append(_decided(job.decisions[-1]))
     last: HistoryEntry | None = next((h for h in reversed(job.history) if not h.skipped), None)
@@ -227,6 +230,6 @@ def render(entry: Outgoing, public_url: str, mentions: Sequence[str] = ()) -> st
     """
     link: str = ""
     if public_url.startswith(("http://", "https://")):
-        link = f"\n\n[Open {name_of(entry.project, entry.number)}]({public_url.rstrip('/')}/#/jobs/{entry.job_id})"
+        link = f"\n\n[Open {job_key(entry.job_id)}]({public_url.rstrip('/')}/#/jobs/{entry.job_id})"
     told: str = "\n\n" + " ".join(f"@{login}" for login in mentions) if mentions else ""
     return f"{entry.body}{link}{told}\n\n{marker(entry)}"

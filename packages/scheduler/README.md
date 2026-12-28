@@ -18,8 +18,8 @@ Every `[refresh] seconds` (60 by default) it:
    to the only one there is; else the scheduler asks on the ticket, and the reporter replies with a name. The comments, the status label and the
    answers below work on tickets too ([ADR 0010](../../docs/adr/0010-jira-comments.md),
    [ADR 0011](../../docs/adr/0011-jira-answers.md));
-4. **makes the jobs that are missing**, on the project's default pipe: `JobService.create_from_issue`, which numbers
-   the job within its project (`hello-world #3`) and keeps the issue's number, link and author. With `[issues] authors`
+4. **makes the jobs that are missing**, on the project's default pipe: `JobService.create_from_issue`, which keeps
+   the issue's number, link and author on the job. With `[issues] authors`
    set to `users` or `team` (and sign-in on), another author's issue gets one comment instead, and a job only when an
    admin of the project's team replies `/mfactory`, or the account gets linked
    ([ADR 0016](../../docs/adr/0016-issue-authors.md));

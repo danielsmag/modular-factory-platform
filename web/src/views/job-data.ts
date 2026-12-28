@@ -27,6 +27,7 @@ export type IssueRef = {
 export type PullRef = { number: number; url: string };
 export type Job = {
   id: number;
+  key: string;
   /** The job's place in its project: shown as `hello-world #3`. The id is only what addresses and API routes use. */
   number: number;
   /** Null for a job made by hand. */
@@ -115,9 +116,9 @@ export type HistoryEntry = { step: string; outcome: string | null; to: string; a
 export type GraphStep = { name: string; type: string; enabled: boolean; skip: string | null; who: unknown; edges: { outcome: string; to: string; max: number | null }[] };
 export type Graph = { pipeline: string; start: string; escalate_to: string; end_states: string[]; steps: GraphStep[] };
 /** A job as its parent lists it. `id` is null for one this user does not see. */
-export type SubJob = { id: number | null; project: string; number: number; title: string; status: Status; assignee_name: string; finished_at: string | null };
+export type SubJob = { id: number | null; key: string; project: string; number: number; title: string; status: Status; assignee_name: string; finished_at: string | null };
 /** The job a sub job is part of, with its request. `id` is null when this user does not see it. */
-export type ParentJob = { id: number | null; project: string; number: number; title: string; text: string };
+export type ParentJob = { id: number | null; key: string; project: string; number: number; title: string; text: string };
 /** A sub job an agent proposed: it opens when the step is approved. `project` is "" for one in this job's project, and
  * `team` is who would get it, "" for nobody. */
 export type Proposed = { title: string; text: string; project: string; team: string; team_name: string };

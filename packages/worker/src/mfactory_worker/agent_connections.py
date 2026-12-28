@@ -119,5 +119,5 @@ class AgentConnections:
         try:
             return not self._is_private(self._subscriptions.get(job.project).repo)
         except FactoryError as e:  # not known: as if it were public
-            log.warning("job %s: cannot tell whether %s's repository is private: %s", job.id, job.project, e)
+            log.warning("job %s: cannot tell whether %s's repository is private: %s", job.key, job.project, e)
             return True

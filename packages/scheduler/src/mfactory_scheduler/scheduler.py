@@ -77,7 +77,6 @@ from mfactory_core.jobs.comments import (
     answered_by,
     choices,
     is_ours,
-    name_of,
     outcome_named,
     reply_to,
     waits_for_author,
@@ -85,6 +84,7 @@ from mfactory_core.jobs.comments import (
     was_read,
 )
 from mfactory_core.jobs.engine import MERGED_BY_HAND
+from mfactory_core.jobs.model import job_key
 from mfactory_core.pipes.graph import END_STATES
 from mfactory_core.projects import ProjectSet, Subscription
 from mfactory_core.users import Access, People
@@ -242,7 +242,7 @@ class Scheduler:
         for ticket in tickets if self._gate is None else self._allowed(self._gate, subscription, source, tickets):
             job: Job | None = self._jobs.create_from_issue(subscription.name, None, ticket)
             if job is not None:
-                log.info("%s: made from %s", name_of(subscription.name, job.number), ticket.ref.url)
+                log.info("%s: made from %s", job.key, ticket.ref.url)
                 made.append(job)
         return made
 
@@ -350,7 +350,7 @@ class Scheduler:
                     note: str = "" if status is None else self._jira.move(job.issue.key, status)
                     self._jobs.store.ticket_moved(job, note)
                     if note:
-                        log.warning("%s: %s", name_of(job.project, job.number), note)
+                        log.warning("%s: %s", job.key, note)
                 self._failing.pop(key, None)
             except FactoryError as e:  # Jira or the database is down: the next tick tries again
                 if self._failing.get(key) != str(e):
@@ -393,7 +393,7 @@ class Scheduler:
             else:
                 self._jobs.store.sent(entry.id, comment_id)
                 self._failing.pop(key, None)
-                log.info("%s: commented on %s", name_of(entry.project, entry.number), issue)
+                log.info("%s: commented on %s", job_key(entry.job_id), issue)
 
     def _mentions(self, subscription: Subscription, entry: Outgoing) -> list[str]:
         """Who to notify of a question: the members of the project's team, when its step is a maintainer's."""
@@ -422,7 +422,7 @@ class Scheduler:
             for job in waiting:
                 if job.issue is None:
                     continue
-                key: str = f"{name_of(job.project, job.number)} reply"
+                key: str = f"{job.key} reply"
                 try:
                     self._answer(subscription, job, still_open.get((subscription.name, job.issue.source)))
                     self._failing.pop(key, None)
@@ -430,7 +430,7 @@ class Scheduler:
                     pass  # a person moved the job on the page meanwhile: nothing to answer
                 except FactoryError as e:
                     if self._failing.get(key) != str(e):
-                        log.warning("%s: %s", name_of(job.project, job.number), e)
+                        log.warning("%s: %s", job.key, e)
                     self._failing[key] = str(e)
 
     def _read_pulls(self, subscriptions: Mapping[str, Subscription]) -> None:
@@ -446,7 +446,7 @@ class Scheduler:
                 log.warning("%s: %s", subscription.name, e)
                 continue
             for job in open_jobs:
-                key: str = f"{name_of(job.project, job.number)} pull request"
+                key: str = f"{job.key} pull request"
                 try:
                     self._follow_pull(subscription, job)
                     self._failing.pop(key, None)
@@ -454,7 +454,7 @@ class Scheduler:
                     pass  # the job moved meanwhile, or ended: the next tick reads it again
                 except FactoryError as e:
                     if self._failing.get(key) != str(e):
-                        log.warning("%s: %s", name_of(job.project, job.number), e)
+                        log.warning("%s: %s", job.key, e)
                     self._failing[key] = str(e)
 
     def _follow_pull(self, subscription: Subscription, job: Job) -> None:
@@ -470,7 +470,7 @@ class Scheduler:
         by: str | None = f"github:{closer}" if closer else None
         who: str = f" by @{closer}" if closer else ""
         self._jobs.pr_closed(job.id, job.step, f"Pull request #{job.pr_number} was closed{who} without merging.", by)
-        log.info("%s: pull request #%d closed: rejected", name_of(job.project, job.number), job.pr_number)
+        log.info("%s: pull request #%d closed: rejected", job.key, job.pr_number)
 
     def _tags(self, subscription: Subscription, decided: Iterable[HistoryEntry]) -> list[str]:
         """The labels of the project's team, and of who approved and who rejected the job."""
@@ -500,7 +500,7 @@ class Scheduler:
         if any(entry.outcome == MERGED_BY_HAND and not entry.skipped for entry in job.history):
             return
         self._jobs.report(job.id, job.step, MERGED_BY_HAND, by=f"github:{login}" if login else None)
-        log.info("%s: pull request #%s was merged by hand", name_of(job.project, job.number), job.pr_number)
+        log.info("%s: pull request #%s was merged by hand", job.key, job.pr_number)
 
     def _answer(self, subscription: Subscription, job: Job, still_open: set[str] | None) -> None:
         """Move a job that waits for the author if the author has answered, or the issue was closed, and a job that
@@ -537,7 +537,7 @@ class Scheduler:
             if dropped is not None:
                 by: str | None = f"{job.issue.source}:{dropped.by}" if dropped.by else None
                 self._jobs.report(job.id, job.step, "REJECT", dropped.reason, by)
-                log.info("%s: rejected: %s", name_of(job.project, job.number), dropped.reason)
+                log.info("%s: rejected: %s", job.key, dropped.reason)
 
     def _maintainer(
         self, subscription: Subscription, job: Job, asked: Asked, ask: str, takes: Mapping[str, str]
@@ -605,12 +605,12 @@ class Scheduler:
             access: Access | None = self._people.access_of_account(job.issue.source, reply.author)
             name = access.user.name if access is not None else name
         self._jobs.report(job.id, job.step, outcome, text, by, name)
-        log.info("%s: %s by %s on issue %s", name_of(job.project, job.number), outcome, by, job.issue.key)
+        log.info("%s: %s by %s on issue %s", job.key, outcome, by, job.issue.key)
 
     def _tell(self, subscription: Subscription, job: Job, reply: Reply, outcome: str, to: str) -> None:
         """Say on the issue how a maintainer's reply was read."""
         assert job.issue is not None
-        label: str = name_of(job.project, job.number)
+        label: str = job.key
         said: str = f"Read as **{outcome.lower()}**: {label} goes on to `{to}`."
         try:
             self._sources[job.issue.source].reply(subscription, job.issue.key, reply_to(reply.id, said))

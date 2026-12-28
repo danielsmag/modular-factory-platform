@@ -175,7 +175,7 @@ class MemoryJobStore:
         if owed is not None and job.issue is not None:
             number: int = len(self.comments) + 1
             self.comments.append(
-                Outgoing(number, job.id, job.version, owed[0], owed[1], f"token{number}", job.project, job.number,
+                Outgoing(number, job.id, job.version, owed[0], owed[1], f"token{number}", job.project,
                          job.issue.source, job.issue.key, self._clock())
             )
 

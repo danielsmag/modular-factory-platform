@@ -239,7 +239,7 @@ function card(job: Job, inStep: boolean): HTMLElement {
     },
   },
     el("div", { class: "desk-card-top" },
-      el("span", { text: jobLabel(job) }),
+      el("span", { text: `${jobLabel(job)} · ${job.project}` }),
       el("span", { title: when(job.finished_at ?? job.created_at), text: ago(job.finished_at ?? job.created_at) })),
     el("a", { class: "desk-card-title", href, "data-focus": `desk:job:${job.id}`, text: job.title }),
     el("div", { class: "desk-state" }, dot(DOT[now]), `${now}${step}`),
@@ -416,7 +416,7 @@ function matches(job: Job): boolean {
   const q = top.query.trim().toLowerCase();
   if (!PICKS.every((pick) => !top[pick.key] || pick.of(job) === top[pick.key])) return false;
   if (top.assignee && !(top.assignee === ME ? job.mine : (job.assignee || NOBODY) === top.assignee)) return false;
-  return !q || [jobLabel(job), issueText(job.issue), job.title, job.step, stopped(job), job.team, job.assignee_name, job.decided?.by_name ?? ""].some((t) => t.toLowerCase().includes(q));
+  return !q || [jobLabel(job), job.project, issueText(job.issue), job.title, job.step, stopped(job), job.team, job.assignee_name, job.decided?.by_name ?? ""].some((t) => t.toLowerCase().includes(q));
 }
 
 function assigneePick(jobs: Job[], me: string, rerender: () => void): HTMLElement {

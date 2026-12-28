@@ -48,7 +48,7 @@ class JobsStep:
             jobs.open_sub_jobs(job, worker, opened, at)
             return f"opened {len(opened)} sub jobs"
         bad: list[Job] = [sub for sub in mine if sub.status != "done"]
-        reason: str = ", ".join(f"#{sub.number} {sub.title}: {sub.status}" for sub in bad)
+        reason: str = ", ".join(f"{sub.key} {sub.title}: {sub.status}" for sub in bad)
         reason = reason or f"{len(mine)} sub job{'s' if len(mine) > 1 else ''} done"
         if left := [entry["title"] for entry in step.options["open"] if entry not in entries]:
             reason += f"; not opened: {', '.join(left)}"

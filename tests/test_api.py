@@ -325,7 +325,7 @@ def test_jobs_are_created_and_moved_through_the_api(tmp_path: Path) -> None:
     )
     assert client.get(f"/api/v1/jobs/{job['id']}/files/intake.md").text == "Which printer?"
     stale = client.post(outcome, json=report, headers=write)  # sent again from a page that did not reload
-    assert stale.status_code == 409 and stale.json()["detail"] == "job 1 has moved on: it is at ask-author now"
+    assert stale.status_code == 409 and stale.json()["detail"] == "job MF-1 has moved on: it is at ask-author now"
     wrong = client.post(outcome, json={"step": "ask-author", "outcome": "ACCEPT"}, headers=write)
     assert wrong.status_code == 409 and "takes ANSWER, REJECT, MERGED" in wrong.json()["detail"]
 
@@ -568,7 +568,7 @@ def test_a_job_that_waits_for_another_job_goes_on_when_that_one_is_done(tmp_path
         assert client.post("/api/v1/jobs", json={"project": "shop", "title": title}).status_code == 201
 
     paused = client.put("/api/v1/jobs/1/waiting", json={"job": 2}).json()
-    assert (paused["waiting_for"], paused["waiting_name"], paused["waiting_job"]) == ("job:2", "shop #2", 2)
+    assert (paused["waiting_for"], paused["waiting_name"], paused["waiting_job"]) == ("job:2", "MF-2 (shop)", 2)
     assert client.put("/api/v1/jobs/2/waiting", json={"job": 1}).status_code == 409  # neither would go on
 
     for step, outcome in (("intake", "ACCEPT"), ("spec", "DONE"), ("spec-approval", "MERGED")):
@@ -604,7 +604,7 @@ def test_a_job_waits_for_its_sub_jobs_and_gets_what_they_wrote(tmp_path: Path) -
     for title, team in (("DNS", "devops"), ("Security review", "ciso")):
         opened = author.post("/api/v1/jobs/1/sub-jobs", json={"title": title, "team": team})
         assert opened.status_code == 201
-    assert (opened.json()["waiting_for"], opened.json()["waiting_name"]) == ("jobs:", "#2 DNS, #3 Security review")
+    assert (opened.json()["waiting_for"], opened.json()["waiting_name"]) == ("jobs:", "MF-2 DNS, MF-3 Security review")
 
     # The team sees its sub job and the request it is for, not the parent; and a sub job opens none.
     mine = ops.get("/api/v1/jobs/2").json()
@@ -615,7 +615,7 @@ def test_a_job_waits_for_its_sub_jobs_and_gets_what_they_wrote(tmp_path: Path) -
 
     done: dict[str, str] = {"step": "answer", "outcome": "DONE"}
     assert ops.post("/api/v1/jobs/2/outcome", json=done | {"text": "TTL 300"}).status_code == 200
-    assert author.get("/api/v1/jobs/1").json()["waiting_name"] == "#3 Security review"
+    assert author.get("/api/v1/jobs/1").json()["waiting_name"] == "MF-3 Security review"
     assert author.post("/api/v1/jobs/3/outcome", json=done | {"text": "No findings"}).status_code == 200
     assert author.get("/api/v1/jobs/1").json()["waiting_for"] == ""
     written: str = author.get("/api/v1/jobs/1/files/sub-jobs.md").text
@@ -658,7 +658,7 @@ def test_the_approver_changes_what_is_proposed_and_the_owner_runs_their_pipe(tmp
 
     assert approve("other").status_code == 409  # only a project that was proposed
     approved = approve("bank").json()
-    assert (approved["step"], approved["waiting_name"]) == ("build", "bank #1 Export endpoint")
+    assert (approved["step"], approved["waiting_name"]) == ("build", "MF-2 Export endpoint (bank)")
     assert [(s["id"], s["project"], s["assignee_name"]) for s in approved["sub_jobs"]] == [(None, "bank", "Pay")]
 
     assert owner.get("/api/v1/jobs/2").json()["may_run_pipe"] is True

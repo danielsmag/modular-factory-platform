@@ -106,9 +106,10 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
   sub jobs for other followed projects and for teams. They open with the approval, in the project they are for, assigned
   to the team that owns it. `JobService.run_pipe` lets agents do one instead of a person
   ([ADR 0024](../../docs/adr/0024-agents-propose-sub-jobs.md)).
-- A job has a `number` within its project (`hello-world #3`, from `mfactory_job_numbers`) and, when it came from
-  an issue, an `issue` (number, link, author). An issue gives one job, ever: `JobStore.create` returns None for
-  a second ([ADR 0002](../../docs/adr/0002-issue-jobs.md)).
+- A job is named by its key, `MF-57`, made from its id and unique across the platform
+  ([ADR 0029](../../docs/adr/0029-job-keys.md)). When it came from an issue, it has an `issue` (number, link,
+  author). An issue gives one job, ever: `JobStore.create` returns None for a second
+  ([ADR 0002](../../docs/adr/0002-issue-jobs.md)).
 - `comments.py` writes what a job tells its issue: when a move leaves a job from an issue at a human step, or ends it,
   `PostgresJobStore.save` writes a row in `mfactory_job_outbox` in the same transaction, and the scheduler writes the
   comment on GitHub ([ADR 0003](../../docs/adr/0003-issue-comments.md)). The scheduler also reads the author's reply on

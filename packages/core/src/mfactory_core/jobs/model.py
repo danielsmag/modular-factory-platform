@@ -27,6 +27,21 @@ JOBS_STEP: Final = "jobs"
 """The type of a step that opens sub jobs. A worker does it, with no agent."""
 
 
+JOB_KEY_PREFIX: Final = "MF-"
+"""What every job's key starts with. The web app's ``job-route.ts`` reads it too."""
+
+
+def job_key(job_id: int) -> str:
+    """A job as people name it, ``MF-57``: unique across the platform."""
+    return f"{JOB_KEY_PREFIX}{job_id}"
+
+
+def job_id_of(text: str) -> int | None:
+    """The id in a key (``MF-57``, in any case) or in a bare id (``57``), None when ``text`` is neither."""
+    digits: str = text.strip().upper().removeprefix(JOB_KEY_PREFIX)
+    return int(digits) if digits.isascii() and digits.isdigit() else None
+
+
 def job_holder(job_id: int) -> str:
     return f"{JOB_HOLDER}{job_id}"
 
@@ -149,7 +164,7 @@ class Job:
     issue: IssueRef | None = None
     """The issue or ticket the job was made from. None for a job made by hand."""
     branch: str | None = None
-    """The branch the job's builds commit to, ``factory/<project>-<number>``. None until the first build commits."""
+    """The branch the job's builds commit to, ``factory/MF-<id>``. None until the first build commits."""
     head_sha: str | None = None
     """The commit at the tip of ``branch`` as the platform last left it: what the checks and the merge are pinned to."""
     pr_number: int | None = None
@@ -180,6 +195,10 @@ class Job:
     GitHub. Set by ``JobStore.keep_text_private``, never cleared."""
     working: bool = False
     """True while a worker holds the job: its claim has not run out. Read from the store, never saved."""
+
+    @property
+    def key(self) -> str:
+        return job_key(self.id)
 
     @property
     def open(self) -> bool:
@@ -216,8 +235,6 @@ class Outgoing:
     token: str
     """Made up when the row is, and known only to the platform: it makes the marker one nobody else can write."""
     project: str
-    number: int
-    """The job's number in its project."""
     issue_source: IssueSource
     issue_key: str
     """The issue it goes on, as ``IssueRef`` names it."""
