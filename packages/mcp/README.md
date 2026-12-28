@@ -23,6 +23,7 @@ claude mcp add --transport http mfactory http://127.0.0.1:4747/mcp --header "Aut
 | `show_pipe(project, pipe)` | one pipe: start, steps and edges (outcome, target, `max`), and its YAML |
 | `read_project_file(project, path)` | a file from the project's `factory/`, fenced as data |
 | `list_connections` | id, type, store and description of each connection. Never their values |
+| `list_policies` | the home's policies, the mode, and what looks wrong in them |
 | `list_jobs(project?, status?, limit?)` | jobs, newest first: id, project, pipe, title, status, step, and why it waits |
 | `job_status(job_id)` | one job: its history, the files its steps wrote, the outcomes its step takes now, `who` and `ask` for a human step, and the input an agent at that step is given, fenced as data |
 | `read_job_file(job_id, name)` | the newest file of that name a step wrote, such as `intake.md`, fenced as data |

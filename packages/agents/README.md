@@ -211,6 +211,9 @@ forbid:
   run's trace what it would have. A new home starts so.
 - The folder is read when a run starts. A file that cannot be read parks the step.
 - A pipe's name is chosen in the project's repository, so attach what must hold by `teams`, `projects` or `agents`.
+- The **Policies** page (under Agents) lists them and what looks wrong in them, such as a misspelled tool; an agent's
+  page shows each of its tools as allowed or refused. A file that cannot be read is also on the dashboard's banner.
+  The API is `GET /api/v1/policies` and `GET /api/v1/policies/agents/{name}`, and the MCP tool `list_policies`.
 
 ## Deploy
 
