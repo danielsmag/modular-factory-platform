@@ -52,4 +52,5 @@ whose `Origin` is another site, so a web page cannot call the tools through your
 
 Later: `take`, `release` and an `answer` that runs `who`'s checks.
 
-The SDK is the official `mcp` package (2.x, `MCPServer`). It lives here and not in core (plan D3).
+The server is FastAPI's `app.mcp()`, which is FastMCP (the `fastapi[mcp]` extra). It lives here and not in core
+(plan D3).
