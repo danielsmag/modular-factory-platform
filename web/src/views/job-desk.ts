@@ -13,8 +13,9 @@
 //
 // What the reader chose (search, filters, the open menu) is kept here, so a redraw keeps it. The view and the sizes of
 // the columns are kept in the browser too.
+import { bindEdgeGrip, makeGrip, storedWidths, storeWidths } from "../lib/col-resize";
 import { el, svg } from "../lib/dom";
-import { ago, plural, when } from "../lib/format";
+import { ago, inTimeRange, plural, stamp, TIME_RANGES, when } from "../lib/format";
 import type { User } from "../lib/session";
 import { searchIcon } from "../lib/table-box";
 import { decisionLine, displayStatus, failure, issueLink, issueText, jobLabel, prLink, stopped } from "./job-common";
@@ -43,6 +44,10 @@ const ME = "+";
 const DESK_KEY = "mfactory.desk";
 const VIEW_KEY = "mfactory.desk.view";
 const SIZES_KEY = "mfactory.desk.sizes";
+const WIDTHS_KEY = "mfactory.desk.widths";
+const TIME_KEY = "mfactory.desk.time";
+const COL_MIN = 208;
+const COL_MAX = 560;
 
 /** One way a column's cards differ, offered in its filter menu. */
 type Group = { label: string; of: (job: Job) => string };
@@ -130,7 +135,7 @@ function columnsFor(view: View, jobs: Job[], pipes: Record<string, string[]>): C
 }
 
 // ---- what the reader chose ----
-const top = { query: "", team: "", project: "", pipe: "", tracker: "", assignee: "" };
+const top = { query: "", team: "", project: "", pipe: "", tracker: "", assignee: "", time: TIME_RANGES.some((r) => r.value === stored(TIME_KEY)) ? stored(TIME_KEY) : "" };
 /** The desk whose users are shown, by its key. */
 let peopleOf = "";
 /** Per column, what is ticked in each group of its menu. */
@@ -240,7 +245,7 @@ function card(job: Job, inStep: boolean): HTMLElement {
   },
     el("div", { class: "desk-card-top" },
       el("span", { text: `${jobLabel(job)} · ${job.project}` }),
-      el("span", { title: when(job.finished_at ?? job.created_at), text: ago(job.finished_at ?? job.created_at) })),
+      el("span", { class: "desk-when", title: `${when(job.created_at)} · ${ago(job.created_at)}`, text: stamp(job.created_at) })),
     el("a", { class: "desk-card-title", href, "data-focus": `desk:job:${job.id}`, text: job.title }),
     el("div", { class: "desk-state" }, dot(DOT[now]), `${now}${step}`),
     stopped(job) ? el("p", { class: "desk-note", text: stopped(job) }) : null,
@@ -399,7 +404,8 @@ function viewSwitch(rerender: () => void): HTMLElement {
 }
 
 function clearFilters(): void {
-  Object.assign(top, { query: "", team: "", project: "", pipe: "", tracker: "", assignee: "" });
+  Object.assign(top, { query: "", team: "", project: "", pipe: "", tracker: "", assignee: "", time: "" });
+  store(TIME_KEY, "");
   ticked.clear();
 }
 
@@ -416,7 +422,8 @@ function matches(job: Job): boolean {
   const q = top.query.trim().toLowerCase();
   if (!PICKS.every((pick) => !top[pick.key] || pick.of(job) === top[pick.key])) return false;
   if (top.assignee && !(top.assignee === ME ? job.mine : (job.assignee || NOBODY) === top.assignee)) return false;
-  return !q || [jobLabel(job), job.project, issueText(job.issue), job.title, job.step, stopped(job), job.team, job.assignee_name, job.decided?.by_name ?? ""].some((t) => t.toLowerCase().includes(q));
+  if (!inTimeRange(job.created_at, top.time)) return false;
+  return !q || [jobLabel(job), job.project, issueText(job.issue), job.title, job.step, stopped(job), job.team, job.assignee_name, job.decided?.by_name ?? "", stamp(job.created_at)].some((t) => t.toLowerCase().includes(q));
 }
 
 function assigneePick(jobs: Job[], me: string, rerender: () => void): HTMLElement {
@@ -434,7 +441,7 @@ function assigneePick(jobs: Job[], me: string, rerender: () => void): HTMLElemen
 
 /** `me` is null where the assignee is no choice: without sign-in, and on "Assigned to me". */
 function toolbar(jobs: Job[], columns: Column[], me: string | null, rerender: () => void): HTMLElement {
-  const active = top.query !== "" || top.assignee !== "" || PICKS.some((pick) => top[pick.key]) || columns.some((c) => ticks(c.id).length);
+  const active = top.query !== "" || top.assignee !== "" || top.time !== "" || PICKS.some((pick) => top[pick.key]) || columns.some((c) => ticks(c.id).length);
   return el("div", { class: "desk-tools" },
     viewSwitch(rerender),
     el("label", { class: "tbox-search" }, searchIcon(),
@@ -446,6 +453,15 @@ function toolbar(jobs: Job[], columns: Column[], me: string | null, rerender: ()
           rerender();
         },
       })),
+    el("select", {
+      class: "tbox-select", "aria-label": "Time", title: "Time", "data-focus": "desk-time",
+      onchange: (ev: Event) => {
+        top.time = (ev.target as HTMLSelectElement).value;
+        store(TIME_KEY, top.time);
+        rerender();
+      },
+    }, el("option", { value: "", text: "any time", selected: !top.time }),
+    TIME_RANGES.map((r) => el("option", { value: r.value, text: r.text, selected: top.time === r.value }))),
     me === null ? null : assigneePick(jobs, me, rerender),
     PICKS.map((pick) => {
       const values = [...new Set([...jobs.map(pick.of), ...(top[pick.key] ? [top[pick.key]] : [])])].filter(Boolean).sort();
@@ -559,9 +575,46 @@ export function jobDesk(options: Options): HTMLElement[] {
   const board = columns.map((column) => {
     const itself: Size = column.step && !scope.some(column.holds) ? "narrow" : "wide";
     const size = sizes.get(column.id) ?? itself;
-    return { size, node: columnNode(column, shown, size, itself, options.rerender) };
+    return { column, size, node: columnNode(column, shown, size, itself, options.rerender) };
   });
-  const widths = board.map(({ size }) => (size === "narrow" ? "36px" : "minmax(208px, 1fr)")).join(" ");
+  const saved = storedWidths(WIDTHS_KEY);
+  const widths = board.map(({ column, size }) => {
+    if (size === "narrow") return "36px";
+    const w = saved[column.id];
+    return w ? `${Math.min(COL_MAX, Math.max(COL_MIN, w))}px` : `minmax(${COL_MIN}px, 1fr)`;
+  }).join(" ");
+  const boardNode = el("div", { class: "desk-board", "data-scroll-key": "desk", style: `--desk-cols: ${widths}` }, board.map(({ node }) => node));
+  board.forEach(({ column, size, node }, i) => {
+    if (size === "narrow" || i === board.length - 1) return;
+    const grip = makeGrip("desk-col-grip", `Resize ${column.title}`);
+    node.append(grip);
+    bindEdgeGrip(grip, node, {
+      min: COL_MIN,
+      max: COL_MAX,
+      onWidth: (width) => {
+        const next = storedWidths(WIDTHS_KEY);
+        if (!Object.keys(next).length) {
+          board.forEach(({ column: other, size: otherSize, node: otherNode }) => {
+            if (otherSize === "wide") next[other.id] = Math.round(otherNode.getBoundingClientRect().width);
+          });
+        }
+        next[column.id] = width;
+        storeWidths(WIDTHS_KEY, next);
+        const cols = board.map(({ column: other, size: otherSize }) => {
+          if (otherSize === "narrow") return "36px";
+          const w = next[other.id];
+          return w ? `${w}px` : `minmax(${COL_MIN}px, 1fr)`;
+        }).join(" ");
+        boardNode.style.setProperty("--desk-cols", cols);
+      },
+      onReset: () => {
+        const next = storedWidths(WIDTHS_KEY);
+        delete next[column.id];
+        storeWidths(WIDTHS_KEY, next);
+        options.rerender();
+      },
+    });
+  });
   return page(
     error ? el("div", { class: "banner bad", "aria-label": "Jobs database" },
       el("div", {}, el("strong", { text: "Jobs are not available" }), el("span", { text: ". They are kept in the platform database." })),
@@ -569,5 +622,5 @@ export function jobDesk(options: Options): HTMLElement[] {
     chosen === MINE && choices.length === 1 ? note("You are on no job desk yet. An admin adds you to one.") : null,
     !error && !jobs.length ? note(chosen === MINE ? "Nothing is assigned to you." : chosen.desk ? "No jobs on this desk yet." : "No jobs yet. Make one with New job, or label an issue of a followed repository.") : null,
     jobs.length ? toolbar(jobs, columns, chosen === MINE ? null : options.user?.username ?? null, options.rerender) : null,
-    el("div", { class: "desk-board", "data-scroll-key": "desk", style: `--desk-cols: ${widths}` }, board.map(({ node }) => node)));
+    boardNode);
 }
