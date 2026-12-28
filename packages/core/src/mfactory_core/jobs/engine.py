@@ -49,6 +49,23 @@ def by_a_person(step: Step) -> bool:
     return step.type == "human" or step.options.get("manual") is True or step.type not in WORKER_STEP_TYPES
 
 
+def waits_for_author(step: Step) -> bool:
+    """True when the step's ``who`` includes the author: GitHub knows who wrote a reply, so a reply on the issue can
+    answer it. A step for anyone else (a maintainer) is answered on the page."""
+    return "author" in _who(step)
+
+
+def waits_for_maintainer(step: Step) -> bool:
+    """True when the step's ``who`` includes a maintainer: someone who can push to the repository (on a Jira
+    ticket, anyone who can comment) answers it, on the page or with a ``/mfactory`` reply on the issue."""
+    return "maintainer" in _who(step)
+
+
+def _who(step: Step) -> list[object]:
+    who: object = step.options.get("who")
+    return [who] if isinstance(who, str) else who if isinstance(who, list) else []
+
+
 def start(
     pipeline: Pipeline,
     *,

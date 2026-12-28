@@ -40,10 +40,12 @@ from mfactory_api.container import Container
 from mfactory_core import EmptyDashboardSource
 from mfactory_core.github import NewTreeEntry, PullRequest
 from mfactory_core.jobs import IssueRef, Job, JobError, JobFile, JobService, JobStoreState, Run, input_text, move, start
+from mfactory_core.jobs.proposals import Directory, Place
 from mfactory_core.pipes import Pipeline, load_pipes
 from mfactory_core.projects import Subscription
 from mfactory_core.redact import Redactor
 from mfactory_core.usage import TokenUsage
+from mfactory_core.users import Team
 from mfactory_sandbox import Workspaces, make_server
 from mfactory_worker import SandboxClient, SandboxError, Worker, WorkerSettings
 from mfactory_worker.jobs_step import JobsStep
@@ -707,3 +709,52 @@ pipes:
     jobs.report(1, "escalated", "AGAIN")
     jobs.report(1, "pick-teams", "DONE")
     assert worker.run_one() is True and len(jobs.sub_jobs(1)) == 5
+
+
+def test_an_agent_proposes_sub_jobs_that_open_with_the_approval(tmp_path: Path) -> None:
+    class Source(EmptyDashboardSource):
+        def project_teams(self) -> dict[str, str]:
+            return {"shop": "web", "billing": "pay"}
+
+    pipeline = load_pipes(tmp_path).get("default")  # the built-in one: nothing about teams is in the pipe
+    block = "```sub-jobs\n- project: {}\n  title: Add the export endpoint\n  text: GET /exports\n```"
+    runner = FakeRunner(
+        [
+            AgentResult(f"The spec.\n{block.format('payroll')}\nOUTCOME: DONE", "DONE"),
+            AgentResult(f"The spec.\n{block.format('billing')}\nOUTCOME: DONE", "DONE"),
+        ]
+    )
+    clock = Clock()
+    store = MemoryJobStore(clock)
+    known = Directory(
+        (Place("shop", "acme/shop", team="web"), Place("billing", "acme/billing-api", "Invoices", "pay")),
+        (Team(1, "ciso", "CISO", "Approves exports of personal data"),),
+    )
+    agent = replace(AgentLoader().load(None).agents["spec"], workspace="none")
+    worker = Worker(  # type: ignore[arg-type]
+        "w1", store, Deployed(), AgentLoader(), runner, {"ANTHROPIC_API_KEY": "k"}, tmp_path, clock=clock,
+        directory=lambda: known,
+    )
+    worker._find = lambda name: agent  # type: ignore[method-assign]  # the default agent, without a sandbox
+    jobs = JobService(Source(), JobStoreState(store))
+    issue = IssueRef("7", "https://github.com/acme/shop/issues/7", "eve")
+    store.create(start(pipeline, project="shop", title="Export", text="Export invoices", issue=issue))
+    jobs.report(1, "intake", "ACCEPT")
+
+    assert worker.run_one() is True
+    assert store.rows[1].step == "spec" and "payroll" in store.rows[1].note  # a project not listed: tried again
+    clock.now += timedelta(minutes=1)
+    assert worker.run_one() is True
+    given: str = runner.asked[0][1]
+    assert "- `billing`: repository acme/billing-api. Invoices (owned by the team `pay`)" in given
+    assert "Approves exports of personal data" in given and "`shop`" not in given
+    asked: str = store.comments[-1].body  # the issue may be public: it says how many, not who
+    assert "opens 1 sub job" in asked and "billing" not in asked
+
+    assert not jobs.sub_jobs(1)  # nothing opens before a person approves
+    jobs.report(1, "spec-approval", "APPROVE", by="github:dana")
+    assert (store.rows[1].step, store.rows[1].waiting_for) == ("build", "jobs:")
+    [opened] = jobs.sub_jobs(1)
+    assert (opened.project, opened.assignee, opened.step) == ("billing", "team:pay", "answer")
+    assert "The spec." in jobs.input_for(opened) and "sub-jobs" not in jobs.input_for(opened)
+    assert worker.run_one() is False  # the build waits for them

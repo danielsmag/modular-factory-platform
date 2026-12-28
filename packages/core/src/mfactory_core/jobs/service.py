@@ -12,7 +12,7 @@ from typing import Any
 
 from mfactory_core.dashboard import DashboardSource
 from mfactory_core.jobs.engine import by_a_person, move, outcomes, pr_closed, start
-from mfactory_core.jobs.inputs import input_text, latest_files
+from mfactory_core.jobs.inputs import input_text, latest_files, without_proposal
 from mfactory_core.jobs.model import (
     JOBS_STEP,
     SUB_JOBS,
@@ -28,12 +28,14 @@ from mfactory_core.jobs.model import (
     waited_job,
 )
 from mfactory_core.jobs.picks import offer
+from mfactory_core.jobs.proposals import APPROVE, Proposal, proposed, source_file
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, history_to_json
 from mfactory_core.jobs.sub_jobs import ONE_ANSWER, results
 from mfactory_core.jobs.trace import Run, TraceEvent
 from mfactory_core.pipes.model import Pipeline
 from mfactory_core.pipes.report import graph_view
 from mfactory_core.pipes.resolve import pipeline_from_declaration
+from mfactory_core.users.model import team_holder
 
 
 class JobService:
@@ -93,6 +95,69 @@ class JobService:
             raise JobError(f'the pipe "{pipeline.name}" has no step switched on: there is nothing to wait for')
         job = replace(job, assignee=assignee, parent_id=job_id, holds_parent=True)
         return self.store.create_sub_job(job, by, datetime.now(UTC))
+
+    def proposed(self, job: Job) -> list[Proposal]:
+        """The sub jobs the agent before the job's step proposed: they open when the step is approved."""
+        return proposed(job, self.pipeline(job), self.files(job.id))
+
+    def _open_proposed(self, job: Job, agreed: Sequence[Proposal]) -> list[tuple[Job, list[JobFile]]]:
+        """The sub jobs to store with the approval of ``job``: a person answers each, and no agent runs."""
+        file: JobFile | None = source_file(job, self.pipeline(job), self.files(job.id))
+        given: list[JobFile] = []
+        if file is not None:
+            given = [JobFile(file.name, "", without_proposal(file.body), datetime.now(UTC))]
+        owners: dict[str, str] = self._source.project_teams() or {}
+        opened: list[tuple[Job, list[JobFile]]] = []
+        for each in agreed:
+            # A project no longer followed: keep the work in this one, for a person to give to someone.
+            project: str = each.project if each.project in owners else job.project
+            team: str = each.team or owners.get(each.project, "")
+            made: Job = start(ONE_ANSWER, project=project, title=each.title, text=each.text)
+            holder: str = team_holder(team) if team else ""
+            opened.append((replace(made, assignee=holder, parent_id=job.id, holds_parent=True), given))
+        return opened
+
+    def can_run_pipe(self, job: Job) -> bool:
+        """Whether ``run_pipe`` may be asked for the job: a sub job that waits for its one answer."""
+        return job.open and job.parent_id is not None and job.pipe == ONE_ANSWER.name and not job.waiting_for
+
+    def run_pipe(self, job_id: int, pipe: str | None, by: str | None = None, by_name: str = "") -> Job:
+        """Let agents do a sub job that waits for a person's answer: it starts over on a pipe of its project (the
+        default one when not named), and its parent waits for it as before. Who may ask is the caller's to check."""
+        job: Job = self.get(job_id)
+        if not self.can_run_pipe(job):
+            raise JobError(f"job {job_id} is no sub job that waits for one answer: it cannot change its pipe")
+        pipeline: Pipeline = self._source.pipeline(job.project, pipe)
+        if any(step.type == JOBS_STEP and step.enabled for step in pipeline.steps.values()):
+            raise JobError(f'the pipe "{pipeline.name}" opens sub jobs, and a sub job cannot')
+        now: datetime = datetime.now(UTC)
+        begun: Job = start(pipeline, project=job.project, title=job.title, text=job.text, at=now)
+        if not begun.open:
+            raise JobError(f'the pipe "{pipeline.name}" has no step switched on')
+        chosen = HistoryEntry(
+            step=job.step,
+            outcome=None,
+            to=pipeline.start,
+            at=now,
+            reason=f"runs the pipe {pipeline.name}",
+            by=by,
+            by_name=by_name,
+        )
+        return self.store.restart(
+            replace(
+                job,
+                pipe=begun.pipe,
+                pipe_digest=begun.pipe_digest,
+                pipe_declaration=begun.pipe_declaration,
+                status=begun.status,
+                step=begun.step,
+                step_type=begun.step_type,
+                taken=begun.taken,
+                history=(*job.history, chosen, *begun.history),
+                attempts=0,
+                note="",
+            )
+        )
 
     def sub_jobs(self, job_id: int) -> list[Job]:
         """The job's sub jobs, oldest first."""
@@ -229,10 +294,20 @@ class JobService:
         return pipeline_from_declaration(job.pipe, job.pipe_declaration, f"job {job.id}")
 
     def report(
-        self, job_id: int, step: str, outcome: str, text: str = "", by: str | None = None, by_name: str = ""
+        self,
+        job_id: int,
+        step: str,
+        outcome: str,
+        text: str = "",
+        by: str | None = None,
+        by_name: str = "",
+        sub_jobs: Sequence[Proposal] | None = None,
     ) -> Job:
         """The job's ``step`` ended with ``outcome``. ``text`` is saved as ``<step>.md``, which later steps read.
         ``by_name`` is the name to show for ``by``, when that is an id.
+
+        With an approval the sub jobs an agent proposed open, and the job waits for them: ``sub_jobs`` as the person
+        left them, or all of them when None.
 
         Raises JobNotFoundError, JobPausedError (the job waits for someone), JobConflictError (the job has moved on
         from ``step``, or was moved meanwhile) and
@@ -250,7 +325,13 @@ class JobService:
         written: list[JobFile] = [JobFile(f"{step}.md", step, body, datetime.now(UTC))] if body else []
         if early:
             written.append(self._results(job))
-        return self.store.save(moved, written)
+        opened: list[tuple[Job, list[JobFile]]] = []
+        offered: list[Proposal] = self.proposed(job) if outcome.strip() == APPROVE and moved.open else []
+        if sub_jobs and not offered:
+            raise JobError("only the approval of a step whose agent proposed sub jobs opens them")
+        if offered:
+            opened = self._open_proposed(job, offered if sub_jobs is None else sub_jobs)
+        return self.store.save(moved, written, opened)
 
     def pr_closed(self, job_id: int, step: str, reason: str, by: str | None = None) -> Job:
         """The job's pull request was closed without merging: the job takes ``REJECT`` where its step has it, else it

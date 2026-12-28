@@ -55,6 +55,7 @@ from mfactory_core.jobs import (
     job_holder,
     waited_job,
 )
+from mfactory_core.jobs.proposals import MAX_PROPOSED, MAX_TITLE, Proposal
 from mfactory_core.pipes.model import PipeError, PipeNotFoundError
 from mfactory_core.users import Desks, Team, User, UserStoreError, Viewer, holder_team, team_holder
 
@@ -67,12 +68,28 @@ class NewJob(BaseModel):
     text: str = ""
 
 
+class ProposedJob(BaseModel):
+    title: str = Field(min_length=1, max_length=MAX_TITLE)
+    text: str = ""
+    project: str = ""
+    """The other project it is for. This job's own when not given."""
+    team: str = ""
+    """A team's id. The team that owns ``project`` when not given."""
+
+
 class OutcomeReport(BaseModel):
     step: str
     """The step the outcome is for. It must still be the job's step."""
     outcome: str
     text: str = ""
     """Saved as ``<step>.md``, which later steps read."""
+    sub_jobs: list[ProposedJob] | None = Field(default=None, max_length=MAX_PROPOSED)
+    """With an approval: the proposed sub jobs to open, as the person left them. All as proposed when not given."""
+
+
+class PipeChoice(BaseModel):
+    pipe: str | None = None
+    """One of the project's pipes; its default one when not given."""
 
 
 class Assignment(BaseModel):
@@ -178,10 +195,12 @@ def jobs_router(
             else:
                 waiting_name = "another job"
         elif job.waiting_for == SUB_JOBS:
+            held: list[Job] = [s for s in jobs.sub_jobs(job.id) if s.holds_parent and s.status != "done"]
             waiting_name = ", ".join(
-                f"#{sub.number} {sub.title}" + ("" if sub.open else f" ({sub.status})")
-                for sub in jobs.sub_jobs(job.id)
-                if sub.holds_parent and sub.status != "done"
+                (f"{sub.project} " if sub.project != job.project else "")
+                + f"#{sub.number} {sub.title}"
+                + ("" if sub.open else f" ({sub.status})")
+                for sub in held
             )
         return {
             "team": viewer.team_of(job.project),
@@ -221,6 +240,7 @@ def jobs_router(
             if parent is None
             else {
                 "id": parent.id if viewer.sees_job(parent) else None,
+                "project": parent.project,
                 "number": parent.number,
                 "title": parent.title,
                 "text": parent.text,
@@ -228,6 +248,7 @@ def jobs_router(
             "sub_jobs": [
                 {
                     "id": sub.id if viewer.sees_job(sub) else None,
+                    "project": sub.project,
                     "number": sub.number,
                     "title": sub.title,
                     "status": sub.status,
@@ -237,6 +258,33 @@ def jobs_router(
                 for sub in jobs.sub_jobs(job.id)
             ],
         }
+
+    def proposals(job: Job, names: dict[str, str]) -> list[dict[str, Any]]:
+        """What the approval of the job's step would open, each with who would get it."""
+        owners: dict[str, str] = viewers.project_teams()
+        found: list[dict[str, Any]] = []
+        for each in jobs.proposed(job):
+            team: str = each.team or owners.get(each.project, "")
+            found.append(
+                {"title": each.title, "text": each.text, "project": each.project, "team": team,
+                 "team_name": names.get(team_holder(team), team) if team else ""}
+            )
+        return found
+
+    def may_run_pipe(job: Job, viewer: Viewer) -> bool:
+        """It spends tokens and changes the project's repository, so holding the job is not enough."""
+        return jobs.can_run_pipe(job) and viewer.sees(job.project) and may_answer(viewer, job, jobs)
+
+    def agreed(job: Job, wanted: list[ProposedJob]) -> list[Proposal]:
+        """The proposed sub jobs as the person left them. Raises 409 for a project that was not proposed."""
+        projects: set[str] = {each.project for each in jobs.proposed(job)} | {""}
+        known: set[str] = {t.slug for t in teams()}
+        for each in wanted:
+            if each.project not in projects:
+                raise HTTPException(status.HTTP_409_CONFLICT, f'no sub job was proposed for "{each.project}"')
+            if each.team and each.team not in known:
+                raise HTTPException(status.HTTP_409_CONFLICT, f'there is no team "{each.team}"')
+        return [Proposal(each.title.strip(), each.text.strip(), each.project, each.team) for each in wanted]
 
     def detail(job: Job, viewer: Viewer) -> dict[str, Any]:
         people: list[User] = [] if viewer.user is None else assignable(job)
@@ -248,6 +296,8 @@ def jobs_router(
                 "assignable": [{"username": u.username, "name": u.name} for u in people],
                 "assignable_teams": [{"team": t.slug, "name": t.name} for t in found],
                 "may_answer": may_answer(viewer, job, jobs),
+                "proposed": proposals(job, names),
+                "may_run_pipe": may_run_pipe(job, viewer),
             }
         except (JobError, PipeError) as e:
             raise refused(e) from None
@@ -422,6 +472,19 @@ def jobs_router(
         except (JobError, ProjectError, PipeError) as e:
             raise refused(e) from None
 
+    @router.put("/jobs/{job_id}/pipe", dependencies=write)
+    def run_pipe(job_id: int, body: PipeChoice, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
+        """Let agents do a sub job in place of the person it waits for: it starts over on a pipe of its project."""
+        try:
+            job: Job = visible(job_id, viewer)
+            if jobs.can_run_pipe(job) and not may_run_pipe(job, viewer):
+                raise HTTPException(status.HTTP_403_FORBIDDEN, f"you may not start agents in {job.project}")
+            user = viewer.user
+            by: str | None = f"user:{user.username}" if user else None
+            return detail(jobs.run_pipe(job_id, body.pipe or None, by, user.name if user else ""), viewer)
+        except (JobError, ProjectError, PipeError) as e:
+            raise refused(e) from None
+
     @router.put("/jobs/{job_id}/waiting", dependencies=write)
     def make_job_wait(job_id: int, body: Wait, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
         try:
@@ -461,7 +524,8 @@ def jobs_router(
             user = viewer.user
             by: str | None = f"user:{user.username}" if user else None
             by_name: str = user.name if user else ""
-            moved: Job = jobs.report(job_id, body.step, body.outcome, body.text, by, by_name)
+            chosen: list[Proposal] | None = None if body.sub_jobs is None else agreed(job, body.sub_jobs)
+            moved: Job = jobs.report(job_id, body.step, body.outcome, body.text, by, by_name, chosen)
             return detail(moved, viewer)
         except (JobError, PipeError) as e:
             raise refused(e) from None

@@ -86,6 +86,10 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
 
   The agent names an entry by its `team`, or by its `name` where it has one. Without a pick that can be read, all are
   opened.
+- `proposals.py`: with nothing in the pipe, the agent whose step leads to a maintainer's approval (`spec`) may propose
+  sub jobs for other followed projects and for teams. They open with the approval, in the project they are for, assigned
+  to the team that owns it. `JobService.run_pipe` lets agents do one instead of a person
+  ([ADR 0024](../../docs/adr/0024-agents-propose-sub-jobs.md)).
 - A job has a `number` within its project (`hello-world #3`, from `mfactory_job_numbers`) and, when it came from
   an issue, an `issue` (number, link, author). An issue gives one job, ever: `JobStore.create` returns None for
   a second ([ADR 0002](../../docs/adr/0002-issue-jobs.md)).

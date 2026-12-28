@@ -137,7 +137,13 @@ class JobStore(Protocol):
         """Stop the job waiting, and store the files written with that. Not a move. Its sub jobs no longer hold it."""
         ...
 
-    def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:
+    def restart(self, job: Job) -> Job:
+        """Store a job that starts over on another pipe. Raises JobConflictError when it has moved, or waits."""
+        ...
+
+    def save(
+        self, job: Job, files: Sequence[JobFile] = (), opened: Sequence[tuple[Job, Sequence[JobFile]]] = ()
+    ) -> Job:
         """Store a move and the files written with it, if nobody saved the job since ``job.version`` was read.
 
         Returns the job with its new version. Raises JobConflictError, and stores nothing, when someone did.
@@ -145,6 +151,8 @@ class JobStore(Protocol):
         is now ``done`` ends the wait of every job that waits for it. The last sub job to let its parent go (see
         ``sub_jobs.ends_wait``) ends the parent's, which then gets their results as a file. A job that leaves its
         ``jobs`` step waits for that step's sub jobs no longer.
+
+        ``opened`` are sub jobs to store with the move, each with the files it is given: the job then waits for them.
         """
         ...
 
@@ -520,7 +528,33 @@ class PostgresJobStore:
             # The job first and its sub jobs after it, the order ``save`` takes them in.
             _resume(db, job_id, files)
 
-    def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:
+    def restart(self, job: Job) -> Job:
+        with self._db() as db:
+            row = db.execute(
+                f"""UPDATE {JOBS_TABLE} SET pipe = %s, pipe_digest = %s, pipe_declaration = %s, status = %s, step = %s,
+                step_type = %s, taken = %s, history = %s, attempts = 0, note = '', version = version + 1,
+                updated_at = now(), run_after = now() WHERE id = %s AND version = %s AND waiting_for = ''
+                RETURNING version""",
+                (
+                    job.pipe,
+                    job.pipe_digest,
+                    Json(dict(job.pipe_declaration)),
+                    job.status,
+                    job.step,
+                    job.step_type,
+                    Jsonb(dict(job.taken)),
+                    Jsonb(history_to_json(job.history)),
+                    job.id,
+                    job.version,
+                ),
+            ).fetchone()
+        if row is None:
+            raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
+        return replace(job, version=row[0])
+
+    def save(
+        self, job: Job, files: Sequence[JobFile] = (), opened: Sequence[tuple[Job, Sequence[JobFile]]] = ()
+    ) -> Job:
         with self._db() as db:
             parent = None
             if job.parent_id is not None:
@@ -563,6 +597,17 @@ class PostgresJobStore:
             ).fetchone()
             if left is not None:
                 db.execute(f"UPDATE {JOBS_TABLE} SET {_NOT_WAITING} WHERE id = %s", (job.id,))
+            if opened:  # in this transaction, so no worker takes the job's next step before it waits
+                at: datetime = datetime.now(UTC)
+                # In one order, so two jobs that open in the same projects cannot each hold a number the other needs.
+                for new, given in sorted(opened, key=lambda pair: pair[0].project):
+                    created: Job | None = self._insert(db, new)
+                    assert created is not None  # only a job from an issue can be refused
+                    _write(db, created.id, given)
+                db.execute(
+                    f"UPDATE {JOBS_TABLE} SET waiting_for = %s, waiting_since = %s WHERE id = %s",
+                    (SUB_JOBS, at, job.id),
+                )
             if job.status == "done":  # who waited for this job goes on, at once
                 db.execute(
                     f"UPDATE {JOBS_TABLE} SET {_NOT_WAITING}, run_after = now() WHERE waiting_for = %s",
@@ -576,6 +621,8 @@ class PostgresJobStore:
             moved: Job = replace(job, version=row[0], working=False)  # a move releases the claim
             if not moved.open or left is not None:  # a job that ended waits for nobody
                 moved = replace(moved, waiting_for="", waiting_reason="", waiting_by="", waiting_since=None)
+            if opened:
+                moved = replace(moved, waiting_for=SUB_JOBS, waiting_since=at)
             self._enqueue(db, moved)
         return moved
 

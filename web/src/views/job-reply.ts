@@ -14,6 +14,65 @@ function answeredBy(job: JobDetail): string {
   return names.join(", ") || "nobody else";
 }
 
+/** The approver's copy of what the agent proposed. A new version of the job starts it over. */
+function proposedDraft(job: JobDetail): data.ProposedDraft[] {
+  const draft = data.drafts.proposed;
+  const key = `${job.id}:${job.version}`;
+  if (draft.key !== key) Object.assign(draft, { key, rows: job.proposed.map((p) => ({ on: true, title: p.title, text: p.text, project: p.project, team: p.team })) });
+  return draft.rows;
+}
+
+/** The sub jobs the agent proposed, each to keep, change or leave out before the step is approved. */
+function proposedList(job: JobDetail): HTMLElement | null {
+  if (!job.proposed.length) return null;
+  return el("fieldset", { class: "proposed" },
+    el("legend", { text: "Sub jobs that open when you approve" }),
+    el("p", { class: "sub", text: "The agent proposes these for other teams. This job then waits until they are done." }),
+    proposedDraft(job).map((row, at) => el("div", { class: "proposed-row" },
+      el("input", {
+        type: "checkbox", checked: row.on, "aria-label": `Open "${row.title}"`, "data-focus": `proposed-on:${at}`,
+        onchange: (ev: Event) => { row.on = (ev.target as HTMLInputElement).checked; },
+      }),
+      el("div", { class: "proposed-fields" },
+        field("Title", el("input", {
+          type: "text", value: row.title, maxlength: 200, "data-focus": `proposed-title:${at}`,
+          oninput: (ev: Event) => { row.title = (ev.target as HTMLInputElement).value; },
+        })),
+        field(row.project ? `Team, for a change in ${row.project}` : "Team", el("select", {
+          "data-focus": `proposed-team:${at}`,
+          onchange: (ev: Event) => { row.team = (ev.target as HTMLSelectElement).value; },
+        }, row.team ? null : el("option", { value: "", text: "Choose a team…", selected: true }),
+        job.assignable_teams.map((t) => el("option", { value: t.team, text: t.name, selected: t.team === row.team })))),
+        field("What is needed", el("textarea", {
+          rows: 3, "data-focus": `proposed-text:${at}`,
+          oninput: (ev: Event) => { row.text = (ev.target as HTMLTextAreaElement).value; },
+        }, row.text))))));
+}
+
+/** The other way to do a sub job: agents of its project's pipe, in place of the person who answers. */
+function runPipeBox(job: JobDetail): HTMLElement | null {
+  if (!job.may_run_pipe) return null;
+  const draft = data.drafts.runPipe;
+  if (draft.jobId !== job.id) Object.assign(draft, { jobId: job.id, pipe: "" });
+  const listed = data.projects();
+  const choice = listed.state === "ready" ? data.choicesOf(listed.data).find((p) => p.name === job.project) : undefined;
+  const key = `pipe:${job.id}`;
+  return el("div", { class: "run-pipe" },
+    el("h3", { text: "Or let agents do it" }),
+    el("p", { class: "sub", text: `The job starts over on a pipe of ${job.project}: its agents work in that repository, and spend tokens. The job that asked waits until it is done.` }),
+    failure(key, "Not started"),
+    el("div", { class: "conn-actions" },
+      field("Pipe", el("select", {
+        "data-focus": "run-pipe-name",
+        onchange: (ev: Event) => { draft.pipe = (ev.target as HTMLSelectElement).value; },
+      }, el("option", { value: "", text: choice?.default ?? "The project's default", selected: !draft.pipe }),
+      (choice?.pipes ?? []).filter((name) => name !== choice?.default).map((name) => el("option", { value: name, text: name, selected: draft.pipe === name })))),
+      el("button", {
+        type: "button", class: "btn", "data-focus": "run-pipe", text: "Run the pipe", disabled: data.pendingOf(key)?.state === "sending",
+        onclick: () => void data.runPipe(job.id, draft.pipe),
+      })));
+}
+
 export function replyPanel(job: JobDetail): HTMLElement | null {
   if (!job.outcomes.length) return null;
   if (job.waiting_for && !job.waits_at_jobs_step) {
@@ -35,7 +94,7 @@ export function replyPanel(job: JobDetail): HTMLElement | null {
       el("p", { class: "sub", text: `You may not answer it. It is for ${answeredBy(job)} and the organization's admin.` }));
   }
   const send = async (outcome: string): Promise<void> => {
-    if (await data.report(job, outcome, reply.text)) reply.text = "";
+    if (await data.report(job, outcome, reply.text, outcome === "APPROVE" && job.proposed.length ? proposedDraft(job) : null)) reply.text = "";
   };
   return el("div", { class: "job-reply" },
     el("h3", { text: person ? `Waiting for ${whoText(job.who) || "a person"}` : `Report how ${job.step} ended` }),
@@ -57,6 +116,7 @@ export function replyPanel(job: JobDetail): HTMLElement | null {
       : "A worker opens this step's sub jobs, and the step ends with them. You can end it here instead." })
       : person ? null : el("p", { class: "sub" }, "A worker runs this step when an agent named ", el("code", { text: job.step_type === "review" ? "reviewer" : job.step }),
       " is deployed. To do the step another way, report the outcome here: it moves the job on."),
+    proposedList(job),
     failure(key, "Not sent"),
     field(`Text (saved as ${job.step}.md for the next steps)`, el("textarea", {
       rows: 4, "data-focus": "job-reply", placeholder: "Optional for most outcomes",
@@ -67,5 +127,6 @@ export function replyPanel(job: JobDetail): HTMLElement | null {
     el("div", { class: "conn-actions outcomes" }, job.outcomes.map((outcome, at) => el("button", {
       type: "button", class: `btn${at === 0 ? " primary" : ""}${/REJECT|FAIL|BLOCK/.test(outcome) ? " danger" : ""}`,
       disabled: sending, "data-focus": `outcome:${outcome}`, onclick: () => void send(outcome), text: outcome,
-    }))));
+    }))),
+    runPipeBox(job));
 }

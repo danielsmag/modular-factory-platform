@@ -39,6 +39,10 @@ class Viewers:
         """The teams a job may be assigned to. Empty with sign-in off. Raises UserStoreError."""
         return [] if self._people is None else self._people.all_teams()
 
+    def project_teams(self) -> dict[str, str]:
+        """The team that owns each project, "" for none."""
+        return self._source.project_teams() or {}
+
     def names(self) -> dict[str, str]:
         """The name of each user and team that can hold a job, by how the job writes it. Empty with sign-in off, or
         when it cannot be told."""

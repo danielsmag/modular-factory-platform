@@ -53,5 +53,5 @@ def results(step: str, sub_jobs: Sequence[tuple[Job, Sequence[JobFile]]], at: da
         ended: str = "still open" if job.open else job.status
         holder: str = f", assigned to {job.assignee.removeprefix('team:')}" if job.assignee else ""
         text: str = last_text(job, files) or "(nothing was written)"
-        parts.append(f"## #{job.number} {job.title}: {ended}{holder}\n\n{text}")
+        parts.append(f"## {job.project} #{job.number} {job.title}: {ended}{holder}\n\n{text}")
     return JobFile(RESULTS_FILE, step, "\n\n".join(parts), at)

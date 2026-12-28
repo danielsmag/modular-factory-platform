@@ -43,6 +43,8 @@ it costs.
   all of them, and gets what they wrote
 - [0023-agents-pick-sub-jobs.md](0023-agents-pick-sub-jobs.md): an agent picks which of a `jobs` step's sub jobs are
   opened, from the list in the pipe
+- [0024-agents-propose-sub-jobs.md](0024-agents-propose-sub-jobs.md): an agent proposes sub jobs for other repositories
+  and teams, with nothing in the pipe; they open when a person approves, and the owner may let agents do theirs
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

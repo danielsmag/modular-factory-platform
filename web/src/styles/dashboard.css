@@ -1254,6 +1254,14 @@ td.nowrap { white-space: nowrap; }
 .history table.jobs { min-width: 960px; }
 .sub-jobs, .sub-job-request { margin: 16px 0; }
 .sub-job-form .conn-actions { margin-top: 12px; }
+.proposed { border: 1px solid var(--line); border-radius: var(--radius); margin: 0 0 12px; padding: 4px 12px 12px; min-width: 0; }
+.proposed legend { font-weight: 600; padding: 0 4px; }
+.proposed-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.proposed-row > input { margin: 4px 0 0; }
+.proposed-fields { flex: 1 1 auto; display: grid; gap: 8px; min-width: 0; }
+.run-pipe { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.run-pipe .conn-actions { align-items: end; }
+.team-does .conn-field { flex: 1 1 320px; }
 .sub-job-request summary { cursor: pointer; }
 .sub-job-request h3 { margin: 0 0 8px; }
 .history td.wrap { min-width: 220px; }

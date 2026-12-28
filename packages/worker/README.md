@@ -17,6 +17,10 @@ A `jobs` step has no agent (`jobs_step.py`): the worker opens its sub jobs, the 
 worker takes the step again and reports `PASS` or `FAIL` ([ADR 0022](../../docs/adr/0022-sub-jobs.md)). With `choose`, an earlier agent step picks which
 ones: its answer needs an `OPEN:` line ([ADR 0023](../../docs/adr/0023-agents-pick-sub-jobs.md)).
 
+An agent whose step leads to a maintainer's approval is also told of the other projects and the teams, and may propose
+sub jobs for them in a `sub-jobs` block. The worker checks the block; the approval opens them
+([ADR 0024](../../docs/adr/0024-agents-propose-sub-jobs.md)).
+
 While the agent runs, the worker writes what it does to the job's trace (`trace_writer.py`): its text as it is written
 (at most four writes a second), each tool call and its answer, and what is committed or opened. A page reads it live from
 the API. A trace that cannot be written is logged and the run goes on.

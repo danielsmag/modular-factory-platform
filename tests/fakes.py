@@ -120,7 +120,16 @@ class MemoryJobStore:
             and (held_by is None or {j.assignee, j.waiting_for} & set(held_by))
         ]
 
-    def save(self, job: Job, files: Sequence[JobFile] = ()) -> Job:
+    def restart(self, job: Job) -> Job:
+        if self.rows[job.id].version != job.version or self.rows[job.id].waiting_for:
+            raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
+        self.rows[job.id] = replace(job, version=job.version + 1)
+        self.due[job.id] = self._clock()
+        return self.rows[job.id]
+
+    def save(
+        self, job: Job, files: Sequence[JobFile] = (), opened: Sequence[tuple[Job, Sequence[JobFile]]] = ()
+    ) -> Job:
         if self.rows[job.id].version != job.version:
             raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
         kept: Job = self.rows[job.id]  # as PostgreSQL's UPDATE, which leaves who holds the job
@@ -138,6 +147,11 @@ class MemoryJobStore:
         own: list[Job] = [j for j in self.sub_jobs(job.id) if j.holds_parent and j.parent_version is not None]
         if own:
             self.resume(job.id)
+        for new, given in opened:
+            created: Job | None = self.create(new)
+            assert created is not None
+            self.written[created.id] = list(given)
+            self.wait(job.id, SUB_JOBS, "", "", self._clock())
         if job.status == "done":
             for waiting in [j.id for j in self.rows.values() if j.waiting_for == f"job:{job.id}"]:
                 self.resume(waiting)
@@ -406,6 +420,9 @@ class MemoryUserStore:
             return None
         self.team_rows.append(Team(len(self.team_rows) + 1, slug, name))
         return self.team_rows[-1]
+
+    def describe_team(self, team_id: int, does: str) -> None:
+        self.team_rows = [replace(t, does=does) if t.id == team_id else t for t in self.team_rows]
 
     def delete_team(self, team_id: int) -> None:
         self.team_rows = [t for t in self.team_rows if t.id != team_id]

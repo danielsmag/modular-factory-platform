@@ -20,10 +20,12 @@ from mfactory_core.github import HttpGitHubClient
 from mfactory_core.home import PlatformSettings, find_home, load_platform_settings
 from mfactory_core.home_source import build_home_source, github_tokens
 from mfactory_core.jobs import JobStore, job_store_state
+from mfactory_core.jobs.proposals import Directory, Place
 from mfactory_core.pricing import PriceBook
 from mfactory_core.projects import build_project_loader
 from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
-from mfactory_core.users import user_store_state
+from mfactory_core.projects.loader import FOLDER, ProjectLoader
+from mfactory_core.users import UserStore, user_store_state
 from mfactory_worker.jobs_step import JobsStep
 from mfactory_worker.otel import OtelExport, otel_export
 from mfactory_worker.sandbox_client import SandboxClient
@@ -31,6 +33,13 @@ from mfactory_worker.worker import Worker
 from mfactory_worker.workspace_runs import HomeSubscriptions, WorkspaceRuns
 
 SANDBOX_TOKEN_ENV = "MFACTORY_SANDBOX_TOKEN"
+
+
+def directory(home: Path, projects: ProjectLoader, users: UserStore) -> Directory:
+    """The followed projects and the teams, as they are now."""
+    found = projects.load(home / FOLDER, home).subscriptions.values()
+    places = tuple(Place(s.name, s.repo, s.description, s.team) for s in found)
+    return Directory(places, tuple(users.teams()))
 
 
 def main() -> int:
@@ -108,6 +117,7 @@ def main() -> int:
                 prices=PriceBook(settings.prices),
                 export=export,
                 jobs_step=jobs_step,
+                directory=None if users is None else lambda: directory(home, projects, users),
             )
             log = logging.getLogger("mfactory.worker")
             log.info("%s is waiting for jobs", name)
