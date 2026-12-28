@@ -31,6 +31,7 @@ from mcp_types import ToolAnnotations
 from mfactory_connections import ConnectionsError, ConnectionsState
 from mfactory_core import DashboardSource
 from mfactory_core.dashboard import ProjectError
+from mfactory_core.errors import FactoryError
 from mfactory_core.jobs import JOBS_STEP, Job, JobError, JobService, TraceEvent, clip, outcomes
 from mfactory_core.pipes.model import PipeError
 from mfactory_core.users import Desk, DeskContent, Desks, PeopleError, User, UserStoreError, Viewer
@@ -88,6 +89,7 @@ def add_mcp(
     viewer_of: Callable[[User], Viewer] | None = None,
     desks: Desks | None = None,
     user_of: Callable[[str], User | None] | None = None,
+    policies: Callable[[], dict[str, Any]] | None = None,
 ) -> FastMCP:
     """Serve the tools at ``/mcp`` on the API's app. The collaborators are parameters, so a test passes fakes.
 
@@ -183,6 +185,17 @@ def add_mcp(
         if body is None:
             raise ToolError(f"{project} has no file {path}")
         return quoted(f"{path} from {project}", body.decode("utf-8", errors="replace"))
+
+    @server.tool(annotations=READ_ONLY)
+    def list_policies() -> dict[str, Any]:
+        """The home's policies: which tools each permits and forbids, what it is attached to, and what is wrong with
+        them. ``mode`` "log" means nothing is refused."""
+        if policies is None:
+            raise ToolError("this platform has no policies to read")
+        try:
+            return policies()
+        except FactoryError as e:
+            raise ToolError(str(e)) from e
 
     @server.tool(annotations=READ_ONLY)
     def list_connections() -> dict[str, Any]:

@@ -1,5 +1,6 @@
 """The dashboard's GET routes, at the root where the page asks for them."""
 
+from collections.abc import Callable
 from dataclasses import replace
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -9,8 +10,11 @@ from mfactory_core import DashboardSource, Planner, Projects, Queue
 from mfactory_core.users import Viewer
 
 
-def dashboard_router(source: DashboardSource, viewers: Viewers) -> APIRouter:
-    """Routes that answer from ``source`` with what the viewer may see. Both are parameters, so a test passes fakes."""
+def dashboard_router(
+    source: DashboardSource, viewers: Viewers, problems: Callable[[], list[str]] = list
+) -> APIRouter:
+    """Routes that answer from ``source`` with what the viewer may see. Both are parameters, so a test passes fakes.
+    ``problems`` are the platform's own, shown beside the source's."""
     router = APIRouter(tags=["dashboard"])
 
     def no_store(response: Response) -> None:
@@ -32,7 +36,7 @@ def dashboard_router(source: DashboardSource, viewers: Viewers) -> APIRouter:
             for row in found.projects
             if viewer.sees(row["id"])
         ]
-        return replace(found, projects=rows, problems=[*found.problems, *missing])
+        return replace(found, projects=rows, problems=[*found.problems, *missing, *problems()])
 
     @router.get("/queue.json")
     def queue(response: Response, viewer: Viewer = Depends(viewers.of)) -> Queue:

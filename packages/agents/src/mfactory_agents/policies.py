@@ -88,6 +88,7 @@ class Entry:
 class Policy:
     name: str
     description: str = ""
+    enabled: bool = True
     mode: Mode = "enforce"
     """``log``: its ``forbid`` entries refuse nothing, and the trace says what they would have."""
     agents: frozenset[str] | None = None
@@ -138,37 +139,56 @@ class PolicySet:
         return Decision(tool, logged_only=not permitted)
 
 
-def load_policies(home: Path, mode: Mode = "enforce") -> PolicySet | None:
-    """The home's policies, by file name. None when it has no ``policies/`` folder. Raises PolicyError."""
+def read_policies(home: Path) -> tuple[list[Policy], list[str]]:
+    """Every policy of the home that can be read, switched off ones too, by file name; and what is wrong with the
+    rest. Both are empty for a home with no ``policies/`` folder."""
     folder: Path = home / FOLDER
     if not folder.exists():
-        return None
+        return [], []
     try:
         files: list[Path] = sorted(
             f for f in folder.iterdir() if f.suffix in (".yaml", ".yml") and not f.name.startswith((".", "_"))
         )
-        found: list[Policy | None] = [_read(path, f"{FOLDER}/{path.name}") for path in files]
-    except (OSError, UnicodeDecodeError) as e:
-        raise PolicyError(f"cannot read {FOLDER}/: {e}") from e
-    return PolicySet(tuple(policy for policy in found if policy is not None), mode)
+    except OSError as e:
+        return [], [f"cannot read {FOLDER}/: {e}"]
+    found: list[Policy] = []
+    problems: list[str] = []
+    for path in files:
+        try:
+            found.append(_read(path, f"{FOLDER}/{path.name}"))
+        except PolicyError as e:
+            problems.append(str(e))
+    return found, problems
 
 
-def _read(path: Path, label: str) -> Policy | None:
-    """The policy in ``path``, or None when it says ``enabled: false``."""
+def load_policies(home: Path, mode: Mode = "enforce") -> PolicySet | None:
+    """The policies a run is checked against. None when the home has no ``policies/`` folder. Raises PolicyError
+    when any file cannot be read."""
+    if not (home / FOLDER).exists():
+        return None
+    found, problems = read_policies(home)
+    if problems:
+        raise PolicyError("; ".join(problems))
+    return PolicySet(tuple(policy for policy in found if policy.enabled), mode)
+
+
+def _read(path: Path, label: str) -> Policy:
+    """The policy in ``path``."""
     try:
         document: object = parse(path.read_text(encoding="utf-8"), label)
+    except (OSError, UnicodeDecodeError) as e:
+        raise PolicyError(f"cannot read {label}: {e}") from e
     except YamlParseError as e:
         raise PolicyError(str(e)) from e
     problems: list[tuple[str, str]] = Validator(policy_schema()).errors(document)
     if problems:
         raise PolicyError("; ".join(f"{label}: {where or 'the file'} {what}" for where, what in problems))
     assert isinstance(document, dict)  # the schema says so
-    if not document.get("enabled", True):
-        return None
     agents: object = document.get("agents", "*")
     return Policy(
         name=path.stem,
         description=" ".join(str(document.get("description", "")).split()),
+        enabled=document.get("enabled", True),
         mode=document.get("mode", "enforce"),
         agents=None if agents == "*" else frozenset(document["agents"]),
         excepted=frozenset(document.get("except", ())),

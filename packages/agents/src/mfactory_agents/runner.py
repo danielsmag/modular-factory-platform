@@ -5,6 +5,7 @@ it holds the protocol, the result, and the two small rules every runner shares: 
 outcome, and which environment variable each model provider needs.
 """
 
+import hashlib
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -16,6 +17,9 @@ from mfactory_core.usage import TokenUsage
 
 PROVIDER_KEYS: Final[Mapping[str, str]] = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
 """The environment variable each ``provider:`` prefix of a model needs. Keys never go in ``agent.yaml``."""
+
+MAX_NAME_CHARS: Final = 64
+"""The longest tool name every model provider takes."""
 
 _OUTCOME_LINE: Final = re.compile(r"^OUTCOME:\s*([A-Z][A-Z0-9-]*)$")
 
@@ -132,6 +136,14 @@ class AgentRunner(Protocol):
         told why. Raises AgentError when the run fails or passes a cap of the agent.
         """
         ...
+
+
+def tool_name(conn_id: str, name: str) -> str:
+    """``jira__getIssue``: two systems can have a tool of one name. Kept to what every model provider takes."""
+    full: str = re.sub(r"[^A-Za-z0-9_-]", "_", f"{conn_id}__{name}")
+    if len(full) <= MAX_NAME_CHARS:
+        return full
+    return f"{full[: MAX_NAME_CHARS - 9]}_{hashlib.sha256(full.encode()).hexdigest()[:8]}"
 
 
 def system_prompt(agent: AgentSpec) -> str:

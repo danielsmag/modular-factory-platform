@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from mfactory_agents.store import AgentStoreState, Deployment
 from mfactory_api import Container, build_app
 from mfactory_core import DashboardSource, Planner, Projects, Queue
+from mfactory_core.home import init_home
 from mfactory_core.jobs import IssueRef, JobStoreState, Ticket
 from mfactory_core.pipes import Pipeline, PipeSet, load_pipes
 from mfactory_core.redact import Redactor
@@ -666,3 +667,19 @@ def test_the_approver_changes_what_is_proposed_and_the_owner_runs_their_pipe(tmp
     assert (begun["pipe"], begun["step"], begun["may_run_pipe"]) == ("default", "intake", False)
     assert begun["history"][-1]["by"] == "user:omer"
     assert author.get("/api/v1/jobs/1").json()["waiting_for"] == "jobs:"
+
+
+def test_an_agents_policies_show_what_is_refused_and_where(tmp_path: Path) -> None:
+    init_home(tmp_path)  # platform.toml in log mode, and policies/base.yaml
+    (tmp_path / "policies" / "legal.yaml").write_text("teams: [legal]\nforbid:\n  - tools: [write_file, writ_file]\n")
+    client = TestClient(build_app({"MFACTORY_HOME": str(tmp_path)}), base_url="http://127.0.0.1")
+
+    tools = {row["tool"]: row for row in client.get("/api/v1/policies/agents/build").json()["tools"]}
+    written = tools["write_file"]
+    assert (written["status"], written["notes"][0]["where"]) == ("allowed", "the legal team's jobs")
+    listing = client.get("/api/v1/policies").json()
+    assert [p["name"] for p in listing["policies"]] == ["base", "legal"]
+    assert listing["problems"] == ['policies/legal: no agent has a tool "writ_file"']
+
+    (tmp_path / "policies" / "bad.yaml").write_text("forbid: yes\n")  # the dashboard's banner says so
+    assert any("policies/bad.yaml" in p for p in client.get("/projects.json").json()["problems"])
