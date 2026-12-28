@@ -55,6 +55,7 @@ from mfactory_core.jobs import (
     job_holder,
     waited_job,
 )
+from mfactory_core.jobs.model import job_key
 from mfactory_core.jobs.proposals import MAX_PROPOSED, MAX_TITLE, Proposal
 from mfactory_core.pipes.model import PipeError, PipeNotFoundError
 from mfactory_core.users import Desks, Team, User, UserStoreError, Viewer, holder_team, team_holder
@@ -191,14 +192,14 @@ def jobs_router(
             other: Job = jobs.get(target)
             waiting_status = other.status
             if viewer.sees_job(other):
-                waiting_name, waiting_job = f"{other.project} #{other.number}", other.id
+                waiting_name, waiting_job = f"{other.key} ({other.project})", other.id
             else:
                 waiting_name = "another job"
         elif job.waiting_for == SUB_JOBS:
             held: list[Job] = [s for s in jobs.sub_jobs(job.id) if s.holds_parent and s.status != "done"]
             waiting_name = ", ".join(
-                (f"{sub.project} " if sub.project != job.project else "")
-                + f"#{sub.number} {sub.title}"
+                f"{sub.key} {sub.title}"
+                + (f" ({sub.project})" if sub.project != job.project else "")
                 + ("" if sub.open else f" ({sub.status})")
                 for sub in held
             )
@@ -241,6 +242,7 @@ def jobs_router(
             else {
                 "id": parent.id if viewer.sees_job(parent) else None,
                 "project": parent.project,
+                "key": parent.key,
                 "number": parent.number,
                 "title": parent.title,
                 "text": parent.text,
@@ -249,6 +251,7 @@ def jobs_router(
                 {
                     "id": sub.id if viewer.sees_job(sub) else None,
                     "project": sub.project,
+                    "key": sub.key,
                     "number": sub.number,
                     "title": sub.title,
                     "status": sub.status,
@@ -306,7 +309,7 @@ def jobs_router(
         """The job, when the viewer sees it. Raises JobNotFoundError or JobStoreError."""
         job: Job = jobs.get(job_id)
         if not viewer.sees_job(job):
-            raise JobNotFoundError(f"there is no job {job_id}")
+            raise JobNotFoundError(f"there is no job {job_key(job_id)}")
         return job
 
     def on_desk(desk_id: int, viewer: Viewer) -> list[str]:

@@ -46,6 +46,7 @@ from mfactory_core.jobs.model import (
     JobFile,
     Outgoing,
     job_holder,
+    job_key,
     waited_job,
 )
 from mfactory_core.jobs.sub_jobs import ends_wait, results
@@ -387,7 +388,7 @@ class PostgresJobStore:
                 f"SELECT status, waiting_for, parent_id FROM {JOBS_TABLE} WHERE id = %s FOR UPDATE", (job.parent_id,)
             ).fetchone()
             if row is None or row[0] not in OPEN_STATUSES or row[1] not in ("", SUB_JOBS) or row[2] is not None:
-                raise JobConflictError(f"job {job.parent_id} takes no sub job as it is now: read it again")
+                raise JobConflictError(f"job {job_key(job.parent_id)} takes no sub job as it is now: read it again")
             created: Job | None = self._insert(db, job)
             assert created is not None  # only a job from an issue can be refused
             if not row[1]:
@@ -408,7 +409,7 @@ class PostgresJobStore:
                 (SUB_JOBS, at, job.id, job.version, worker),
             ).fetchone()
             if row is None:
-                raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
+                raise JobConflictError(f"job {job.key} was moved by someone else since it was read: read it again")
             for new, files in opened:
                 created: Job | None = self._insert(db, new)
                 assert created is not None  # only a job from an issue can be refused
@@ -523,7 +524,8 @@ class PostgresJobStore:
                 # Held until the commit, so the job cannot end between this check and the wait being stored.
                 row = db.execute(f"SELECT status FROM {JOBS_TABLE} WHERE id = %s FOR SHARE", (target,)).fetchone()
                 if row is None or row[0] not in OPEN_STATUSES:
-                    raise JobConflictError(f"job {target} has finished meanwhile: there is nothing to wait for")
+                    why: str = "has finished meanwhile: there is nothing to wait for"
+                    raise JobConflictError(f"job {job_key(target)} {why}")
             db.execute(
                 f"""UPDATE {JOBS_TABLE} SET waiting_for = %s, waiting_reason = %s, waiting_by = %s,
                 waiting_since = %s WHERE id = %s""",
@@ -556,7 +558,7 @@ class PostgresJobStore:
                 ),
             ).fetchone()
         if row is None:
-            raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
+            raise JobConflictError(f"job {job.key} was moved by someone else since it was read: read it again")
         return replace(job, version=row[0])
 
     def save(
@@ -594,7 +596,7 @@ class PostgresJobStore:
                 ),
             ).fetchone()
             if row is None:
-                raise JobConflictError(f"job {job.id} was moved by someone else since it was read: read it again")
+                raise JobConflictError(f"job {job.key} was moved by someone else since it was read: read it again")
             _write(db, job.id, files)
             # Only a `jobs` step's own sub jobs: a wait a person asked for outlasts a move.
             left = db.execute(
@@ -706,7 +708,7 @@ class PostgresJobStore:
     def outbox(self, limit: int = 50) -> list[Outgoing]:
         with self._db() as db:
             rows = db.execute(
-                f"""SELECT o.id, o.job_id, o.version, o.kind, o.body, o.token, j.project, j.number, j.issue_source,
+                f"""SELECT o.id, o.job_id, o.version, o.kind, o.body, o.token, j.project, j.issue_source,
                 j.issue_key, o.created_at FROM {OUTBOX_TABLE} o JOIN {JOBS_TABLE} j ON j.id = o.job_id
                 WHERE o.sent_at IS NULL ORDER BY o.id LIMIT %s""",
                 (limit,),

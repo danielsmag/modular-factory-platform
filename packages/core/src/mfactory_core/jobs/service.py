@@ -25,6 +25,7 @@ from mfactory_core.jobs.model import (
     JobPausedError,
     OutcomeError,
     Ticket,
+    job_key,
     waited_job,
 )
 from mfactory_core.jobs.picks import offer
@@ -80,13 +81,13 @@ class JobService:
         """
         parent: Job = self.get(job_id)
         if not parent.open:
-            raise OutcomeError(f"job {job_id} has finished ({parent.status})")
+            raise OutcomeError(f"job {job_key(job_id)} has finished ({parent.status})")
         if parent.parent_id is not None:
-            raise JobError(f"job {job_id} is itself a sub job: it cannot open others")
+            raise JobError(f"job {job_key(job_id)} is itself a sub job: it cannot open others")
         if parent.step_type == JOBS_STEP:
             raise JobError(f'the step "{parent.step}" opens its own sub jobs. Add yours at another step')
         if parent.waiting_for not in ("", SUB_JOBS):
-            raise JobPausedError(f"job {job_id} already waits for something else. Let it go on first")
+            raise JobPausedError(f"job {job_key(job_id)} already waits for something else. Let it go on first")
         if not title.strip():
             raise JobError("a sub job needs a title")
         pipeline: Pipeline = ONE_ANSWER if pipe is None else self._source.pipeline(parent.project, pipe)
@@ -126,7 +127,7 @@ class JobService:
         default one when not named), and its parent waits for it as before. Who may ask is the caller's to check."""
         job: Job = self.get(job_id)
         if not self.can_run_pipe(job):
-            raise JobError(f"job {job_id} is no sub job that waits for one answer: it cannot change its pipe")
+            raise JobError(f"job {job_key(job_id)} is no sub job that waits for one answer: it cannot change its pipe")
         pipeline: Pipeline = self._source.pipeline(job.project, pipe)
         if any(step.type == JOBS_STEP and step.enabled for step in pipeline.steps.values()):
             raise JobError(f'the pipe "{pipeline.name}" opens sub jobs, and a sub job cannot')
@@ -181,7 +182,7 @@ class JobService:
     def get(self, job_id: int) -> Job:
         job: Job | None = self.store.get(job_id)
         if job is None:
-            raise JobNotFoundError(f"there is no job {job_id}")
+            raise JobNotFoundError(f"there is no job {job_key(job_id)}")
         return job
 
     def jobs(
@@ -212,9 +213,9 @@ class JobService:
         """
         job: Job = self.get(job_id)
         if not job.open:
-            raise OutcomeError(f"job {job_id} has finished ({job.status})")
+            raise OutcomeError(f"job {job_key(job_id)} has finished ({job.status})")
         if job.waiting_for == SUB_JOBS:
-            raise JobPausedError(f"job {job_id} waits for its sub jobs. Let it go on first")
+            raise JobPausedError(f"job {job_key(job_id)} waits for its sub jobs. Let it go on first")
         target: int | None = waited_job(holder)
         if not holder or (target is None and not reason.strip()):
             raise JobError("say who the job waits for, and why")
@@ -226,13 +227,13 @@ class JobService:
     def _check_waitable(self, job_id: int, target: int) -> None:
         other: Job = self.get(target)
         if not other.open:
-            raise JobError(f"job {target} has finished ({other.status}): there is nothing to wait for")
+            raise JobError(f"job {job_key(target)} has finished ({other.status}): there is nothing to wait for")
         seen: set[int] = set()
         todo: list[int] = [target]
         while todo:
             following: int = todo.pop()
             if following == job_id:
-                raise JobError(f"job {target} is this job, or waits for it: neither would ever go on")
+                raise JobError(f"job {job_key(target)} is this job, or waits for it: neither would ever go on")
             if following in seen:
                 continue
             seen.add(following)
@@ -247,7 +248,7 @@ class JobService:
         stand when it waited for them. Raises JobError for a job that does not wait."""
         job: Job = self.get(job_id)
         if not job.waiting_for:
-            raise JobError(f"job {job_id} does not wait for anyone")
+            raise JobError(f"job {job_key(job_id)} does not wait for anyone")
         if self.waits_at_jobs_step(job):
             raise JobError(f'the step "{job.step}" waits for its sub jobs. Report PASS or FAIL to go on without them')
         body: str = text.strip()
@@ -269,7 +270,7 @@ class JobService:
         for file in reversed(self.store.files(job_id)):
             if file.name == name:
                 return file
-        raise JobNotFoundError(f"job {job_id} has no file {name}")
+        raise JobNotFoundError(f"job {job_key(job_id)} has no file {name}")
 
     def runs(self, job_id: int) -> list[Run]:
         """The tries of the job's steps, oldest first. None when the trace is not kept (no database)."""
@@ -281,7 +282,7 @@ class JobService:
         traces = self._state.traces
         found: Run | None = None if traces is None else traces.run(run_id)
         if found is None or found.job_id != job_id:
-            raise JobNotFoundError(f"job {job_id} has no run {run_id}")
+            raise JobNotFoundError(f"job {job_key(job_id)} has no run {run_id}")
         return found
 
     def events(self, run_id: int, after_rev: int = 0, limit: int = 1000) -> list[TraceEvent]:
@@ -291,7 +292,7 @@ class JobService:
 
     def pipeline(self, job: Job) -> Pipeline:
         """The pipe the job started with, not the project's pipe as it is now."""
-        return pipeline_from_declaration(job.pipe, job.pipe_declaration, f"job {job.id}")
+        return pipeline_from_declaration(job.pipe, job.pipe_declaration, f"job {job.key}")
 
     def report(
         self,
@@ -317,9 +318,9 @@ class JobService:
         early: bool = self.waits_at_jobs_step(job)
         if job.waiting_for and not early:
             why: str = f": {job.waiting_reason}" if job.waiting_reason else ""
-            raise JobPausedError(f"job {job_id} waits{why}. It takes no outcome until it goes on")
+            raise JobPausedError(f"job {job_key(job_id)} waits{why}. It takes no outcome until it goes on")
         if step != job.step:
-            raise JobConflictError(f"job {job_id} has moved on: it is at {job.step} now")
+            raise JobConflictError(f"job {job_key(job_id)} has moved on: it is at {job.step} now")
         moved: Job = move(job, self.pipeline(job), outcome.strip(), by=(by or "").strip() or None, by_name=by_name)
         body: str = text.strip()
         written: list[JobFile] = [JobFile(f"{step}.md", step, body, datetime.now(UTC))] if body else []
@@ -339,7 +340,7 @@ class JobService:
         """
         job: Job = self.get(job_id)
         if step != job.step:
-            raise JobConflictError(f"job {job_id} has moved on: it is at {job.step} now")
+            raise JobConflictError(f"job {job_key(job_id)} has moved on: it is at {job.step} now")
         return self.store.save(pr_closed(job, self.pipeline(job), reason=reason, by=by))
 
     def input_for(self, job: Job) -> str:
@@ -357,6 +358,7 @@ class JobService:
         decided: HistoryEntry | None = job.decisions[-1] if job.decisions else None
         return {
             "id": job.id,
+            "key": job.key,
             "number": job.number,
             "issue": None
             if job.issue is None

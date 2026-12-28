@@ -24,13 +24,15 @@ claude mcp add --transport http mfactory http://127.0.0.1:4747/mcp --header "Aut
 | `read_project_file(project, path)` | a file from the project's `factory/`, fenced as data |
 | `list_connections` | id, type, store and description of each connection. Never their values |
 | `list_policies` | the home's policies, the mode, and what looks wrong in them |
-| `list_jobs(project?, status?, limit?)` | jobs, newest first: id, project, pipe, title, status, step, and why it waits |
+| `list_jobs(project?, status?, limit?)` | jobs, newest first: id, key, project, pipe, title, status, step, and why it waits |
 | `job_status(job_id)` | one job: its history, the files its steps wrote, the outcomes its step takes now, `who` and `ask` for a human step, and the input an agent at that step is given, fenced as data |
 | `read_job_file(job_id, name)` | the newest file of that name a step wrote, such as `intake.md`, fenced as data |
 | `list_desks` | the job desks you are on or manage, and the projects, teams and users you may put on one |
 | `create_desk(name, projects?, teams?, users?)` | make a job desk. Only an admin of a team or of the organization may |
 | `create_job(project, title, text?, pipe?)` | start a job on the project's default pipe, or on `pipe`, and answer with its id and step |
 | `report_outcome(job_id, step, outcome, text?)` | end a job's step with one of its outcomes and move the job on. `text` is saved as `<step>.md` |
+
+A `job_id` is the job's id or its key: `57` or `MF-57`.
 
 The tools ask the same `DashboardSource`, connections service, `JobService` and `Desks` as the API's routes, so a
 tool and the dashboard always agree. A file's text is untrusted (Principle 4): it comes back fenced, with

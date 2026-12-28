@@ -51,6 +51,7 @@ from mfactory_core.jobs import (
     move,
     outcomes,
 )
+from mfactory_core.jobs.model import job_key
 from mfactory_core.jobs.picks import chosen_by, offer, read_pick
 from mfactory_core.jobs.proposals import Directory, ProposalError, approval_of, ask, check, read
 from mfactory_core.pipes.model import PipeError, Pipeline, Step
@@ -109,7 +110,7 @@ class _Lease:
             try:
                 self._jobs.renew(self._job_id, self._worker, self._settings.lease_seconds)
             except JobError as e:  # the next renewal tries again; the save checks the version anyway
-                log.warning("job %s: cannot renew the claim: %s", self._job_id, e)
+                log.warning("job %s: cannot renew the claim: %s", job_key(self._job_id), e)
 
 
 class _Guarded:
@@ -205,7 +206,7 @@ class Worker:
         try:
             self._step(job)
         except JobConflictError:
-            log.info("job %s: moved by someone else meanwhile, so the result is dropped", job.id)
+            log.info("job %s: moved by someone else meanwhile, so the result is dropped", job.key)
         except PipeError as e:  # the job's own copy of its pipe is damaged: say so, and leave it to a person
             self._park(job, f"the job's pipe cannot be rebuilt: {e}")
         return True
@@ -293,7 +294,7 @@ class Worker:
             self._end_trace(trace, "failed", error=f"the result could not be saved: {e}")
             raise
         self._end_trace(trace, "succeeded", outcome=executed.outcome)
-        log.info("job %s: %s -> %s (%s)", job.id, job.step, moved.step, executed.outcome)
+        log.info("job %s: %s -> %s (%s)", job.key, job.step, moved.step, executed.outcome)
 
     def _others(self, job: Job, pipeline: Pipeline) -> Directory | None:
         """Whom the agent at the job's step may propose sub jobs to. None when it is not one that may."""
@@ -302,7 +303,7 @@ class Worker:
         try:
             return self._directory().without(job.project)
         except FactoryError as e:  # the step does not need it: the agent proposes nothing this time
-            log.warning("job %s: cannot read the projects and teams, so no sub jobs are proposed: %s", job.id, e)
+            log.warning("job %s: cannot read the projects and teams, so no sub jobs are proposed: %s", job.key, e)
             return None
 
     def _sub_jobs(self, job: Job, pipeline: Pipeline) -> None:
@@ -312,7 +313,7 @@ class Worker:
             done: str = self._jobs_step.run(job, pipeline, self._jobs, self._name, self._clock())
         except CannotOpenError as e:
             return self._park(job, str(e))
-        log.info("job %s: %s: %s", job.id, job.step, done)
+        log.info("job %s: %s: %s", job.key, job.step, done)
 
     def _connected(self, job: Job, agent: AgentSpec) -> AbstractContextManager[Connected]:
         """What the agent's connections give one run on ``job``."""
@@ -377,7 +378,7 @@ class Worker:
                 worker=self._name,
             )
         except JobError as e:  # the trace is not the job: run the step without it
-            log.warning("job %s: cannot start a trace: %s", job.id, e)
+            log.warning("job %s: cannot start a trace: %s", job.key, e)
             return None
         redactor: Redactor = self._redactor(job, agent, secrets)
         listener: RunExport | None = None
@@ -385,7 +386,7 @@ class Worker:
             try:
                 listener = self._export.listener(run, redactor)
             except Exception as e:  # noqa: BLE001 - the export is a copy: the run goes on without it
-                log.warning("job %s: cannot start the OTLP export of this run: %s", job.id, e)
+                log.warning("job %s: cannot start the OTLP export of this run: %s", job.key, e)
         return TraceWriter(self._traces, run, prices=self._prices, redactor=redactor, export=listener)
 
     def _redactor(self, job: Job, agent: AgentSpec | None, connected: Sequence[str] = ()) -> Redactor:
@@ -441,11 +442,11 @@ class Worker:
 
     def _park(self, job: Job, note: str) -> None:
         """The step cannot run yet. Wait with the reason shown, and do not count it as an attempt."""
-        log.info("job %s: %s", job.id, note)
+        log.info("job %s: %s", job.key, note)
         self._release(job, note, self._settings.park_seconds, attempts=job.attempts - 1)
 
     def _fail(self, job: Job, error: str, trace: TraceWriter | None = None) -> None:
-        log.warning("job %s: %s (attempt %s)", job.id, error, job.attempts)
+        log.warning("job %s: %s (attempt %s)", job.key, error, job.attempts)
         self._end_trace(trace, "failed", error=error)
         if job.attempts >= self._settings.max_attempts:
             pipeline = pipeline_from_declaration(job.pipe, job.pipe_declaration, f"job {job.id}")

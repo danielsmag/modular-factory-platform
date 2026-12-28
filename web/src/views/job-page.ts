@@ -12,7 +12,7 @@ import { byPerson, byText, ended, failure, field, issueLink, jobLabel, notice, p
 import * as data from "./job-data";
 import type { Graph, JobDetail, Slot } from "./job-data";
 import { filesSidebarOpen, setFilesSidebarOpen } from "./job-files";
-import { detailsHref, go, jobHref, stepHref } from "./job-route";
+import { detailsHref, go, jobHref, jobKey, stepHref } from "./job-route";
 import type { Panel } from "./job-route";
 import { secondsAt, visitsOf } from "./job-visits";
 import type { Visit } from "./job-visits";
@@ -89,7 +89,9 @@ function historyPanel(job: JobDetail, visits: Visit[], panel: Panel | null): HTM
       : el("p", { class: "dim job-empty", text: "The job has not left its first step." }));
 }
 
-const parentLabel = (job: JobDetail): string => `${job.parent?.project} #${job.parent?.number}`;
+/** Another job's key, with its project when that is not this job's. */
+const keyIn = (job: JobDetail, other: { key: string; project: string }): string => other.project === job.project ? other.key : `${other.key} (${other.project})`;
+const parentLabel = (job: JobDetail): string => job.parent ? keyIn(job, job.parent) : "";
 
 /** The job, and what it is doing now, in a line under its title. */
 function summaryLine(job: JobDetail, visits: Visit[]): HTMLElement {
@@ -98,6 +100,7 @@ function summaryLine(job: JobDetail, visits: Visit[]): HTMLElement {
   const spent = job.runs.reduce((sum, r) => sum + tokenTotal(r.usage), 0) || job.history.reduce((sum, h) => sum + tokenTotal(h.usage), 0);
   return el("p", { class: "sub job-meta" },
     el("span", { class: "mono", text: jobLabel(job) }),
+    " · ", el("span", { class: "mono", text: job.project }),
     job.team ? [" · team ", el("span", { class: "mono", text: job.team })] : null,
     job.parent ? [" · part of ", job.parent.id === null ? el("span", { class: "mono", text: parentLabel(job) }) : el("a", { class: "mono", href: jobHref(job.parent.id), text: parentLabel(job) })] : null,
     " · pipe ", el("span", { class: "mono", text: job.pipe }),
@@ -159,7 +162,7 @@ function jobOptions(job: JobDetail, value: string): HTMLElement | null {
     && other.id !== job.id && other.waiting_for !== `job:${job.id}`);
   if (!found.length) return null;
   return el("optgroup", { label: "Jobs" }, found.map((other) =>
-    el("option", { value: `job:${other.id}`, text: `${jobLabel(other)} ${other.title}`, selected: value === `job:${other.id}` })));
+    el("option", { value: `job:${other.id}`, text: `${jobLabel(other)} (${other.project}) ${other.title}`, selected: value === `job:${other.id}` })));
 }
 
 /** The form that makes the job wait for a team, a person or another job. */
@@ -278,7 +281,7 @@ function subJobsPanel(job: JobDetail): HTMLElement | null {
     el("div", { class: "scroll" }, el("table", { class: "jobs" },
       el("thead", {}, el("tr", {}, ["Job", "Title", "Assigned to", "Status", "Finished"].map((t) => el("th", { scope: "col", text: t })))),
       el("tbody", {}, job.sub_jobs.map((s) => el("tr", {},
-        el("td", { class: "mono nowrap", text: s.project === job.project ? `#${s.number}` : `${s.project} #${s.number}` }),
+        el("td", { class: "mono nowrap", text: keyIn(job, s) }),
         el("td", {}, s.id === null ? s.title : el("a", { href: jobHref(s.id), "data-focus": `sub:${s.id}`, text: s.title })),
         el("td", { text: s.assignee_name || "Unassigned", class: s.assignee_name ? "" : "dim" }),
         el("td", { class: "nowrap" }, pill(STATUS[s.status])),
@@ -339,12 +342,12 @@ const seen = new Set<number>();
 export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, redraw: () => void): HTMLElement[] {
   const crumbs = el("nav", { class: "crumbs", "aria-label": "Breadcrumb" },
     el("a", { href: "#/jobs", text: "Jobs" }), el("span", { class: "dim", text: " / " }),
-    el("span", { class: "mono", text: slot.state === "ready" ? jobLabel(slot.data) : `#${id}` }));
+    el("span", { class: "mono", text: slot.state === "ready" ? jobLabel(slot.data) : jobKey(id) }));
   if (panel === null || slot.state !== "ready") noPanel();
   if (slot.state === "loading") return drawTraces(() => [crumbs, el("p", { class: "dim", text: "Loading…" })]);
   if (slot.state === "failed") {
     // A job this page has shown and no longer may was handed on: its team lost it, or the wait for them ended.
-    const missing = seen.has(id) ? "This job is no longer with you." : `There is no job ${id}.`;
+    const missing = seen.has(id) ? "This job is no longer with you." : `There is no job ${jobKey(id)}.`;
     return drawTraces(() => [crumbs, slot.status === 404 ? notice(missing) : el("p", { class: "error", text: `Could not load job ${id}: ${slot.message}` })]);
   }
   const job = slot.data;

@@ -62,7 +62,7 @@ for a token for each run that only reads the job's repository
 An agent with `workspace: read` or `write` in its `agent.yaml` (the default `build` agent has `write`) runs through
 `WorkspaceRuns` (`workspace_runs.py`). For a step of that kind, the worker:
 
-1. opens a **workspace** in the sandbox at the job's branch `factory/<project>-<number>`, else the project's branch, else the
+1. opens a **workspace** in the sandbox at the job's branch `factory/MF-<id>`, else the project's branch, else the
    repository's default branch;
 2. runs the agent with the workspace tools, the step's `rules` files named in its input, and the repository's own
    instructions, skills, rules, hooks and plugins ([packages/agents](../agents/README.md#a-projects-own-skills-rules-and-hooks)); the run's

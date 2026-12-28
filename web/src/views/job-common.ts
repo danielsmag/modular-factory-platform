@@ -4,8 +4,8 @@ import { el } from "../lib/dom";
 import type { HistoryEntry, IssueRef, Job, JobDetail, Status } from "./job-data";
 import * as data from "./job-data";
 
-/** A job as people name it: its project and its number there, as `hello-world #3`. */
-export const jobLabel = (job: Job): string => `${job.project} #${job.number}`;
+/** A job as people name it: its key, as `MF-57`, unique across the platform. */
+export const jobLabel = (job: Job): string => job.key;
 
 /** The job's issue as its tracker writes it: `#12` on GitHub, `ABC-12` in Jira. */
 export const issueName = (issue: IssueRef): string => issue.source === "jira" ? issue.key : `#${issue.key}`;

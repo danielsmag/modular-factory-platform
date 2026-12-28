@@ -104,7 +104,7 @@ Developer settings → GitHub Apps → New. Turn webhooks off. Give it these rep
 | Permission | Used by |
 | --- | --- |
 | **Metadata: read** | everything (GitHub sets it) |
-| **Contents: read and write** | read: following a home; write: the worker's `build` agent commits to `factory/<project>-<number>` |
+| **Contents: read and write** | read: following a home; write: the worker's `build` agent commits to `factory/MF-<id>` |
 | **Pull requests: read and write** | the worker's `build` agent opens a draft pull request and reads its state |
 | **Issues: read and write** | the scheduler reads labelled issues and comments on them |
 | **Workflows: read and write** | only for a `build` that changes `.github/workflows/` |

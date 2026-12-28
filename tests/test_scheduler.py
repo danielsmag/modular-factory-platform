@@ -329,8 +329,8 @@ def test_a_jira_ticket_gets_the_jobs_comment_and_status_label_once(tmp_path: Pat
         kinds: list[str] = [block["type"] for block in written["body"]["content"]]
         assert kinds == ["paragraph", "rule", "bulletList", "rule", "paragraph", "paragraph", "paragraph"]
         text: str = to_text(written["body"])
-        assert text.startswith("shop #1: needs an answer from the author") and "- Is it page 2?" in text
-        assert "to a done status rejects the job.\n\n[Open shop #1](http://127.0.0.1:4747/#/jobs/1)" in text
+        assert text.startswith("MF-1: needs an answer from the author") and "- Is it page 2?" in text
+        assert "to a done status rejects the job.\n\n[Open MF-1](http://127.0.0.1:4747/#/jobs/1)" in text
         assert text.endswith(f"\n\nmfactory job {job.id} v2 token1") and jobs.get(job.id).note == ""
 
         store.written_comments.clear()  # as if the platform stopped before it could mark the comment sent
@@ -355,7 +355,7 @@ def test_a_jira_ticket_answers_its_job(tmp_path: Path) -> None:
         tickets = HttpJiraTickets(JiraAccess(site, "bot@acme.test", "secret"))
         scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), FakeGitHub({}), jobs, reader, "factory",
                               jira=lambda: tickets)
-        first, second = scheduler.tick()  # shop #1 from ABC-12, shop #2 from ABC-14
+        first, second = scheduler.tick()  # MF-1 from ABC-12, MF-2 from ABC-14
         jira.say("ABC-12", "dana", from_markdown("Written before the question."))
         for job in (first, second):
             jobs.report(job.id, "intake", "NEEDS-INFO", "Which browser?")
@@ -385,7 +385,7 @@ def test_a_jira_ticket_answers_its_job(tmp_path: Path) -> None:
         jira.say("ABC-12", "ben", from_markdown("/mfactory sieht gut aus"))
         scheduler.tick()
         assert jobs.get(first.id).step == "build" and jobs.get(first.id).history[-1].by == "jira:ben"
-        assert to_text(jira.thread["ABC-12"][-1]["body"]).startswith("Read as approve: shop #1 goes on to build.")
+        assert to_text(jira.thread["ABC-12"][-1]["body"]).startswith("Read as approve: MF-1 goes on to build.")
 
         # A ticket that left the search is still open until Jira says it is done.
         jira.tickets = jira.tickets[1:]
@@ -516,9 +516,9 @@ def test_a_job_waiting_for_a_person_is_commented_on_its_issue_once(tmp_path: Pat
     scheduler.tick()
     [(repo, number, body)] = github.posted
     assert (repo, number) == ("acme/shop", 7)
-    assert body.startswith("**shop #1: needs an answer from the author**")  # the step's `ask`
+    assert body.startswith("**MF-1: needs an answer from the author**")  # the step's `ask`
     assert "---\n\nWhich @\u200bmaintainer browser prints blank pages?\n\n---" in body  # intake's words, mention inert
-    assert "[Open shop #1](http://127.0.0.1:4747/#/jobs/1)" in body
+    assert "[Open MF-1](http://127.0.0.1:4747/#/jobs/1)" in body
     assert body.endswith(f"<!-- mfactory job {job.id} v2 token1 -->") and jobs.get(job.id).note == ""
 
     scheduler.tick()
@@ -543,7 +543,7 @@ def test_the_authors_reply_answers_the_job_and_nobody_elses_does(tmp_path: Path)
     scheduler = Scheduler(lambda: loader.load(home / FOLDER, home), github, jobs, Reader(), "factory")
 
     github.tags[("acme/shop", 9)] = ["ui"]  # someone's own label
-    first, second = scheduler.tick()  # shop #1 from issue 7, shop #2 from issue 9
+    first, second = scheduler.tick()  # MF-1 from issue 7, MF-2 from issue 9
     assert github.tags[("acme/shop", 9)] == ["ui", "mfactory: intake"]
     for job in (first, second):
         jobs.report(job.id, "intake", "NEEDS-INFO", "Which browser prints blank pages?")  # intake asks the author
@@ -645,7 +645,7 @@ def test_a_maintainer_answers_on_the_issue_in_their_own_words(tmp_path: Path) ->
     moved = jobs.get(made.id)
     assert (moved.step, moved.history[-1].outcome, moved.history[-1].by) == ("spec", "CHANGES", "github:noa")
     assert jobs.file(made.id, "spec-approval.md").body == change
-    assert "Read as **changes**: shop #1 goes on to `spec`." in github.posted[-1][2]
+    assert "Read as **changes**: MF-1 goes on to `spec`." in github.posted[-1][2]
 
     jobs.report(made.id, "spec", "DONE", spec)
     scheduler.tick()

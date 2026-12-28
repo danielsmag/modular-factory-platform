@@ -126,7 +126,7 @@ def move(
     allowed: list[str] = outcomes(job, pipeline)
     if outcome not in allowed:
         if not job.open:
-            raise OutcomeError(f"job {job.id} has finished ({job.status})")
+            raise OutcomeError(f"job {job.key} has finished ({job.status})")
         raise OutcomeError(f'step "{job.step}" takes {", ".join(allowed)}, not {outcome}')
     step: Step = pipeline.steps[job.step]
     if outcome not in step.on:  # MERGED at a human step that has no such edge
@@ -153,7 +153,7 @@ def move(
 def escalate(job: Job, pipeline: Pipeline, reason: str, *, at: datetime | None = None) -> Job:
     """The job sent to ``escalate_to`` with no outcome, such as after its agent failed every attempt."""
     if not job.open:
-        raise OutcomeError(f"job {job.id} has finished ({job.status})")
+        raise OutcomeError(f"job {job.key} has finished ({job.status})")
     when: datetime = at or datetime.now(UTC)
     entry = HistoryEntry(step=job.step, outcome=None, to=pipeline.escalate_to, at=when, reason=reason)
     return _enter(replace(job, history=(*job.history, entry)), pipeline, pipeline.escalate_to, when)
@@ -167,7 +167,7 @@ def pr_closed(job: Job, pipeline: Pipeline, *, reason: str, by: str | None = Non
     """
     when: datetime = at or datetime.now(UTC)
     if not job.open:
-        raise OutcomeError(f"job {job.id} has finished ({job.status})")
+        raise OutcomeError(f"job {job.key} has finished ({job.status})")
     if "REJECT" in pipeline.steps[job.step].on:
         return move(job, pipeline, "REJECT", reason=reason, by=by, at=when)
     entry = HistoryEntry(step=job.step, outcome="REJECT", to="rejected", at=when, reason=reason, by=by)

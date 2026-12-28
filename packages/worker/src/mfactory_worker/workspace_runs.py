@@ -1,7 +1,7 @@
 """Running an agent that works in a workspace: a copy of the job's repository, in the sandbox.
 
 An agent whose ``agent.yaml`` says ``workspace: read`` looks around and runs commands there; ``write`` also changes
-files, and what it changed becomes a commit on the job's branch ``factory/<project>-<number>`` and, the first time, a
+files, and what it changed becomes a commit on the job's branch ``factory/MF-<id>`` and, the first time, a
 pull request. The worker's loop calls ``run`` instead of running the agent by itself, and does the rest as for any
 agent: it saves the answer, moves the job on the outcome, and keeps the files.
 
@@ -25,7 +25,7 @@ from mfactory_agents.workspace_tools import workspace_tools
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import GitHubContents, GitHubError, GitHubPulls, PullRequest
 from mfactory_core.jobs import Job, JobStore
-from mfactory_core.jobs.comments import inert, name_of
+from mfactory_core.jobs.comments import inert
 from mfactory_core.projects import FOLDER, ProjectLoader, Subscription
 from mfactory_worker.sandbox_client import SandboxClient, SandboxError
 from mfactory_worker.trace_writer import TraceWriter
@@ -164,7 +164,7 @@ class WorkspaceRuns:
             try:
                 workspace.close()
             except SandboxError as e:  # the janitor removes it later
-                log.warning("job %s: cannot remove its workspace: %s", job.id, e)
+                log.warning("job %s: cannot remove its workspace: %s", job.key, e)
 
     def _commit(
         self,
@@ -182,7 +182,7 @@ class WorkspaceRuns:
         if not changes and not pending:
             reason: str = "the build changed no file" if job.head_sha is None else "the build changed no file this time"
             return Executed(result, job, BLOCKED, reason)
-        branch: str = job.branch or f"factory/{job.project}-{job.number}"
+        branch: str = job.branch or f"factory/{job.key}"
         done: list[str] = []
         if changes:
             head: str = workspace.commit(branch, _commit_message(job), changes)
@@ -197,7 +197,7 @@ class WorkspaceRuns:
                 subscription.repo,
                 head=branch,
                 base=base,
-                title=job.title.strip()[:TITLE_CHARS] or name_of(job.project, job.number),
+                title=job.title.strip()[:TITLE_CHARS] or job.key,
                 body=_pull_body(job, result.text, self._public_url),
                 draft=pr == "draft",
             )
@@ -291,9 +291,9 @@ def _hooks(
 
 
 def _commit_message(job: Job) -> str:
-    title: str = job.title.strip().splitlines()[0][:72] if job.title.strip() else name_of(job.project, job.number)
+    title: str = job.title.strip().splitlines()[0][:72] if job.title.strip() else job.key
     ticket: str = f" ({job.issue.key})" if job.issue is not None and job.issue.source == "jira" else ""
-    return f"{title}\n\nBuilt by the factory for {name_of(job.project, job.number)}{ticket}.\n"
+    return f"{title}\n\nBuilt by the factory for {job.key}{ticket}.\n"
 
 
 def _pull_body(job: Job, summary: str, public_url: str) -> str:
@@ -303,10 +303,10 @@ def _pull_body(job: Job, summary: str, public_url: str) -> str:
         lines += [f"For [{job.issue.key}]({job.issue.url})", ""]  # GitHub cannot close a ticket
     elif job.issue is not None:
         lines += [f"Closes #{job.issue.key}", ""]
-    built: str = f"Built by the factory for {name_of(job.project, job.number)}."
+    built: str = f"Built by the factory for {job.key}."
     if public_url.startswith(("http://", "https://")):
         link: str = f"{public_url.rstrip('/')}/#/jobs/{job.id}"
-        built = f"Built by the factory for [{name_of(job.project, job.number)}]({link})."
+        built = f"Built by the factory for [{job.key}]({link})."
     lines += [built, ""]
     kept: list[str] = summary.strip().splitlines()
     if kept and kept[-1].strip().strip("*_`").startswith("OUTCOME:"):

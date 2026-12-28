@@ -145,7 +145,7 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
     id: "jobs",
     title: "Jobs",
     items: jobs,
-    text: (job) => `${jobLabel(job)} ${issueText(job.issue)} ${job.title} ${stopped(job)} ${job.team} ${job.decided?.by_name ?? ""}`,
+    text: (job) => `${jobLabel(job)} ${job.project} ${issueText(job.issue)} ${job.title} ${stopped(job)} ${job.team} ${job.decided?.by_name ?? ""}`,
     picks: [
       { key: "team", label: "Team", all: "all teams", values: (job) => (job.team ? [job.team] : []) },
       { key: "project", label: "Project", all: "all projects", values: (job) => [job.project] },

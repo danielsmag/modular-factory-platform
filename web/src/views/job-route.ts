@@ -1,7 +1,7 @@
 // Where in the Jobs pages a hash points: the list, a job, and the panel open beside the job's graph.
 //
 //   #/jobs                                          the list
-//   #/jobs/<id>                                     a job: its graph and its history
+//   #/jobs/<id>                                     a job: its graph and its history (<id> may be its key, MF-57)
 //   #/jobs/<id>/steps/<step>?run=<run>&tab=<tab>    ... with a step's panel open (`file=` picks a file on the Files tab)
 //   #/jobs/<id>/details                             ... with the job's own panel open
 //
@@ -15,10 +15,15 @@ export type Panel =
   | { kind: "job" };
 export type JobsRoute = { kind: "list" } | { kind: "job"; id: number; panel: Panel | null };
 
+/** A job's key is this prefix and its id: `JOB_KEY_PREFIX` of the platform's `jobs/model.py`. */
+const KEY_PREFIX = "MF-";
+const KEY_PREFIX_PATTERN = new RegExp(`^${KEY_PREFIX}`, "i");
+export const jobKey = (id: number): string => `${KEY_PREFIX}${id}`;
+
 export function jobsRoute(hash: string): JobsRoute {
   const [path, query = ""] = hash.replace(/^#\/?/, "").split("?", 2);
   const parts = path.split("/").filter((p) => p.length);
-  const id = Number(parts[1]);
+  const id = Number(parts[1]?.replace(KEY_PREFIX_PATTERN, ""));
   if (parts[0] !== "jobs" || !Number.isInteger(id) || id <= 0) return { kind: "list" };
   const params = new URLSearchParams(query);
   if (parts[2] === "details") return { kind: "job", id, panel: { kind: "job" } };

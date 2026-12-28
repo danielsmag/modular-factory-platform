@@ -421,14 +421,14 @@ def test_build_commits_to_the_jobs_branch_and_opens_a_draft_pr(tmp_path: Path) -
 
         # The change is a commit on the job's branch on top of main's, and a draft pull request closes the issue.
         built: Job = jobs.rows[job.id]
-        assert (built.step, built.branch, built.head_sha, built.pr_number) == ("gate", "factory/shop-1", "c2", 12)
+        assert (built.step, built.branch, built.head_sha, built.pr_number) == ("gate", "factory/MF-1", "c2", 12)
         assert built.pr_url == "https://github.com/acme/shop/pull/12"
-        assert github.tarballs == ["c1"] and github.refs == {"factory/shop-1": "c2"}
+        assert github.tarballs == ["c1"] and github.refs == {"factory/MF-1": "c2"}
         assert github.commits[0][1:] == ("t2", ["c1"]) and github.commits[0][0].startswith("Printing fails")
         assert [(e.path, e.mode) for e in github.trees[0][1]] == [("hello.py", "100644")]
         assert github.blobs["blob1"] == b"print('hello')\n"
         [pull] = github.pulls
-        assert (pull["head"], pull["base"], pull["draft"]) == ("factory/shop-1", "main", True)
+        assert (pull["head"], pull["base"], pull["draft"]) == ("factory/MF-1", "main", True)
         assert str(pull["body"]).startswith("Closes #7\n") and "http://127.0.0.1:4747/#/jobs/1" in str(pull["body"])
         assert "OUTCOME" not in str(pull["body"]) and "Added hello.py." in str(pull["body"])
 
@@ -437,7 +437,7 @@ def test_build_commits_to_the_jobs_branch_and_opens_a_draft_pr(tmp_path: Path) -
         assert files["build.md"].endswith("OUTCOME: READY") and "+++ b/hello.py" in files["diff.md"]
         last = built.history[-1]
         assert (last.by, last.usage) == ("agent:build", TokenUsage(1200, 300))
-        assert "committed c2 to factory/shop-1" in last.reason and "opened draft pull request #12" in last.reason
+        assert "committed c2 to factory/MF-1" in last.reason and "opened draft pull request #12" in last.reason
 
         # The workspace is gone from the sandbox once the step is over.
         with pytest.raises(SandboxError, match="no workspace"):
@@ -658,7 +658,7 @@ pipes:
     assert worker.run_one() is False  # the other one is still open
     jobs.report(2, "answer", "DONE")
     assert worker.run_one() is True
-    assert (store.rows[1].step, store.rows[1].history[-1].reason) == ("escalated", "#3 Security review: rejected")
+    assert (store.rows[1].step, store.rows[1].history[-1].reason) == ("escalated", "MF-3 Security review: rejected")
     assert "Cards reach the logs" in jobs.file(1, "sub-jobs.md").body
 
     # Back at the step it opens a new set, and a person may end it before they have ended.
@@ -721,7 +721,7 @@ pipes:
     jobs.report(2, "answer", "DONE")
     jobs.report(3, "answer", "REJECT")
     assert worker.run_one() is True
-    assert store.rows[1].history[-1].reason == "#3 DevOps review: rejected; not opened: Legal review"
+    assert store.rows[1].history[-1].reason == "MF-3 DevOps review: rejected; not opened: Legal review"
 
     # This time a person ends the agent's step and picks nothing: the old pick does not count, and all are opened.
     jobs.report(1, "escalated", "AGAIN")
@@ -961,7 +961,7 @@ def test_a_policy_attached_to_a_team_refuses_a_tool_call(tmp_path: Path) -> None
     assert "write_file refused by legal: Legal changes no file." in notes
     assert jobs.rows[held.id].branch is None
     # The other job: the same call went through.
-    assert jobs.rows[free.id].branch == "factory/shop-2"
+    assert jobs.rows[free.id].branch == "factory/MF-2"
 
 
 def test_a_step_that_lists_reads_is_given_only_those(tmp_path: Path) -> None:
