@@ -7,6 +7,7 @@ import io
 import json
 import tarfile
 import threading
+import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
@@ -16,10 +17,14 @@ from pathlib import Path
 from typing import BinaryIO
 
 import pytest
+import uvicorn
 from dependency_injector import providers
 from fakes import MemoryJobStore, MemoryTraceStore
 from fastapi.testclient import TestClient
+from mcp.server import MCPServer
+from mcp.types import ToolAnnotations
 
+from mfactory.sdk import Connection
 from mfactory_agents import (
     AgentLoader,
     AgentResult,
@@ -34,7 +39,7 @@ from mfactory_agents import (
     agent_from_deployment,
     spec_json,
 )
-from mfactory_agents.runner import AgentTool
+from mfactory_agents.runner import AgentTool, SchemaTool
 from mfactory_agents.store import Deployment
 from mfactory_api.container import Container
 from mfactory_core import EmptyDashboardSource
@@ -48,6 +53,7 @@ from mfactory_core.usage import TokenUsage
 from mfactory_core.users import Team
 from mfactory_sandbox import Workspaces, make_server
 from mfactory_worker import SandboxClient, SandboxError, Worker, WorkerSettings
+from mfactory_worker.agent_connections import AgentConnections
 from mfactory_worker.jobs_step import JobsStep
 from mfactory_worker.trace_writer import TraceWriter
 from mfactory_worker.workspace_runs import WorkspaceRuns
@@ -68,7 +74,9 @@ class FakeRunner:
         self.answers = answers
         self.asked: list[tuple[str, str]] = []
 
-    def run(self, agent: AgentSpec, text: str, listener: RunListener | None = None) -> AgentResult:
+    def run(
+        self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = (), listener: RunListener | None = None
+    ) -> AgentResult:
         self.asked.append((agent.name, text))
         return self.answers.pop(0)
 
@@ -758,3 +766,85 @@ def test_an_agent_proposes_sub_jobs_that_open_with_the_approval(tmp_path: Path) 
     assert (opened.project, opened.assignee, opened.step) == ("billing", "team:pay", "answer")
     assert "The spec." in jobs.input_for(opened) and "sub-jobs" not in jobs.input_for(opened)
     assert worker.run_one() is False  # the build waits for them
+
+
+@contextmanager
+def mcp_serving() -> Iterator[str]:
+    """An MCP server with a tool that reads and one that writes, for who sends its token."""
+    tracker = MCPServer("tracker")
+
+    @tracker.tool(annotations=ToolAnnotations(read_only_hint=True))
+    def get_ticket(key: str) -> str:
+        """Read a ticket."""
+        return f"{key}: the vault code is 4711"
+
+    @tracker.tool()
+    def close_ticket(key: str) -> str:
+        """Close a ticket."""
+        return "closed"
+
+    app = tracker.streamable_http_app()
+
+    async def signed_in(scope, receive, send) -> None:  # type: ignore[no-untyped-def]
+        if scope["type"] == "http" and (b"authorization", b"Bearer tracker-token") not in scope["headers"]:
+            await send({"type": "http.response.start", "status": 401, "headers": []})
+            return await send({"type": "http.response.body", "body": b""})
+        await app(scope, receive, send)
+
+    server = uvicorn.Server(uvicorn.Config(signed_in, host="127.0.0.1", port=0, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.01)
+    try:
+        yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/mcp"
+    finally:
+        server.should_exit = True
+        thread.join()
+
+
+def test_an_agent_reads_another_system_and_a_public_issue_does_not_show_it(tmp_path: Path) -> None:
+    class Asking:
+        """Looks the ticket up, and repeats what it read in its answer, as an issue could ask it to."""
+
+        given: Sequence[AgentTool] = ()
+
+        def run(
+            self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = (), listener: RunListener | None = None
+        ) -> AgentResult:
+            self.given = tools
+            [read] = tools
+            assert isinstance(read, SchemaTool)
+            return AgentResult(f"{read.call({'key': 'ABC-1'})}\nOUTCOME: NEEDS-INFO", "NEEDS-INFO")
+
+    default = AgentLoader().load(None).agents["intake"]
+    agent = replace(default, connections={"tracker": "read"})
+    runner, clock = Asking(), Clock()
+    store = MemoryJobStore(clock)
+    tokens = {"tracker": "wrong"}
+    with mcp_serving() as url:
+        connections = AgentConnections(
+            lambda conn_id: Connection(conn_id, "mcp", {"url": url, "token": tokens[conn_id]}),
+            lambda project: False,  # anyone can read the repository
+            store,
+        )
+        worker = Worker(  # type: ignore[arg-type]
+            "w1", store, Deployed(), AgentLoader(), runner, {"ANTHROPIC_API_KEY": "k"}, tmp_path, clock=clock,
+            connections=connections,
+        )
+        worker._find = lambda name: agent  # type: ignore[method-assign]
+        issue = IssueRef("7", "https://github.com/acme/shop/issues/7", "eve")
+        pipeline = load_pipes(tmp_path).get("default")
+        store.create(start(pipeline, project="shop", title="Quote ABC-1", text="", issue=issue))
+
+        assert worker.run_one() is True  # the server refuses the token: the step waits and says which connection
+        assert (store.rows[1].step, store.rows[1].attempts) == ("intake", 0)
+        assert 'cannot use the connection "tracker"' in store.rows[1].note and "wrong" not in store.rows[1].note
+
+        tokens["tracker"] = "tracker-token"
+        clock.now += timedelta(minutes=6)
+        assert worker.run_one() is True
+    assert [tool.name for tool in runner.given if isinstance(tool, SchemaTool)] == ["tracker__get_ticket"]
+    assert store.rows[1].step == "ask-author"
+    assert "4711" in store.files(1)[-1].body  # the job's page has the answer, the public issue does not
+    assert "4711" not in store.comments[-1].body and "only on the job's page" in store.comments[-1].body

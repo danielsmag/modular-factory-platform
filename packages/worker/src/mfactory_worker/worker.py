@@ -16,14 +16,17 @@ worker drops its result.
 
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
 from mfactory_agents import AgentLoader, AgentRunner
+from mfactory_agents.mcp_tools import ToolsUnavailableError
 from mfactory_agents.model import AgentError, AgentSpec
+from mfactory_agents.runner import AgentTool
 from mfactory_agents.snapshot import agent_from_deployment
 from mfactory_agents.store import AgentStore, Deployment
 from mfactory_connections import ConnectionsError, ConnectionsState, ModelKeys, advice, needs_key
@@ -50,6 +53,7 @@ from mfactory_core.pipes.model import PipeError, Pipeline, Step
 from mfactory_core.pipes.resolve import pipeline_from_declaration
 from mfactory_core.pricing import PriceBook
 from mfactory_core.redact import Redactor, env_secrets
+from mfactory_worker.agent_connections import AgentConnections
 from mfactory_worker.jobs_step import CannotOpenError, JobsStep
 from mfactory_worker.otel import OtelExport
 from mfactory_worker.trace_writer import RunExport, TraceWriter
@@ -111,6 +115,7 @@ class Worker:
     what each agent does (see ``trace_writer.py``); without it nothing is kept. ``prices`` works out the cost of a run's
     tokens (the built-in ones when not given). ``export`` is the optional OTLP copy of each run's trace (``otel.py``).
     ``jobs_step`` does the steps that open sub jobs; without it such a step waits.
+    ``connections`` opens the systems an agent's ``connections`` name; without it a step with such an agent waits.
     ``directory`` is whom an agent may propose sub jobs to; without it none is asked to.
     """
 
@@ -133,6 +138,7 @@ class Worker:
         export: OtelExport | None = None,
         jobs_step: JobsStep | None = None,
         directory: Callable[[], Directory] | None = None,
+        connections: AgentConnections | None = None,
     ) -> None:
         self._name = name
         self._jobs = jobs
@@ -148,6 +154,7 @@ class Worker:
         self._export = export
         self._jobs_step = jobs_step
         self._directory = directory
+        self._connections = connections
         self._snapshots = snapshots
         self._settings: WorkerSettings = settings or WorkerSettings()
         self._clock = clock
@@ -199,10 +206,15 @@ class Worker:
         task: str = ask(others) if others is not None else offer(pipeline, job.step)
         text: str = input_text(job, self._jobs.files(job.id), parent, task)
         allowed: list[str] = outcomes(job, pipeline)
-        trace: TraceWriter | None = self._open_trace(job, agent_name, agent)
+        trace: TraceWriter | None = None
         try:
-            with _Lease(self._jobs, job.id, self._name, self._settings):
-                executed: Executed = self._execute(job, agent, pipeline, text, allowed, trace)
+            with _Lease(self._jobs, job.id, self._name, self._settings), self._connected(agent) as tools:
+                if agent.connections and self._connections is not None:
+                    job = self._connections.mark(job, parent)
+                trace = self._open_trace(job, agent_name, agent)
+                executed: Executed = self._execute(job, agent, pipeline, text, allowed, trace, tools)
+        except ToolsUnavailableError as e:
+            return self._park(job, f"{agent_name} {e}")
         except Exception as e:  # a model, a tool or the network can raise anything: this step failed, not the worker
             return self._fail(job, f"{agent_name} failed: {type(e).__name__}: {e}", trace)
         if executed.outcome is None:
@@ -260,18 +272,33 @@ class Worker:
             return self._park(job, str(e))
         log.info("job %s: %s: %s", job.id, job.step, done)
 
+    def _connected(self, agent: AgentSpec) -> AbstractContextManager[Sequence[AgentTool]]:
+        """The tools of the agent's connections, for one run."""
+        if not agent.connections:
+            return nullcontext(())
+        if self._connections is None:
+            raise ToolsUnavailableError("uses connections, and this worker has none")
+        return self._connections.open(agent)
+
     def _execute(
-        self, job: Job, agent: AgentSpec, pipeline: Pipeline, text: str, allowed: list[str], trace: TraceWriter | None
+        self,
+        job: Job,
+        agent: AgentSpec,
+        pipeline: Pipeline,
+        text: str,
+        allowed: list[str],
+        trace: TraceWriter | None,
+        tools: Sequence[AgentTool],
     ) -> Executed:
         """Run the agent: in a workspace of the job's repository when it has one, else on the text alone."""
         # The runner finds the model's key from the agent alone, so the project's connection goes in as its `key`.
         agent = replace(agent, key=agent.key or self._project_key_for(job, agent))
         if agent.workspace == "none":
-            result = self._runner.run(agent, text, listener=trace)
+            result = self._runner.run(agent, text, tools, listener=trace)
             return Executed(result, job, result.outcome)
         assert self._workspaces is not None  # `_workspace_problem` parked the step otherwise
         options = pipeline.steps[job.step].options
-        return self._workspaces.run(job, agent, options, text, self._runner, allowed, self._name, trace)
+        return self._workspaces.run(job, agent, options, text, self._runner, allowed, self._name, trace, tools)
 
     def _open_trace(self, job: Job, agent_name: str, agent: AgentSpec | None) -> TraceWriter | None:
         """Begin the run's trace, or None when none is kept. The job's version tells a second visit from a retry."""
@@ -311,6 +338,8 @@ class Worker:
             found = None
         if found is not None:
             secrets.append(found.api_key)
+        if agent is not None and self._connections is not None:
+            secrets += self._connections.secrets(agent)
         return Redactor(secrets)  # a GitHub token from a connection has the shape of one, which the redactor knows
 
     @staticmethod

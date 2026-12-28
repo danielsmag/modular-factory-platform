@@ -13,6 +13,7 @@ from typing import Any, Final
 from langchain.agents import create_agent
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.tools import StructuredTool
 from langgraph.errors import GraphRecursionError
 
 from mfactory_agents.loader import TOOLS_FILE
@@ -24,6 +25,7 @@ from mfactory_agents.runner import (
     ModelKeys,
     RunEvent,
     RunListener,
+    SchemaTool,
     TextDelta,
     TextDone,
     TokensUsed,
@@ -171,7 +173,7 @@ class LangGraphRunner:
         if tools or key not in self._graphs:
             built: Any = create_agent(
                 init_chat_model(agent.model, **_client_options(credentials)),
-                tools=[*self._tools(agent), *tools],
+                tools=[*self._tools(agent), *map(_as_langchain, tools)],
                 system_prompt=system_prompt(agent),
             )
             if tools:
@@ -186,6 +188,18 @@ class LangGraphRunner:
         if agent.folder is None:
             raise AgentError(f"{agent.name}: a default agent has no tools.py to load its tools from")
         return list(load_tool_functions(agent.folder / TOOLS_FILE, agent.tools))
+
+
+def _as_langchain(tool: AgentTool) -> Any:
+    if not isinstance(tool, SchemaTool):
+        return tool  # LangChain reads a function's signature and docstring itself
+    return StructuredTool.from_function(
+        lambda **args: tool.call(args),
+        name=tool.name,
+        description=tool.description,
+        args_schema=dict(tool.schema),
+        infer_schema=False,
+    )
 
 
 def _client_options(credentials: ModelCredentials | None) -> dict[str, str]:

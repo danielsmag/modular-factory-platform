@@ -8,7 +8,14 @@ exactly as deployed. Nothing here reads the home: a draft edited since the deplo
 from pathlib import Path
 
 from mfactory_agents.loader import TOOLS_FILE
-from mfactory_agents.model import DEFAULT_MAX_STEPS, DEFAULT_PASS_RATE, AgentError, AgentKind, AgentSpec
+from mfactory_agents.model import (
+    DEFAULT_MAX_STEPS,
+    DEFAULT_PASS_RATE,
+    AgentError,
+    AgentKind,
+    AgentSpec,
+    connections_from,
+)
 from mfactory_agents.store import Deployment
 
 
@@ -32,6 +39,7 @@ def agent_from_deployment(deployment: Deployment, folder: Path) -> AgentSpec:
             max_steps=spec.get("max_steps", DEFAULT_MAX_STEPS),
             workspace=spec.get("workspace", "none"),
             key=spec.get("key"),
+            connections=connections_from(spec.get("connections", {})),
             timeout_minutes=spec.get("timeout_minutes"),
             max_tokens_total=spec.get("max_tokens_total"),
             cases=(),

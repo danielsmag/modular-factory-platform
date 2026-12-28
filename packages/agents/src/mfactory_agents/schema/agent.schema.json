@@ -60,6 +60,17 @@
       "enum": ["none", "read", "write"],
       "description": "What the agent may do with the project's files. none (the default): it answers from the text it is given. read: it gets tools to list, read and search files and to run commands in a copy of the repository. write: it can also change files there, and the worker commits the changes to the job's branch."
     },
+    "connections": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/connection_id" },
+      "additionalProperties": {
+        "oneOf": [
+          { "const": "read" },
+          { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+        ]
+      },
+      "description": "The systems the agent may use, by the id of an mcp connection. read: every tool the server marks as read-only. A list: the tools it names, which may write. With extends they are added to the default's."
+    },
     "timeout_minutes": {
       "type": "integer",
       "minimum": 1,

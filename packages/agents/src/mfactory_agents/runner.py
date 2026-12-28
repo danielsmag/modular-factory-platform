@@ -16,9 +16,22 @@ from mfactory_core.usage import TokenUsage
 PROVIDER_KEYS: Final[Mapping[str, str]] = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
 """The environment variable each ``provider:`` prefix of a model needs. Keys never go in ``agent.yaml``."""
 
-type AgentTool = Callable[..., object]
-"""A function the model may call: typed parameters and a docstring, as a tool in ``tools.py`` is."""
 _OUTCOME_LINE: Final = re.compile(r"^OUTCOME:\s*([A-Z][A-Z0-9-]*)$")
+
+
+@dataclass(frozen=True, slots=True)
+class SchemaTool:
+    """A tool known by a JSON schema of its arguments, not by a function's signature: one of another system."""
+
+    name: str
+    description: str
+    schema: Mapping[str, Any]
+    call: Callable[[Mapping[str, Any]], str]
+
+
+type AgentTool = Callable[..., object] | SchemaTool
+"""What the model may call: a function with typed parameters and a docstring (as in ``tools.py``), or a tool with a
+schema."""
 
 
 @dataclass(frozen=True, slots=True)

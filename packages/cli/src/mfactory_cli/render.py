@@ -25,6 +25,8 @@ def _limits(agent: AgentSpec) -> list[tuple[str, str]]:
         facts.append(("workspace", agent.workspace))
     if agent.key:
         facts.append(("key", f"connection {agent.key}"))
+    for name, use in agent.connections.items():
+        facts.append(("uses", f"connection {name}: {use if use == 'read' else ', '.join(use)}"))
     if agent.timeout_minutes:
         facts.append(("timeout", f"{agent.timeout_minutes} minutes"))
     if agent.max_tokens_total:

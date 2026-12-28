@@ -33,7 +33,7 @@ class FakeRunner:
         self.answers = answers
         self.asked: list[tuple[str, str]] = []
 
-    def run(self, agent: AgentSpec, text: str) -> AgentResult:
+    def run(self, agent: AgentSpec, text: str, tools: object = ()) -> AgentResult:
         self.asked.append((agent.name, text))
         return self.answers.get(text, AgentResult("fine", "PASS"))
 

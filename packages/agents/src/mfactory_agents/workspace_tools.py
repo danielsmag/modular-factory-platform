@@ -64,7 +64,7 @@ def workspace_tools(workspace: WorkspaceAccess, *, writable: bool) -> list[Agent
         """List what is directly inside a folder of the repository. ``path`` is relative to the repository's root
         ("." is the root). Folders end with a slash. Use it to find your way; use ``search`` to find a name."""
         done: CommandOutput = workspace.run(["ls", "-1Ap", "--", path])
-        return _cut(done.output) if done.exit_code == 0 else _failed(done)
+        return cut(done.output) if done.exit_code == 0 else _failed(done)
 
     def read_file(path: str, start_line: int = 1, end_line: int = 200) -> str:
         """Read lines ``start_line`` to ``end_line`` (counting from 1, both included) of a text file. Each line is
@@ -79,7 +79,7 @@ def workspace_tools(workspace: WorkspaceAccess, *, writable: bool) -> list[Agent
             return f"{path} has {len(lines)} lines: nothing from line {first}"
         body: str = "\n".join(f"{number}\t{lines[number - 1]}" for number in range(first, last + 1))
         more: str = f"\n(lines {last + 1} to {len(lines)} are not shown)" if last < len(lines) else ""
-        return _cut(f"{path}, lines {first} to {last} of {len(lines)}:\n{body}{more}")
+        return cut(f"{path}, lines {first} to {last} of {len(lines)}:\n{body}{more}")
 
     def search(pattern: str, path: str = ".") -> str:
         """Search the text files under ``path`` for lines that match a regular expression (grep -E). Gives
@@ -95,18 +95,18 @@ def workspace_tools(workspace: WorkspaceAccess, *, writable: bool) -> list[Agent
         shown: str = "\n".join(matches[:MAX_MATCHES])
         if len(matches) > MAX_MATCHES:
             shown += f"\n({len(matches) - MAX_MATCHES} more matches are not shown)"
-        return _cut(shown)
+        return cut(shown)
 
     def run(command: str) -> str:
         """Run a shell command in the repository's root folder, such as the project's tests or a build, and get its
         exit code and the end of what it printed. The command has no standard input and is stopped when it runs too
         long. Nothing you install or leave outside the repository's files is kept in the change."""
         done: CommandOutput = workspace.run(command)
-        return _failed(done) if done.timed_out else _cut(f"exit code {done.exit_code}\n{done.output}", keep_end=True)
+        return _failed(done) if done.timed_out else cut(f"exit code {done.exit_code}\n{done.output}", keep_end=True)
 
     def diff() -> str:
         """Show what you have changed so far, as a unified diff. Check it before you finish."""
-        return _cut(workspace.diff() or "no changes yet")
+        return cut(workspace.diff() or "no changes yet")
 
     tools: list[AgentTool] = [list_files, read_file, search, run, diff]
     if writable:
@@ -160,10 +160,10 @@ def _answering(tool: Callable[..., str]) -> AgentTool:
 
 def _failed(done: CommandOutput) -> str:
     how: str = "ran out of time and was stopped" if done.timed_out else f"exit code {done.exit_code}"
-    return _cut(f"{how}\n{done.output}", keep_end=True)
+    return cut(f"{how}\n{done.output}", keep_end=True)
 
 
-def _cut(text: str, *, keep_end: bool = False) -> str:
+def cut(text: str, *, keep_end: bool = False) -> str:
     """``text`` as it is, or its start (or with ``keep_end`` its end) when it is longer than a model should read."""
     if len(text) <= MAX_RESULT_CHARS:
         return text

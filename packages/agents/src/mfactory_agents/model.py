@@ -21,6 +21,9 @@ type WorkspaceMode = Literal["none", "read", "write"]
 """What an agent may do with the project's files: ``none`` answers from text, ``read`` looks around and runs commands in
 a workspace, ``write`` also changes files there, and the worker commits the changes."""
 
+type ConnectionTools = Literal["read"] | tuple[str, ...]
+"""What an agent may use of a connection: every tool its server marks as read-only, or the tools named."""
+
 BUILTIN_SOURCE: Final = "built-in"
 """The ``source`` of a default agent."""
 DEFAULT_MAX_STEPS: Final = 25
@@ -87,6 +90,8 @@ class AgentSpec:
     workspace: WorkspaceMode = "none"
     key: str | None = None
     """The id of the connection the model's API key comes from. None: ``<provider>_default``, else the environment."""
+    connections: Mapping[str, ConnectionTools] = field(default_factory=dict)
+    """The systems the agent may use, by connection id. See ``mfactory_agents.mcp_tools``."""
     timeout_minutes: int | None = None
     """The longest one run may take. None: no cap."""
     max_tokens_total: int | None = None
@@ -101,6 +106,11 @@ class AgentSpec:
     def prompt(self) -> str:
         """The merged prompt: ``base_prompt``, then ``extra_prompt``."""
         return "\n\n".join(part for part in (self.base_prompt, self.extra_prompt) if part)
+
+    @property
+    def connections_json(self) -> dict[str, str | list[str]]:
+        """``connections`` as ``agent.yaml`` writes it."""
+        return {name: "read" if use == "read" else list(use) for name, use in self.connections.items()}
 
     @property
     def content_hash(self) -> str:
@@ -124,6 +134,7 @@ class AgentSpec:
             for name, value in (
                 ("workspace", self.workspace if self.workspace != "none" else None),
                 ("key", self.key),
+                ("connections", self.connections_json or None),
                 ("timeout_minutes", self.timeout_minutes),
                 ("max_tokens_total", self.max_tokens_total),
             )
@@ -131,6 +142,11 @@ class AgentSpec:
         }
         text: str = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         return hashlib.sha256(text.encode()).hexdigest()
+
+
+def connections_from(declared: Mapping[str, Any]) -> dict[str, ConnectionTools]:
+    """``connections`` as ``agent.yaml`` and a deployment write it, already checked by the schema."""
+    return {name: "read" if use == "read" else tuple(use) for name, use in declared.items()}
 
 
 @dataclass(frozen=True, slots=True)

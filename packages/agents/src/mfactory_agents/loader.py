@@ -39,6 +39,7 @@ from mfactory_agents.model import (
     AgentSpec,
     EvalCase,
     Expectation,
+    connections_from,
 )
 from mfactory_agents.schema import agent_schema, cases_schema
 from mfactory_agents.tools import tool_problems
@@ -192,6 +193,7 @@ def _resolve(folder: _Folder, defaults: Mapping[str, AgentSpec], *, builtin: boo
         max_steps=declared.get("max_steps", base.max_steps if base else DEFAULT_MAX_STEPS),
         workspace=declared.get("workspace", base.workspace if base else "none"),
         key=declared.get("key", base.key if base else None),
+        connections={**(base.connections if base else {}), **connections_from(declared.get("connections", {}))},
         timeout_minutes=declared.get("timeout_minutes", base.timeout_minutes if base else None),
         max_tokens_total=declared.get("max_tokens_total", base.max_tokens_total if base else None),
         cases=tuple((cases | own).values()),
@@ -216,7 +218,7 @@ def _case_problems(spec: AgentSpec, label: str) -> list[str]:
                 f'{label}: eval case "{case.name}" expects outcome {outcome}. The agent\'s outcomes: {declared}'
             )
         for tool in case.expect.tools:
-            if tool not in spec.tools:
+            if tool not in spec.tools and tool.partition("__")[0] not in spec.connections:
                 have: str = ", ".join(spec.tools) or "none"
                 errors.append(f'{label}: eval case "{case.name}" expects tool {tool}. The agent\'s tools: {have}')
     return errors
