@@ -51,6 +51,7 @@ it costs.
   existing connections; a GitHub App gives them a token that only reads the job's repository
 - [0027-policies.md](0027-policies.md): the home's `policies/` permit and forbid agents' tool calls, by agent, team, pipe
   or project
+- [0028-step-reads.md](0028-step-reads.md): a pipe's agent step may list what its agent is given
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

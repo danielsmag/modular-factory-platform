@@ -33,6 +33,22 @@ for svc in ("billing", "auth"):
 - `Pipeline.digest` is the same for the same pipe in either format; `dump_yaml` prints any pipe as YAML.
 - `load_pipes(repo)` reads the main checkout. Never point it at a job's worktree, which agents edit.
 
+An agent step may say what its agent is given ([ADR 0028](../../docs/adr/0028-step-reads.md)):
+
+```yaml
+approve:
+  type: agent
+  reads: [request, spec.md, review.md]   # not given: everything
+  on:
+    APPROVE: ready-to-merge
+    ESCALATE: escalated
+```
+
+`request` is the job's own text, and its parent's for a sub job; the other names are files of earlier steps, or
+`diff.md`, `sub-jobs.md`, `waiting.md`, or a file a `jobs` step `shows` its sub jobs. `[]` gives only what the pipe
+adds for the step. Another name is a pipe problem. It limits what the platform passes, not what an earlier agent copied
+into its own file.
+
 ## Jobs
 
 A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs/jobs-plan.md)).

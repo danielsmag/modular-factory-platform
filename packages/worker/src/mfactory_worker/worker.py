@@ -240,7 +240,8 @@ class Worker:
         parent: Job | None = None if job.parent_id is None else self._jobs.get(job.parent_id)
         others: Directory | None = self._others(job, pipeline)
         task: str = ask(others) if others is not None else offer(pipeline, job.step)
-        text: str = input_text(job, self._jobs.files(job.id), parent, task)
+        reads: list[str] | None = pipeline.steps[job.step].options.get("reads")
+        text: str = input_text(job, self._jobs.files(job.id), parent, task, reads)
         allowed: list[str] = outcomes(job, pipeline)
         trace: TraceWriter | None = None
         try:
@@ -248,6 +249,8 @@ class Worker:
                 if agent.connections and self._connections is not None:
                     job = self._connections.mark(job, parent)
                 trace = self._open_trace(job, agent_name, agent, connected.secrets)
+                if reads is not None and trace is not None:  # what the agent saw is not all the job has
+                    trace.note(f"Given: {', '.join(reads) or 'nothing from the job'}")
                 runner: AgentRunner = self._runner
                 if policies is not None and scope is not None:
                     runner = _Guarded(runner, self._guard(policies, scope, trace))

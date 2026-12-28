@@ -5,9 +5,9 @@ The built-in ``default`` pipe is used when the project declares none of that nam
 is reported and left out, so it cannot run; the other pipes are still there.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Final
 
 from mfactory_core.pipes.graph import graph_problems
 from mfactory_core.pipes.model import (
@@ -229,6 +229,48 @@ def _sub_job_problems(pipeline: Pipeline, pipelines: Mapping[str, Pipeline]) -> 
     return problems
 
 
+_WRITTEN_BESIDE: Final = frozenset({"request", "diff.md", "sub-jobs.md", "waiting.md"})
+"""What a step may read that is not a step's own answer: the job's text, the branch's diff, what its sub jobs
+answered, and what was written when its wait ended."""
+
+
+def _before(pipeline: Pipeline, step: str) -> set[str]:
+    """The steps a job can have been at when it gets to ``step``: by any edge, or by being escalated."""
+
+    def leads_to(name: str) -> set[str]:
+        return {edge.to for edge in pipeline.steps[name].on.values()} | {pipeline.escalate_to}
+
+    found: set[str] = set()
+    for first in pipeline.steps:
+        seen: set[str] = set()
+        todo: list[str] = [*leads_to(first)]
+        while todo:
+            name: str = todo.pop()
+            if name in pipeline.steps and name not in seen:
+                seen.add(name)
+                todo += leads_to(name)
+        if step in seen:
+            found.add(first)
+    return found
+
+
+def _read_problems(pipeline: Pipeline, given: Collection[str]) -> list[str]:
+    """Names under ``reads`` that no job could be given: a misspelled one would hide a file from the agent without a
+    word. ``given`` are the files a ``jobs`` step of any pipe hands its sub jobs."""
+    problems: list[str] = []
+    for step in pipeline.steps.values():
+        if "reads" not in step.options:
+            continue
+        files: list[str] = sorted(f"{name}.md" for name in _before(pipeline, step.name))
+        for name in step.options["reads"]:
+            if name not in _WRITTEN_BESIDE and name not in files and name not in given:
+                problems.append(
+                    f'{pipeline.file}: pipe "{pipeline.name}" step "{step.name}": reads "{name}", which no step '
+                    f"writes before it. It can read: {', '.join(['request', *files])}"
+                )
+    return problems
+
+
 def resolve(builtin: PipeFile, files: Sequence[PipeFile]) -> PipeSet:
     """Every pipe the files declare, with ``extends`` merged, plus the built-in ``default`` unless one is declared.
     """
@@ -247,8 +289,16 @@ def resolve(builtin: PipeFile, files: Sequence[PipeFile]) -> PipeSet:
         problems += found
         if pipeline is not None:
             pipelines[name] = pipeline
+    given: set[str] = {
+        entry["shows"]
+        for pipeline in pipelines.values()
+        for step in pipeline.steps.values()
+        if step.type == "jobs"
+        for entry in step.options["open"]
+        if "shows" in entry
+    }
     for name, pipeline in list(pipelines.items()):
-        if found := _sub_job_problems(pipeline, pipelines):
+        if found := _sub_job_problems(pipeline, pipelines) + _read_problems(pipeline, given):
             problems += found
             del pipelines[name]
     return PipeSet(pipelines=pipelines, files=tuple(files), problems=tuple(problems + resolver.problems))
