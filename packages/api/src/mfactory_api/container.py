@@ -11,6 +11,7 @@ same source and connections, so a tool and the page agree. Tests keep the graph 
 
 from collections import abc
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,6 @@ from dependency_injector import containers, providers
 from dependency_injector.providers import Callable, Dependency, Singleton
 from fastapi import FastAPI
 from fastapi.routing import APIRouter
-from mcp.server.mcpserver import MCPServer
-from starlette.applications import Starlette
 
 from mfactory_agents import AgentLoader
 from mfactory_agents.store import AgentStoreState, agent_store_state
@@ -48,7 +47,7 @@ from mfactory_core.projects import build_project_loader
 from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
 from mfactory_core.trackers import TrackerFeeds
 from mfactory_core.users import Auth, Desks, People, User, UserStoreState, Viewer, user_store_state
-from mfactory_mcp import build_mcp, http_app
+from mfactory_mcp import add_mcp
 
 
 def github_connection_tokens(settings: Settings, connections: ConnectionsState) -> GitHubConnectionTokens:
@@ -168,19 +167,16 @@ class Container(containers.DeclarativeContainer):
         jobs_router, jobs=jobs, hub=trace_hub, viewers=viewers, desks=desks
     )
 
-    mcp_server: Singleton[MCPServer] = providers.Singleton(
-        build_mcp,
+    mcp = providers.Singleton(
+        partial,
+        add_mcp,
         source=source,
         connections=connections,
         jobs=jobs,
+        allowed_hosts=settings.provided.allowed_hosts,
         version=version,
         viewer_of=providers.Singleton(viewer_of, auth=auth, viewers=viewers),
         desks=desks,
-    )
-    mcp: Singleton[Starlette] = providers.Singleton(
-        http_app,
-        server=mcp_server,
-        allowed_hosts=settings.provided.allowed_hosts,
         user_of=providers.Singleton(token_user_of, auth=auth),
     )
 

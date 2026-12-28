@@ -10,7 +10,7 @@ requires-python = ">=3.15"
 license = "GPL-3.0-only"
 dependencies = [
     "dependency-injector>=4.49",
-    "fastapi>=0.165",
+    "fastapi>=0.169.1",
     "mfactory-agents",
     "mfactory-connections",
     "mfactory-core",
