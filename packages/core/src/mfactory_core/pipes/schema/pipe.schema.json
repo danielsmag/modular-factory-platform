@@ -301,7 +301,8 @@
           "tools",
           "context",
           "port",
-          "models"
+          "models",
+          "reads"
         ]
       },
       "properties": {
@@ -324,6 +325,10 @@
         "instructions_file": {
           "type": "string",
           "minLength": 1
+        },
+        "reads": {
+          "$ref": "#/$defs/stringList",
+          "description": "What the step's agent is given: `request` (the job's own text) and files of earlier steps, such as spec.md. All of it when not given; only what the pipe adds for the step when empty."
         },
         "writes": {
           "type": "string",
@@ -611,7 +616,8 @@
           "url",
           "models",
           "open",
-          "choose"
+          "choose",
+          "reads"
         ]
       },
       "properties": {

@@ -962,3 +962,34 @@ def test_a_policy_attached_to_a_team_refuses_a_tool_call(tmp_path: Path) -> None
     assert jobs.rows[held.id].branch is None
     # The other job: the same call went through.
     assert jobs.rows[free.id].branch == "factory/shop-2"
+
+
+def test_a_step_that_lists_reads_is_given_only_those(tmp_path: Path) -> None:
+    (tmp_path / "factory" / "pipes").mkdir(parents=True)
+    (tmp_path / "factory" / "pipes" / "short.yaml").write_text(
+        "pipes:\n  short:\n    extends: factory:default\n    steps:\n      spec:\n        reads: [intake.md]\n"
+        "  wrong:\n    extends: factory:default\n    steps:\n      spec:\n        reads: [intak.md]\n"
+    )
+    pipes = load_pipes(tmp_path)
+    assert any('reads "intak.md"' in problem for problem in pipes.problems) and "wrong" not in pipes.pipelines
+
+    pipe: Pipeline = pipes.get("short")
+    clock = Clock()
+    jobs, traces = MemoryJobStore(clock), MemoryTraceStore()
+    job: Job = jobs.create(start(pipe, project="shop", title="Printing fails", text="Page 2 is blank."))  # type: ignore[assignment]
+    runner = FakeRunner(
+        [AgentResult("Clear enough.\nOUTCOME: ACCEPT", "ACCEPT"), AgentResult("Spec.\nOUTCOME: DONE", "DONE")]
+    )
+    spec = replace(AgentLoader().load(None).agents["spec"], workspace="none")
+    worker = Worker(  # type: ignore[arg-type]
+        "w1", jobs, Deployed(), AgentLoader(), runner, {"ANTHROPIC_API_KEY": "k"}, tmp_path, clock=clock,
+        traces=traces,
+    )
+    found = worker._find
+    worker._find = lambda name: spec if name == "spec" else found(name)  # type: ignore[method-assign]
+    assert worker.run_one() is True and worker.run_one() is True
+
+    given: str = runner.asked[1][1]
+    assert "### intake.md" in given and "Printing fails" not in given and "Page 2" not in given
+    notes = [e.data["text"] for e in traces.events(traces.runs(job.id)[1].id) if e.kind == "note"]
+    assert notes == ["Given: intake.md"]

@@ -4,7 +4,7 @@ The worker passes this text to the agent. A person or a tool that does a step by
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Final
 
 from mfactory_core.jobs.model import HistoryEntry, Job, JobFile
@@ -91,18 +91,31 @@ def _written(file: JobFile, by: dict[str, HistoryEntry]) -> str:
     )
 
 
-def input_text(job: Job, files: Iterable[JobFile], parent: Job | None = None, task: str = "") -> str:
+def input_text(
+    job: Job,
+    files: Iterable[JobFile],
+    parent: Job | None = None,
+    task: str = "",
+    reads: Collection[str] | None = None,
+) -> str:
     """The job's request as Markdown, then each earlier step's newest file under its name. A sub job's is followed by
     its ``parent``'s request, fenced as the parent's own agents are given it. ``task`` is what the pipe adds for this
-    step, last (``picks.offer``)."""
-    parts: list[str] = _request(job)
-    if parent is not None:
-        parts += ["## The request of the job this one is part of", *_request(parent)]
-    earlier: list[JobFile] = latest_files(files)
+    step, last (``picks.offer``).
+
+    ``reads`` is the step's own list: ``request`` for the two requests, and the names of the files to give. None: all
+    of it (ADR 0028)."""
+    parts: list[str] = []
+    if reads is None or "request" in reads:
+        parts += _request(job)
+        if parent is not None:
+            parts += ["## The request of the job this one is part of", *_request(parent)]
+    earlier: list[JobFile] = [f for f in latest_files(files) if reads is None or f.name in reads]
     if earlier:
         by: dict[str, HistoryEntry] = {h.step: h for h in job.history if not h.skipped}  # the latest move of each step
         parts.append("## What the earlier steps wrote")
         parts += [f"### {file.name}\n\n{_written(file, by)}" for file in earlier]
     if task:
         parts.append(task)
+    if not parts:  # a model is not sent an empty message
+        parts.append(f"Do the {job.step} step. It is given nothing from the job.")
     return "\n\n".join(parts) + "\n"

@@ -32,7 +32,7 @@ from mfactory_core.jobs.proposals import APPROVE, Proposal, proposed, source_fil
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, history_to_json
 from mfactory_core.jobs.sub_jobs import ONE_ANSWER, results
 from mfactory_core.jobs.trace import Run, TraceEvent
-from mfactory_core.pipes.model import Pipeline
+from mfactory_core.pipes.model import Pipeline, Step
 from mfactory_core.pipes.report import graph_view
 from mfactory_core.pipes.resolve import pipeline_from_declaration
 from mfactory_core.users.model import team_holder
@@ -344,7 +344,10 @@ class JobService:
 
     def input_for(self, job: Job) -> str:
         """What an agent at the job's step is given: the request, then what the earlier steps wrote."""
-        return input_text(job, self.files(job.id), self.parent(job), offer(self.pipeline(job), job.step))
+        pipeline: Pipeline = self.pipeline(job)
+        step: Step | None = pipeline.steps.get(job.step)
+        reads: list[str] | None = None if step is None else step.options.get("reads")
+        return input_text(job, self.files(job.id), self.parent(job), offer(pipeline, job.step), reads)
 
     # ---- the shapes the API and the tools answer ----
 
