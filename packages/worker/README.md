@@ -46,6 +46,13 @@ It needs `MFACTORY_DATABASE_URL`, a model key for the default agents, and the ho
 projects, the connections and `platform.toml`). It is in the platform image, where LangGraph is installed; nothing else
 there imports it.
 
+## An agent that uses other systems
+
+For an agent with `connections` in its `agent.yaml`, the worker opens each one's MCP server for the run
+(`agent_connections.py`) and gives the agent its tools, with or without a workspace. When the job's repository is not
+private, the job is first marked so that the platform puts none of its agents' text on GitHub
+([ADR 0025](../../docs/adr/0025-agents-use-other-systems.md)). The connections' tokens are removed from the trace.
+
 ## An agent that works on the project's files
 
 An agent with `workspace: read` or `write` in its `agent.yaml` (the default `build` agent has `write`) runs through

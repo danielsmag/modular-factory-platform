@@ -33,6 +33,7 @@ from mfactory_connections.types import (
     HttpConnection,
     JiraConnection,
     LlmConnection,
+    McpConnection,
     SlackConnection,
 )
 
@@ -63,6 +64,7 @@ __all__ = [
     "JiraConnectionTickets",
     "Listed",
     "LlmConnection",
+    "McpConnection",
     "ModelKey",
     "ModelKeys",
     "ReadOnlyStoreError",

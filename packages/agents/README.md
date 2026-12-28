@@ -72,6 +72,30 @@ cases:
 
 The editor can check both files against `schema/agent.schema.json` and `schema/cases.schema.json`.
 
+## Using other systems
+
+An agent can use the tools of any system that has an MCP server. Make an `mcp` connection for it in Settings →
+Connections (its Test button lists the tools), and name it in `agent.yaml`:
+
+```yaml
+extends: intake
+extra_prompt: extra.md          # when to look something up
+connections:
+  docs: read                    # every tool the server marks as read-only
+  tracker: [get_ticket]         # or only the tools named, which may write
+```
+
+The model sees each tool as `<connection id>__<tool>`, and an eval case may expect it by that name. With `extends` the
+connections are added to the default's. A connection that is missing or refused makes the step wait with the reason; a
+tool that fails during a run answers with it. An answer is cut as a workspace tool's is. `mfactory-cli eval` reads the
+connection from `MFACTORY_CONN_<ID>`, as `Connection.get` does:
+`MFACTORY_CONN_DOCS='{"conn_type": "mcp", "url": "https://mcp.example.com/mcp", "token": "..."}'`. The scheduler's
+`read-reply` agent gets no connections.
+
+**Anyone who can open an issue can try to steer the agent**, so give a connection's token as little access as you can.
+On a repository that is not private, a job whose agent used a connection keeps what its agents write off GitHub
+([ADR 0025](../../docs/adr/0025-agents-use-other-systems.md)). That does not cover code a `build` agent commits.
+
 ## Working on the project's files
 
 An agent answers from the text it is given, unless its `agent.yaml` says it may look at the project:
@@ -191,6 +215,7 @@ LangGraph. Running them is the `run` extra, `mfactory-agents[run]`, which `mfact
 | `project_plugins.py` | the plugins a repository holds |
 | `project_hooks.py` | a repository's own hooks, run around the workspace tools |
 | `workspace_tools.py` | the tools of an agent with a `workspace`, over a `WorkspaceAccess` the worker provides |
+| `mcp_tools.py` | the tools of an agent's `connections`, from their MCP servers (the `run` extra) |
 | `evals.py` | `EvalRunner`, `EvalReport`, and the `Judge` and `TrajectoryChecker` protocols |
 | `records.py` | an eval report as JSON: what the CLI posts and the platform stores |
 | `store.py` | `AgentStore` and `PostgresAgentStore`: deployments and eval runs |

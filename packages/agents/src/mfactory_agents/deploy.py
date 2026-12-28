@@ -45,6 +45,7 @@ def spec_json(agent: AgentSpec) -> dict[str, Any]:
         "max_steps": agent.max_steps,
         "workspace": agent.workspace,
         "key": agent.key,
+        "connections": agent.connections_json,
         "timeout_minutes": agent.timeout_minutes,
         "max_tokens_total": agent.max_tokens_total,
         "source": agent.source,

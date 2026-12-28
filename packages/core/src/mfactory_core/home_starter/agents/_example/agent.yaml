@@ -25,6 +25,9 @@ outcomes: [ACCEPT, NEEDS-INFO, REJECT]     # the answer ends with OUTCOME: <one 
 #   workspace: read     # none (default), read or write: tools to list, read and search the project's files and run
 #                       # commands in a copy of it. With write the worker commits what the agent changed
 #   key: my-gateway     # the connection the model's API key comes from. Default: <provider>_default, then the environment
+#   connections:        # other systems it may use, each an `mcp` connection in Settings
+#     docs: read        # every tool the server marks as read-only
+#     tracker: [get_ticket]   # or only the tools named
 #   timeout_minutes: 30      # a cap on one run
 #   max_tokens_total: 500000 # a cap on the tokens one run may use
 

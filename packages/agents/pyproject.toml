@@ -10,7 +10,7 @@ requires-python = ">=3.12"
 license = "GPL-3.0-only"
 # Reading agents needs only PyYAML, and the store psycopg, so the API can show and deploy them without
 # LangGraph. Everything that runs an agent or scores an eval is the `run` extra, which `mfactory-cli` installs.
-dependencies = ["mfactory-core", "psycopg[binary]>=3.2", "pyyaml>=6"]
+dependencies = ["mfactory-core", "mfactory-sdk", "psycopg[binary]>=3.2", "pyyaml>=6"]
 
 [project.optional-dependencies]
 run = [
@@ -18,12 +18,14 @@ run = [
     "langchain>=1.6",
     "langchain-anthropic>=1.9",
     "langchain-openai>=1.8",
+    "mcp>=2.3",
     "openevals>=0.2.6",
     "agentevals>=0.0.9",
 ]
 
 [tool.uv.sources]
 mfactory-core = { workspace = true }
+mfactory-sdk = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mfactory_agents"]

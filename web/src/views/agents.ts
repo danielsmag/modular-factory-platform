@@ -264,6 +264,9 @@ function overviewTab(agent: AgentDetail, appVersion: string): HTMLElement[] {
         kv("Model", modelCell(agent.model)),
         kv("Outcomes", agent.outcomes.length ? el("span", { class: "chips" }, chips(agent.outcomes)) : none("none: the answer is free text")),
         kv("Tools", agent.tools.length ? el("span", { class: "chips" }, chips(agent.tools)) : none("none")),
+        kv("Connections", Object.keys(agent.connections).length
+          ? el("span", { class: "chips" }, chips(Object.entries(agent.connections).map(([id, use]) => `${id}: ${use === "read" ? "read" : use.join(", ")}`)))
+          : none("none")),
         kv("Max steps", String(agent.max_steps)),
         kv("Extends", agent.extends ? el("span", {}, el("span", { class: "mono", text: agent.extends }), el("span", { class: "dim", text: " (a default agent)" })) : none("nothing")),
         kv("Folder", el("span", { class: "mono", text: agent.source === "built-in" ? "built in to the app" : agent.source })),

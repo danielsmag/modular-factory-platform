@@ -8,12 +8,13 @@ behind them (``scorers.py``) are imported in one place and a test can pass fakes
 
 import time
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Final, Literal, Protocol
 
 from mfactory_agents.model import AgentSpec, EvalCase
-from mfactory_agents.runner import AgentResult, AgentRunner, ToolCall
+from mfactory_agents.runner import AgentResult, AgentRunner, AgentTool, ToolCall
 
 type CheckKind = Literal["run", "outcome", "contains", "tools", "judge"]
 
@@ -98,7 +99,15 @@ class EvalReport:
 class EvalRunner:
     """Runs every case of an agent through an ``AgentRunner`` and scores what comes back."""
 
-    def __init__(self, runner: AgentRunner, judge: Judge, trajectory: TrajectoryChecker) -> None:
+    def __init__(
+        self,
+        runner: AgentRunner,
+        judge: Judge,
+        trajectory: TrajectoryChecker,
+        tools: Callable[[AgentSpec], AbstractContextManager[Sequence[AgentTool]]] = lambda agent: nullcontext(()),
+    ) -> None:
+        """``tools`` opens the tools of an agent's connections for one case."""
+        self._tools = tools
         self._runner = runner
         self._judge = judge
         self._trajectory = trajectory
@@ -126,7 +135,8 @@ class EvalRunner:
     def _case(self, agent: AgentSpec, case: EvalCase) -> CaseResult:
         began: float = time.perf_counter()
         try:
-            run: AgentResult = self._runner.run(agent, case.input)
+            with self._tools(agent) as tools:
+                run: AgentResult = self._runner.run(agent, case.input, tools)
         except Exception as e:  # a model, network or tool failure fails this case, not the whole eval
             failed: Check = Check("run", False, f"the run failed: {type(e).__name__}: {e}")
             return CaseResult(case.name, (failed,), "", None, (), time.perf_counter() - began)

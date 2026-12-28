@@ -45,6 +45,8 @@ it costs.
   opened, from the list in the pipe
 - [0024-agents-propose-sub-jobs.md](0024-agents-propose-sub-jobs.md): an agent proposes sub jobs for other repositories
   and teams, with nothing in the pipe; they open when a person approves, and the owner may let agents do theirs
+- [0025-agents-use-other-systems.md](0025-agents-use-other-systems.md): agents reach other systems over MCP, and a
+  public repository's issue does not show what they read
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

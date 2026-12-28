@@ -41,6 +41,9 @@ _WHO_ANSWERS: Final[Mapping[IssueSource, str]] = {
     "github": "Only someone who can push to the repository answers this way.",
     "jira": "Anyone who can comment on this ticket can answer this way.",
 }
+_ON_THE_PAGE: Final = (
+    "What the agents wrote is only on the job's page: they used other systems, and this issue is public."
+)
 _MENTION: Final = re.compile(r"@(?=[A-Za-z0-9])")
 _ADDRESSED: Final = re.compile(r"/mfactory(?![\w/-])[\s:,]*", re.IGNORECASE)
 _ENDED: Final[dict[str, str]] = {"done": "is done", "rejected": "was rejected", "failed": "failed"}
@@ -123,10 +126,13 @@ def _waiting(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
     moved: HistoryEntry | None = next((h for h in reversed(job.history) if not h.skipped), None)
     if moved is not None and moved.is_decision:
         parts.append(_decided(moved))
-    if last is not None and last.reason:
+    private: bool = _is_private(job, issue)
+    if last is not None and last.reason and not private:
         parts.append(f"Why: {inert(last.reason)}")
     shown: JobFile | None = next((f for f in latest_files(files) if f.name == options.get("shows")), None)
-    if shown is not None and shown.body.strip():
+    if private:
+        parts.append(_ON_THE_PAGE)
+    elif shown is not None and shown.body.strip():
         parts.append(_shown(without_proposal(shown.body), issue.source))
     # Only how many: an issue can be public, and the names of teams and projects are not.
     if count := len(proposed(job, pipeline, files)):
@@ -154,13 +160,20 @@ def _ended(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
     if job.decisions:
         parts.append(_decided(job.decisions[-1]))
     last: HistoryEntry | None = next((h for h in reversed(job.history) if not h.skipped), None)
-    if last is not None:
+    if _is_private(job, issue):
+        parts.append(_ON_THE_PAGE)
+    elif last is not None:
         if last.reason:
             parts.append(f"Why: {inert(last.reason)}")
         written: JobFile | None = next((f for f in latest_files(files) if f.name == f"{last.step}.md"), None)
         if written is not None and written.body.strip():
             parts.append(_shown(without_proposal(written.body), issue.source))
     return "\n\n".join(parts)
+
+
+def _is_private(job: Job, issue: IssueRef) -> bool:
+    """A Jira ticket is not public, so only an issue on GitHub is kept clear of what the agents write."""
+    return job.private_text and issue.source == "github"
 
 
 def _decided(entry: HistoryEntry) -> str:

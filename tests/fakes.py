@@ -46,7 +46,8 @@ class MemoryJobStore:
         ):
             return None  # as the unique index on (project, issue_source, issue_key)
         number: int = 1 + sum(1 for j in self.rows.values() if j.project == job.project)
-        job = replace(job, id=len(self.rows) + 1, number=number, version=1)
+        private: bool = job.parent_id is not None and self.rows[job.parent_id].private_text
+        job = replace(job, id=len(self.rows) + 1, number=number, version=1, private_text=private)
         self.rows[job.id] = job
         self.due[job.id] = self._clock()
         self._enqueue(job)
@@ -138,6 +139,7 @@ class MemoryJobStore:
             version=job.version + 1,
             working=False,
             assignee=kept.assignee,
+            private_text=kept.private_text,
             waiting_for=kept.waiting_for if job.open else "",
             waiting_reason=kept.waiting_reason if job.open else "",
             waiting_by=kept.waiting_by if job.open else "",
@@ -236,6 +238,9 @@ class MemoryJobStore:
         given = {key: value for key, value in made.items() if value is not None}
         self.rows[job_id] = replace(self.rows[job_id], **given)
         return True
+
+    def keep_text_private(self, job_id: int) -> None:
+        self.rows[job_id] = replace(self.rows[job_id], private_text=True)
 
     def asked(self, job: Job) -> Asked | None:
         for entry in self.comments:

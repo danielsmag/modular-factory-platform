@@ -1034,6 +1034,7 @@ version = "0.0.0"
 source = { editable = "packages/agents" }
 dependencies = [
     { name = "mfactory-core" },
+    { name = "mfactory-sdk" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pyyaml" },
 ]
@@ -1045,6 +1046,7 @@ run = [
     { name = "langchain-anthropic" },
     { name = "langchain-openai" },
     { name = "langgraph" },
+    { name = "mcp" },
     { name = "openevals" },
 ]
 
@@ -1055,7 +1057,9 @@ requires-dist = [
     { name = "langchain-anthropic", marker = "extra == 'run'", specifier = ">=1.9" },
     { name = "langchain-openai", marker = "extra == 'run'", specifier = ">=1.8" },
     { name = "langgraph", marker = "extra == 'run'", specifier = ">=1.3" },
+    { name = "mcp", marker = "extra == 'run'", specifier = ">=2.3" },
     { name = "mfactory-core", editable = "packages/core" },
+    { name = "mfactory-sdk", editable = "packages/sdk" },
     { name = "openevals", marker = "extra == 'run'", specifier = ">=0.2.6" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pyyaml", specifier = ">=6" },
@@ -1117,6 +1121,7 @@ version = "0.0.0"
 source = { editable = "packages/connections" }
 dependencies = [
     { name = "cryptography" },
+    { name = "mcp" },
     { name = "mfactory-core" },
     { name = "mfactory-sdk" },
     { name = "psycopg", extra = ["binary"] },
@@ -1131,6 +1136,7 @@ aws = [
 requires-dist = [
     { name = "boto3", marker = "extra == 'aws'", specifier = ">=1.35" },
     { name = "cryptography", specifier = ">=44" },
+    { name = "mcp", specifier = ">=2.3" },
     { name = "mfactory-core", editable = "packages/core" },
     { name = "mfactory-sdk", editable = "packages/sdk" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },

@@ -24,6 +24,7 @@ from typing import Annotated
 
 import typer
 
+from mfactory.sdk import Connection
 from mfactory_agents import (
     AgentError,
     AgentLoader,
@@ -64,9 +65,15 @@ def installed_version() -> str:
 def _real_evaluator() -> EvalRunner:
     """The runner and scorers that call a model. Imported here: LangGraph is slow to import, and ``list`` needs none."""
     from mfactory_agents.langgraph_runner import LangGraphRunner
+    from mfactory_agents.mcp_tools import connection_tools
     from mfactory_agents.scorers import AgentEvalsTrajectory, OpenEvalsJudge
 
-    return EvalRunner(LangGraphRunner(), OpenEvalsJudge(), AgentEvalsTrajectory())
+    return EvalRunner(
+        LangGraphRunner(),
+        OpenEvalsJudge(),
+        AgentEvalsTrajectory(),
+        lambda agent: connection_tools(agent.connections, Connection.get),
+    )
 
 
 def _show_progress(result: CaseResult) -> None:

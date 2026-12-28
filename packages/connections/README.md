@@ -9,7 +9,7 @@ Status: started. Managed from the CLI, or in the web under Settings → Connecti
 | Folder | What it holds |
 | --- | --- |
 | `base.py` | `Connection`, the base class: fields, which are secret, masking, `test()`. |
-| `types/` | One subclass per type: `github`, `github_app`, `http`, `jira`, `anthropic`, `llm`, `slack`. |
+| `types/` | One subclass per type: `github`, `github_app`, `http`, `jira`, `anthropic`, `llm`, `mcp`, `slack`. |
 | `stores/base.py` | `ConnectionStore`, the base class for where connections are kept. |
 | `stores/` | `env` (read-only), `postgres` (encrypted with Fernet), `aws` (Secrets Manager). |
 | `service.py` | `Connections`: lookup across stores in order, save, delete, test. |
@@ -64,6 +64,12 @@ Settings → Connections (`#/config/connections`, also in the Settings hover men
 through `/api/v1/connections`. Secret values never reach the page: answers mask them as `***`, and an
 edit that leaves a secret empty sends `***`, which keeps the stored value. Writes need the header
 `X-Requested-By: mfactory`, so another site cannot make a browser write here.
+
+## Tools for agents
+
+An `mcp` connection is a system's MCP server: its URL, a token sent as a bearer token, and any extra headers. An agent
+that names it in `agent.yaml` may use its tools ([packages/agents](../agents/README.md#using-other-systems)). Test signs
+in and lists them, saying which are read-only.
 
 ## In your code
 

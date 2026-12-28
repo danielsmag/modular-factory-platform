@@ -41,6 +41,8 @@ export type Agent = {
   extra_prompt: string;
   tools: string[];
   outcomes: string[];
+  /** By connection id: every read-only tool, or the tools named. */
+  connections: Record<string, "read" | string[]>;
   max_steps: number;
   source: string;
   content_hash: string;

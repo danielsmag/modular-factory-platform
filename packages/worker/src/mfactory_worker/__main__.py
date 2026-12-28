@@ -26,6 +26,7 @@ from mfactory_core.projects import build_project_loader
 from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
 from mfactory_core.projects.loader import FOLDER, ProjectLoader
 from mfactory_core.users import UserStore, user_store_state
+from mfactory_worker.agent_connections import AgentConnections
 from mfactory_worker.jobs_step import JobsStep
 from mfactory_worker.otel import OtelExport, otel_export
 from mfactory_worker.sandbox_client import SandboxClient
@@ -58,7 +59,8 @@ def main() -> int:
         return 1
     connections = connections_state(home, os.environ)
     keys = ModelKeys(connections, os.environ)
-    use_resolver(SdkConnections(connections))  # Connection.get in an agent's tools.py reads these connections
+    find_connection = SdkConnections(connections)
+    use_resolver(find_connection)  # Connection.get in an agent's tools.py reads these connections
     projects = build_project_loader(home)
     named = ProjectConnections(home, projects)
     tokens = GitHubConnectionTokens(connections, conn_id_for=lambda repo: named.for_repo(repo, GITHUB_ROLE))
@@ -79,11 +81,12 @@ def main() -> int:
         if token
         else None
     )
+    subscriptions = HomeSubscriptions(home, projects)
     workspaces = WorkspaceRuns(
         sandbox,
         github,
         github,
-        HomeSubscriptions(home, projects),
+        subscriptions,
         store,
         workspace_hours=settings.sandbox.workspace_hours,
         public_url=settings.issues.public_url,
@@ -117,6 +120,9 @@ def main() -> int:
                 prices=PriceBook(settings.prices),
                 export=export,
                 jobs_step=jobs_step,
+                connections=AgentConnections(
+                    find_connection, lambda project: github.is_private(subscriptions.get(project).repo), store
+                ),
                 directory=None if users is None else lambda: directory(home, projects, users),
             )
             log = logging.getLogger("mfactory.worker")

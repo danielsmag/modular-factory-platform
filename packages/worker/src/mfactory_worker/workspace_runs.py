@@ -124,12 +124,14 @@ class WorkspaceRuns:
         allowed: Sequence[str],
         worker: str,
         trace: TraceWriter | None = None,
+        connected: Sequence[AgentTool] = (),
     ) -> Executed:
         """Run ``agent`` in a workspace of ``job``'s repository, and commit what it changed when it is ready.
 
         ``options`` are the step's keys (``pr``, ``rules``, ``skills``, ``hooks``, ``plugins``), and ``allowed``
         the outcomes the step takes: a change is committed only for an outcome the step would accept. ``trace`` is told
-        what the agent does, and what is made.
+        what the agent does, and what is made. ``connected`` are the tools of the agent's connections: the
+        repository's hooks are not run around them.
         Raises what the workspace, GitHub or the agent raise.
         """
         assert self._sandbox is not None  # `problem` said so before this was called
@@ -153,7 +155,8 @@ class WorkspaceRuns:
             if hooks:
                 guides += hooks.session_start()
                 tools = hooks.around(tools)
-            result: AgentResult = runner.run(agent, text + _rules(options) + guides, tools, listener=trace)
+            given: str = text + _rules(options) + guides
+            result: AgentResult = runner.run(agent, given, [*tools, *connected], listener=trace)
             if agent.workspace != "write" or result.outcome not in allowed or result.outcome == BLOCKED:
                 return Executed(result, job, result.outcome)
             return self._commit(job, subscription, workspace, options, result, worker, trace)
@@ -308,7 +311,7 @@ def _pull_body(job: Job, summary: str, public_url: str) -> str:
     kept: list[str] = summary.strip().splitlines()
     if kept and kept[-1].strip().strip("*_`").startswith("OUTCOME:"):
         kept = kept[:-1]  # the outcome is for the platform, not for the reader
-    text: str = "\n".join(kept).strip()
+    text: str = "" if job.private_text else "\n".join(kept).strip()
     if text:
         cut: str = text[:MAX_SUMMARY_CHARS] + ("\n…" if len(text) > MAX_SUMMARY_CHARS else "")
         lines += ["## What the agent says it did", "", inert(cut)]
