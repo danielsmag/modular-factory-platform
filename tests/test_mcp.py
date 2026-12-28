@@ -84,6 +84,7 @@ def test_a_client_lists_the_tools_and_reads_a_project_through_them(tmp_path: Pat
                     "show_pipe",
                     "read_project_file",
                     "list_connections",
+        "list_policies",
                     "list_desks",
                     "create_desk",
                     "list_jobs",

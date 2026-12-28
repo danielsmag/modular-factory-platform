@@ -10,7 +10,7 @@ import { fileTree } from "../lib/file-tree";
 import { ago, percent, plural, seconds, shortHash, versionLabel, when } from "../lib/format";
 import { isMarkdown, mdMode, mdModeBar, mdPreview, resolveRelPath } from "../lib/markdown-view";
 import * as data from "./agent-data";
-import type { Agent, AgentDetail, Deployment, Listing, Problem, RunSummary, Slot, Status } from "./agent-data";
+import type { Agent, AgentDetail, AgentPolicies, Deployment, Listing, Problem, RunSummary, Slot, Status } from "./agent-data";
 
 export type Tab = "overview" | "prompt" | "code" | "evals" | "deployments";
 export type AgentRoute = { kind: "list" } | { kind: "agent"; name: string; tab: Tab; file: string };
@@ -286,6 +286,30 @@ function overviewTab(agent: AgentDetail, appVersion: string): HTMLElement[] {
   ];
 }
 
+const VERDICT: Record<AgentPolicies["tools"][number]["status"], string> = {
+  "allowed": "Allowed", "refused": "Refused", "no-permit": "Refused: no policy permits it", "some-jobs": "Permitted on some jobs only",
+};
+
+function policiesPanel(name: string): HTMLElement | null {
+  const slot = data.agentPolicies(name);
+  if (slot.state !== "ready" || !slot.data.folder) return null;
+  const found = slot.data;
+  const note = (n: AgentPolicies["tools"][number]["notes"][number]): string =>
+    `${n.log || found.mode === "log" ? "Would be refused" : "Refused"} by ${n.policy}${n.part ? `, ${n.part}` : ""}${n.where ? `, on ${n.where}` : ""}`;
+  return el("div", { class: "panel flush" },
+    el("div", { class: "panel-title" }, el("h3", { text: "Policies" }),
+      el("span", { class: "dim" }, found.mode === "log" ? "Log only: nothing is refused. " : "", el("a", { class: "plink", href: "#/policies", text: found.policies.join(", ") || "none applies" }))),
+    found.problems.length ? el("p", { class: "error", text: "A policy file cannot be read, so no agent step runs." }) : null,
+    found.tools.length
+      ? el("div", { class: "scroll" }, el("table", { class: "jobs" },
+        el("thead", {}, el("tr", {}, ["Tool", "On every job", "Also"].map((t) => el("th", { scope: "col", text: t })))),
+        el("tbody", {}, found.tools.map((t) => el("tr", {},
+          el("td", { class: "mono", text: t.tool }),
+          el("td", { text: t.status === "refused" ? `${found.mode === "log" ? "Would be refused" : "Refused"} by ${t.refused_by.join(", ")}` : VERDICT[t.status] }),
+          el("td", { class: "wrap dim" }, t.notes.map((n) => el("div", { text: note(n) }))))))))
+      : el("div", { class: "empty", text: "This agent has no tools." }));
+}
+
 function promptBlock(title: string, note: string, text: string, key: string, rerender: () => void): HTMLElement {
   const lines = text.replace(/\n$/, "").split("\n").length;
   return el("div", { class: "panel prompt-panel" },
@@ -429,7 +453,7 @@ function agentPage(route: Extract<AgentRoute, { kind: "agent" }>, listing: Slot<
     : route.tab === "code" ? [codeTab(agent, route, options.rerender)]
       : route.tab === "evals" ? evalsTab(agent)
         : route.tab === "deployments" ? [deploymentsTab(agent, appVersion)]
-          : overviewTab(agent, appVersion);
+          : [...overviewTab(agent, appVersion), policiesPanel(agent.name)].filter((node) => node !== null);
   return [
     crumbs,
     el("div", { class: "head agent-head" },

@@ -9,10 +9,8 @@ run answers with the reason, as the workspace tools do, so the model can go on w
 The ``run`` extra's: importing it needs ``mcp``.
 """
 
-import hashlib
 import json
 import logging
-import re
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, asynccontextmanager, contextmanager
 from functools import partial
@@ -26,7 +24,7 @@ from mcp.types import CallToolResult, ContentBlock, EmbeddedResource, TextConten
 
 from mfactory.sdk import Connection
 from mfactory_agents.model import AgentError, ConnectionTools
-from mfactory_agents.runner import SchemaTool
+from mfactory_agents.runner import SchemaTool, tool_name
 from mfactory_agents.workspace_tools import cut
 from mfactory_core.mcp_server import McpServer, server_for
 
@@ -37,8 +35,6 @@ MAX_NAMED_TOOLS: Final = 30
 """The most tool names an error lists."""
 CALL_SECONDS: Final = 60.0
 """The longest one tool call may take."""
-MAX_NAME_CHARS: Final = 64
-"""The longest tool name every model provider takes."""
 
 type FindConnection = Callable[[str], Connection]
 """The connection with an id, as ``Connection.get``. Raises when there is none."""
@@ -142,14 +138,6 @@ def _allowed(server: McpServer, offered: list[Tool], use: ConnectionTools) -> li
 
 def _reads(tool: Tool) -> bool:
     return tool.annotations is not None and tool.annotations.read_only_hint is True
-
-
-def tool_name(conn_id: str, name: str) -> str:
-    """``jira__getIssue``: two systems can have a tool of one name. Kept to what every model provider takes."""
-    full: str = re.sub(r"[^A-Za-z0-9_-]", "_", f"{conn_id}__{name}")
-    if len(full) <= MAX_NAME_CHARS:
-        return full
-    return f"{full[: MAX_NAME_CHARS - 9]}_{hashlib.sha256(full.encode()).hexdigest()[:8]}"
 
 
 def _tool(portal: BlockingPortal, client: Client, server: McpServer, tool: Tool) -> SchemaTool:

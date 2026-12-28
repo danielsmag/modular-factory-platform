@@ -64,6 +64,32 @@ export type AgentDetail = Agent & {
   store_error: string | null;
 };
 export type RunsListing = { runs: RunSummary[]; error: string | null };
+export type PolicyEntry = { tools: string[]; except: string[]; writing: boolean };
+export type Policy = {
+  name: string;
+  description: string;
+  enabled: boolean;
+  mode: "enforce" | "log";
+  /** null: every agent. */
+  agents: string[] | null;
+  except: string[];
+  teams: string[] | null;
+  pipes: string[] | null;
+  projects: string[] | null;
+  permit: PolicyEntry[];
+  forbid: PolicyEntry[];
+  /** How many agents it is attached to by name. */
+  matches: number;
+  pipes_only: boolean;
+};
+export type Policies = { folder: boolean; mode: "enforce" | "log"; policies: Policy[]; problems: string[] };
+export type ToolVerdict = {
+  tool: string;
+  status: "allowed" | "refused" | "no-permit" | "some-jobs";
+  refused_by: string[];
+  notes: { policy: string; where: string; part: string; log: boolean }[];
+};
+export type AgentPolicies = { folder: boolean; mode: "enforce" | "log"; policies: string[]; tools: ToolVerdict[]; problems: string[] };
 export type CheckKind = "run" | "outcome" | "contains" | "tools" | "judge";
 export type CaseResult = {
   name: string;
@@ -83,6 +109,8 @@ export const beginDraw = slots.beginDraw;
 
 export const listing = (): Slot<Listing> => slots.ask<Listing>("listing", `${API}/agents`);
 export const detail = (name: string): Slot<AgentDetail> => slots.ask<AgentDetail>(`agent:${name}`, `${API}/agents/${enc(name)}`);
+export const policies = (): Slot<Policies> => slots.ask<Policies>("policies", `${API}/policies`);
+export const agentPolicies = (name: string): Slot<AgentPolicies> => slots.ask<AgentPolicies>(`policies:${name}`, `${API}/policies/agents/${enc(name)}`);
 export const runs = (): Slot<RunsListing> => slots.ask<RunsListing>("runs", `${API}/evals?limit=200`);
 export const run = (id: number): Slot<RunDetail> => slots.ask<RunDetail>(`run:${id}`, `${API}/evals/${id}`);
 

@@ -9,6 +9,7 @@ same source and connections, so a tool and the page agree. Tests keep the graph 
 ``container.source.override(providers.Object(fake))``.
 """
 
+import contextlib
 from collections import abc
 from collections.abc import Mapping
 from functools import partial
@@ -21,6 +22,7 @@ from fastapi import FastAPI
 from fastapi.routing import APIRouter
 
 from mfactory_agents import AgentLoader
+from mfactory_agents.policy_view import PolicyReport
 from mfactory_agents.store import AgentStoreState, agent_store_state
 from mfactory_api.app import create_app
 from mfactory_api.routes.agents import agents_router
@@ -31,12 +33,19 @@ from mfactory_api.routes.desks import desks_router
 from mfactory_api.routes.guards import require_admin_to_write, require_user
 from mfactory_api.routes.jobs import jobs_router
 from mfactory_api.routes.people import people_router
+from mfactory_api.routes.policies import policies_router
 from mfactory_api.routes.trackers import trackers_router
 from mfactory_api.routes.v1 import v1_router
 from mfactory_api.trace_hub import TraceHub
 from mfactory_api.version import package_version
 from mfactory_api.viewer import Viewers
-from mfactory_connections import ConnectionsState, GitHubConnectionTokens, JiraConnectionBoards, connections_state
+from mfactory_connections import (
+    ConnectionsError,
+    ConnectionsState,
+    GitHubConnectionTokens,
+    JiraConnectionBoards,
+    connections_state,
+)
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
 from mfactory_core.github import GitHubIssueFeed, HttpGitHubClient
 from mfactory_core.home import AuthSettings, GitHubSettings, load_platform_settings
@@ -80,6 +89,33 @@ def tracker_feeds(
     api_url: str = load_platform_settings(home, env).github.api_url if home else GitHubSettings().api_url
     client: GitHubIssueFeed = HttpGitHubClient(api_url, github_tokens(env, api_url, github))
     return TrackerFeeds(lambda project: source.repo(project), client, JiraConnectionBoards(connections))
+
+
+def policy_report(
+    settings: Settings, env: Mapping[str, str], loader: AgentLoader, connections: ConnectionsState
+) -> abc.Callable[[], PolicyReport]:
+    """The home's policies, read anew at each call with the mode ``platform.toml`` has now."""
+
+    def report() -> PolicyReport:
+        home: Path | None = settings.home
+        mode = load_platform_settings(home, env).policies.mode if home else "enforce"
+        ids: list[str] = []
+        if connections.service is not None:
+            with contextlib.suppress(ConnectionsError):  # the connections page says why
+                ids = [item.connection.conn_id for item in connections.service.list()]
+        return PolicyReport(home, loader, mode, ids)
+
+    return report
+
+
+def policy_problems(report: abc.Callable[[], PolicyReport]) -> abc.Callable[[], list[str]]:
+    """The policy files that cannot be read, for the dashboard's banner."""
+    return lambda: report().broken()
+
+
+def policy_listing(report: abc.Callable[[], PolicyReport]) -> abc.Callable[[], dict[str, Any]]:
+    """The policies, for the MCP tool."""
+    return lambda: report().listing()
 
 
 def auth_for(settings: Settings, env: Mapping[str, str], users: UserStoreState) -> Auth | None:
@@ -154,13 +190,19 @@ class Container(containers.DeclarativeContainer):
     desks_routes: Singleton[APIRouter] = providers.Singleton(desks_router, desks=desks)
     auth_routes: Singleton[APIRouter] = providers.Singleton(auth_router, auth=auth)
     viewers: Singleton[Viewers] = providers.Singleton(Viewers, people=people, source=source)
-    dashboard: Singleton[APIRouter] = providers.Singleton(dashboard_router, source=source, viewers=viewers)
     trackers_routes: Singleton[APIRouter] = providers.Singleton(trackers_router, feeds=trackers, viewers=viewers)
     v1: Singleton[APIRouter] = providers.Singleton(v1_router, version=version)
     connections_routes: Singleton[APIRouter] = providers.Singleton(connections_router, state=connections)
     agents_routes: Singleton[APIRouter] = providers.Singleton(
         agents_router, loader=agent_loader, home=settings.provided.home, state=agent_store, version=version
     )
+    policies = providers.Singleton(
+        policy_report, settings=settings, env=env, loader=agent_loader, connections=connections
+    )
+    dashboard: Singleton[APIRouter] = providers.Singleton(
+        dashboard_router, source=source, viewers=viewers, problems=providers.Singleton(policy_problems, report=policies)
+    )
+    policies_routes: Singleton[APIRouter] = providers.Singleton(policies_router, report=policies)
     jobs: Singleton[JobService] = providers.Singleton(JobService, source=source, state=job_store)
     trace_hub: Singleton[TraceHub] = providers.Singleton(trace_hub_for, env=env)
     jobs_routes: Singleton[APIRouter] = providers.Singleton(
@@ -178,6 +220,7 @@ class Container(containers.DeclarativeContainer):
         viewer_of=providers.Singleton(viewer_of, auth=auth, viewers=viewers),
         desks=desks,
         user_of=providers.Singleton(token_user_of, auth=auth),
+        policies=providers.Singleton(policy_listing, report=policies),
     )
 
     app: Singleton[FastAPI] = providers.Singleton(
@@ -187,7 +230,7 @@ class Container(containers.DeclarativeContainer):
         routers=providers.List(
             dashboard, trackers_routes, jobs_routes, people_routes, desks_routes
         ),
-        shared=providers.List(connections_routes, agents_routes),
+        shared=providers.List(connections_routes, agents_routes, policies_routes),
         admin_to_write=providers.Object(require_admin_to_write),
         guard=guard,
         mcp=mcp,
