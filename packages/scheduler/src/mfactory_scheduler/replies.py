@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from mfactory_agents import AgentLoader, AgentResult, AgentRunner, AgentSpec
-from mfactory_agents.model import AgentError
-from mfactory_agents.snapshot import agent_from_deployment
-from mfactory_agents.store import AgentStore, Deployment
+from mfactory_agents.model import AgentError, AgentNotFoundError
+from mfactory_agents.snapshot import running_agent
+from mfactory_agents.store import AgentStore
 from mfactory_connections import ModelKeys, advice, needs_key
 
 log = logging.getLogger("mfactory.scheduler")
@@ -82,7 +82,7 @@ class AgentReplyReader:
         return Reading(None, said.strip())
 
     def _agent(self) -> AgentSpec:
-        deployed: list[Deployment] = self._deployments.deployments(AGENT)
-        if deployed:
-            return agent_from_deployment(deployed[0], self._snapshots)
-        return self._loader.load(None).get(AGENT)
+        agent: AgentSpec | None = running_agent(AGENT, self._deployments, self._loader, self._snapshots)
+        if agent is None:
+            raise AgentNotFoundError(f'no agent is named "{AGENT}"')
+        return agent

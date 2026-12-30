@@ -41,7 +41,7 @@ from mfactory_agents.runner import (
     parse_outcome,
     system_prompt,
 )
-from mfactory_agents.snapshot import agent_from_deployment
+from mfactory_agents.snapshot import agent_from_deployment, running_agent
 
 __all__ = [
     "FOLDER",
@@ -78,6 +78,7 @@ __all__ = [
     "Verdict",
     "missing_keys",
     "parse_outcome",
+    "running_agent",
     "spec_json",
     "status_of",
     "system_prompt",

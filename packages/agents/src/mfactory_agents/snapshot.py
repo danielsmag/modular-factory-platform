@@ -5,9 +5,10 @@ rebuilds the ``AgentSpec`` from them and writes the files to a folder, so ``tool
 exactly as deployed. Nothing here reads the home: a draft edited since the deploy changes nothing a job runs.
 """
 
+from datetime import datetime
 from pathlib import Path
 
-from mfactory_agents.loader import TOOLS_FILE
+from mfactory_agents.loader import TOOLS_FILE, AgentLoader
 from mfactory_agents.model import (
     DEFAULT_MAX_STEPS,
     DEFAULT_PASS_RATE,
@@ -16,7 +17,20 @@ from mfactory_agents.model import (
     AgentSpec,
     connections_from,
 )
-from mfactory_agents.store import Deployment
+from mfactory_agents.store import AgentStore, Deployment
+
+
+def running_agent(
+    name: str, deployments: AgentStore, loader: AgentLoader, folder: Path, at: datetime | None = None
+) -> AgentSpec | None:
+    """The agent a job runs under ``name``: its latest deployment, else the default agent, else None. Never a draft.
+
+    With ``at``, the latest deployment made by then. Raises AgentError for a damaged snapshot.
+    """
+    for deployment in deployments.deployments(name):  # newest first
+        if at is None or deployment.deployed_at <= at:
+            return agent_from_deployment(deployment, folder)
+    return loader.load(None).agents.get(name)
 
 
 def agent_from_deployment(deployment: Deployment, folder: Path) -> AgentSpec:
