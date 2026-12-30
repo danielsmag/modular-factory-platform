@@ -31,6 +31,12 @@ outcomes: [ACCEPT, NEEDS-INFO, REJECT]     # the answer ends with OUTCOME: <one 
 #   timeout_minutes: 30      # a cap on one run
 #   max_tokens_total: 500000 # a cap on the tokens one run may use
 
+# An agent that runs elsewhere, and speaks A2A, has only these keys:
+#
+#   a2a: ciso_agent             # an a2a connection: its address and token
+#   outcomes: [PASS, FAIL]
+#   timeout_minutes: 60         # the longest to wait for one answer
+
 # To build on an agent the app ships instead (`mfactory-cli agents list` shows them), name it and add
 # to it. Its prompt, its tools and its eval cases stay, and yours are added. The folder name may be
 # the default's, to replace it for this home, or another name, to make a new agent from it:

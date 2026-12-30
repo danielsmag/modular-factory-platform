@@ -57,6 +57,15 @@ private, the job is first marked so that the platform puts none of its agents' t
 for a token for each run that only reads the job's repository
 ([ADR 0026](../../docs/adr/0026-agents-use-github-and-jira.md)).
 
+## An agent that runs elsewhere
+
+For an agent with `a2a` in its `agent.yaml`, the worker sends the step's input to it over A2A, keeps the id of its task
+on the run, and gives the job back (`remote_step.py`). It asks about the task again after 5 seconds, then after twice
+as long each time, up to a minute, so no worker is held while the agent works
+([ADR 0030](../../docs/adr/0030-remote-agents.md)). The job waits, with the reason, when the step has no `reads`, the
+connection or the agent's card cannot be read, or a policy refuses `a2a__<connection id>`. An idle worker cancels the
+tasks of jobs that have left their step.
+
 ## An agent that works on the project's files
 
 An agent with `workspace: read` or `write` in its `agent.yaml` (the default `build` agent has `write`) runs through

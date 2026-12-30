@@ -51,6 +51,7 @@ from mfactory_agents.runner import AgentTool, SchemaTool
 from mfactory_agents.store import Deployment
 from mfactory_api.container import Container
 from mfactory_connections import GitHubAppTokens, HttpResponse
+from mfactory_connections.a2a import RemoteAgent, RemoteTask
 from mfactory_core import EmptyDashboardSource
 from mfactory_core.github import NewTreeEntry, PullRequest
 from mfactory_core.home import init_home
@@ -65,6 +66,7 @@ from mfactory_sandbox import Workspaces, make_server
 from mfactory_worker import SandboxClient, SandboxError, Worker, WorkerSettings
 from mfactory_worker.agent_connections import AgentConnections
 from mfactory_worker.jobs_step import JobsStep
+from mfactory_worker.remote_step import RemoteStep
 from mfactory_worker.trace_writer import TraceWriter
 from mfactory_worker.workspace_runs import WorkspaceRuns
 
@@ -993,3 +995,104 @@ def test_a_step_that_lists_reads_is_given_only_those(tmp_path: Path) -> None:
     assert "### intake.md" in given and "Printing fails" not in given and "Page 2" not in given
     notes = [e.data["text"] for e in traces.events(traces.runs(job.id)[1].id) if e.kind == "note"]
     assert notes == ["Given: intake.md"]
+
+
+class Ciso:
+    """The security team's agent, as ``A2AClient`` sees it: its one task stays at work until a test ends it."""
+
+    def __init__(self) -> None:
+        self.task = RemoteTask("t1", "working", "", "working")
+        self.sent: list[str] = []
+        self.cancelled: list[str] = []
+
+    def card(self, url: str, headers: Mapping[str, str]) -> RemoteAgent:
+        assert (url, headers["Authorization"]) == ("https://ciso.example.com", "Bearer ciso-token")
+        return RemoteAgent("Security Reviewer", "2.1", f"{url}/rpc", "JSONRPC", "1.0", headers=headers)
+
+    def send(self, agent: RemoteAgent, text: str) -> RemoteTask:
+        self.sent.append(text)
+        return self.task
+
+    def get(self, agent: RemoteAgent, task_id: str) -> RemoteTask:
+        assert task_id == self.task.id
+        return self.task
+
+    def cancel(self, agent: RemoteAgent, task_id: str) -> None:
+        self.cancelled.append(task_id)
+
+
+def reviewed_elsewhere(
+    tmp_path: Path, clock: Clock, ciso: Ciso
+) -> tuple[Worker, JobService, MemoryJobStore, MemoryTraceStore]:
+    """A job at a ``security-review`` step, whose deployed agent is the security team's own."""
+    pipes: Path = tmp_path / "factory" / "pipes"
+    pipes.mkdir(parents=True)
+    (pipes / "safe.yaml").write_text(
+        """
+pipes:
+  safe:
+    start: plan
+    escalate_to: escalated
+    steps:
+      plan: { type: human, on: { DONE: security-review } }
+      security-review: { type: agent, reads: [plan.md], on: { PASS: done, FAIL: escalated } }
+      escalated: { type: human, on: { REJECT: rejected } }
+"""
+    )
+    folder: Path = tmp_path / "home" / "agents" / "security-review"
+    folder.mkdir(parents=True)
+    (folder / "agent.yaml").write_text("a2a: ciso_agent\noutcomes: [PASS, FAIL]\n")
+    loader = AgentLoader()
+    draft: AgentSpec = loader.load(tmp_path / "home").get("security-review")
+    snapshot = Deployment(
+        1, draft.name, 1, draft.content_hash, spec_json(draft), loader.files(draft), None, datetime.now(UTC)
+    )
+    store, traces = MemoryJobStore(clock), MemoryTraceStore(clock)
+
+    def find(conn_id: str) -> Connection:
+        return Connection(conn_id, "a2a", {"url": "https://ciso.example.com", "token": "ciso-token"})
+
+    mark = AgentConnections(find, Shop(), lambda repo: False, store).mark  # anyone can read the repository
+    worker = Worker(  # type: ignore[arg-type]
+        "w1", store, Deployed(snapshot), loader, FakeRunner([]), {}, tmp_path / "snapshots", clock=clock, traces=traces,
+        remote_step=RemoteStep(ciso, find, Shop(), traces, mark, clock),
+    )
+    jobs = JobService(EmptyDashboardSource(), JobStoreState(store, traces=traces))
+    store.create(start(load_pipes(tmp_path).get("safe"), project="shop", title="Take cards", text="The secret plan"))
+    jobs.report(1, "plan", "DONE", "Use the new gateway")
+    return worker, jobs, store, traces
+
+
+def test_a_remote_agent_does_a_step_and_is_sent_only_what_the_step_reads(tmp_path: Path) -> None:
+    clock, ciso = Clock(), Ciso()
+    worker, jobs, store, traces = reviewed_elsewhere(tmp_path, clock, ciso)
+
+    assert worker.run_one() is True
+    [sent] = ciso.sent
+    assert "MF-1" in sent and "acme/shop" in sent and "Use the new gateway" in sent
+    assert "secret plan" not in sent and "Take cards" not in sent
+    assert "OUTCOME: PASS or OUTCOME: FAIL" in sent
+    assert (store.rows[1].step, store.rows[1].attempts, store.rows[1].private_text) == ("security-review", 0, True)
+    assert store.rows[1].note == "waiting for the remote agent security-review: working"
+    assert worker.run_one() is False  # the job was given back, and is not due yet
+
+    ciso.task = RemoteTask("t1", "completed", "No card number is logged.\nOUTCOME: PASS", "completed")
+    clock.now += timedelta(seconds=5)
+    assert worker.run_one() is True
+    assert (store.rows[1].status, store.rows[1].history[-1].by) == ("done", "agent:security-review")
+    assert jobs.file(1, "security-review.md").body.startswith("No card number is logged.")
+    [run] = traces.runs(1)
+    assert (run.status, run.outcome, run.model) == ("succeeded", "PASS", "a2a:Security Reviewer 2.1")
+    assert len(ciso.sent) == 1 and not ciso.cancelled
+
+
+def test_a_remote_task_is_cancelled_when_its_job_leaves_the_step(tmp_path: Path) -> None:
+    clock, ciso = Clock(), Ciso()
+    worker, jobs, _, traces = reviewed_elsewhere(tmp_path, clock, ciso)
+    assert worker.run_one() is True
+
+    jobs.report(1, "security-review", "FAIL", "We do it by hand")
+    clock.now = datetime.now(UTC) + timedelta(minutes=2)  # the service stamps a person's move with the real time
+    assert worker.run_one() is False
+    assert ciso.cancelled == ["t1"]
+    assert [run.status for run in traces.runs(1)] == ["dropped"]

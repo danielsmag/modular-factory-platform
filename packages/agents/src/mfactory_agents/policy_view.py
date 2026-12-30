@@ -13,7 +13,7 @@ from typing import Any, Final
 from mfactory_agents.loader import AgentLoader
 from mfactory_agents.model import AgentSpec
 from mfactory_agents.policies import Entry, Mode, Policy, read_policies
-from mfactory_agents.runner import tool_name
+from mfactory_agents.runner import REMOTE_PREFIX, remote_tool, tool_name
 from mfactory_agents.workspace_tools import READ_ONLY_TOOLS, READING_ACCESS_TOOLS, WRITING_ACCESS_TOOLS
 
 _WILD: Final = "*?["
@@ -38,6 +38,8 @@ def _tools_of(agent: AgentSpec) -> list[_Tool]:
             found.append(_Tool(f"{conn_id}__*", False, conn_id))
         else:
             found += [_Tool(tool_name(conn_id, name), None, conn_id) for name in use]
+    if agent.a2a is not None:
+        found.append(_Tool(remote_tool(agent.a2a), True))
     return found
 
 
@@ -124,7 +126,7 @@ def _unknown(policies: list[Policy], agents: list[AgentSpec], connections: set[s
     """Names in the policies that match nothing: a misspelled tool refuses nothing, and says nothing."""
     names, open_ended = _known_tools(agents)
     known_agents: set[str] = {agent.name for agent in agents}
-    used: set[str] = connections | {conn_id for agent in agents for conn_id in agent.connections}
+    used: set[str] = {REMOTE_PREFIX} | connections | {conn_id for agent in agents for conn_id in agent.connections}
     problems: list[str] = []
     for policy in policies:
         label: str = f"policies/{policy.name}"

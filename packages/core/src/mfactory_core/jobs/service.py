@@ -15,6 +15,7 @@ from mfactory_core.jobs.engine import by_a_person, move, outcomes, pr_closed, st
 from mfactory_core.jobs.inputs import input_text, latest_files, without_proposal
 from mfactory_core.jobs.model import (
     JOBS_STEP,
+    REMOTE_NOTE,
     SUB_JOBS,
     HistoryEntry,
     Job,
@@ -32,7 +33,7 @@ from mfactory_core.jobs.picks import offer
 from mfactory_core.jobs.proposals import APPROVE, Proposal, proposed, source_file
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, history_to_json
 from mfactory_core.jobs.sub_jobs import ONE_ANSWER, results
-from mfactory_core.jobs.trace import Run, TraceEvent
+from mfactory_core.jobs.trace import REMOTE_MODEL, Run, TraceEvent
 from mfactory_core.pipes.model import Pipeline, Step
 from mfactory_core.pipes.report import graph_view
 from mfactory_core.pipes.resolve import pipeline_from_declaration
@@ -379,6 +380,7 @@ class JobService:
             "branch": job.branch,
             "pr": None if job.pr_number is None else {"number": job.pr_number, "url": job.pr_url},
             "note": job.note,
+            "with_remote": job.status == "running" and job.note.startswith(REMOTE_NOTE),
             "issue_note": job.issue_note,
             "attempts": job.attempts,
             "assignee": job.assignee,
@@ -430,6 +432,7 @@ class JobService:
             },
             "cost_usd": None if run.cost is None else float(run.cost),
             "events_removed_at": run.events_removed_at.isoformat() if run.events_removed_at else None,
+            "remote": run.model.startswith(REMOTE_MODEL),
         }
 
     @staticmethod

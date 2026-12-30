@@ -254,7 +254,8 @@ def add_mcp(
     def job_status(job_id: int | str) -> dict[str, Any]:
         """One job, named by its key (``MF-57``) or id, as every ``job_id`` here may be: where it is, its history,
         the files its steps wrote, the outcomes its step takes now, who may answer a human step, and the input an agent
-        at that step is given (as data)."""
+        at that step is given (as data). ``with_remote``: an agent that runs elsewhere is doing the step now, so its
+        outcome is not for you to report."""
         job: Job = job_of(job_id)
         try:
             files = jobs.files(job.id)
@@ -399,6 +400,7 @@ def add_mcp(
         For a step that runs outside the platform, such as checks, or an agent step with no deployed agent. ``step``
         must still be the job's step. ``text`` is saved as ``<step>.md`` for the later steps. A step that waits for a
         person (``who``, ``ask``) is refused: it is theirs to answer on the Jobs page. So is a step that opens sub jobs.
+        Do not report a step whose job is ``with_remote``.
         """
         job: Job = job_of(job_id)
         user: User | None = viewer().user

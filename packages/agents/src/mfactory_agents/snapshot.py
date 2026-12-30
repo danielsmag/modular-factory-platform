@@ -42,6 +42,7 @@ def agent_from_deployment(deployment: Deployment, folder: Path) -> AgentSpec:
             connections=connections_from(spec.get("connections", {})),
             timeout_minutes=spec.get("timeout_minutes"),
             max_tokens_total=spec.get("max_tokens_total"),
+            a2a=spec.get("a2a"),
             cases=(),
             pass_rate=DEFAULT_PASS_RATE,
             source=spec["source"],
@@ -59,7 +60,7 @@ def agent_from_deployment(deployment: Deployment, folder: Path) -> AgentSpec:
 
 
 def _kind(value: str) -> AgentKind:
-    if value not in ("default", "extends", "custom"):
+    if value not in ("default", "extends", "custom", "remote"):
         raise AgentError(f'an agent cannot be of kind "{value}"')
     return value  # type: ignore[return-value]  # narrowed by the check above
 
