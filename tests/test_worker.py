@@ -22,7 +22,7 @@ import uvicorn
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from dependency_injector import providers
-from fakes import MemoryJobStore, MemoryTraceStore
+from fakes import MemoryJobStore, MemoryQuestionStore, MemoryTraceStore
 from fastapi.testclient import TestClient
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
@@ -50,7 +50,7 @@ from mfactory_agents.policies import load_policies
 from mfactory_agents.runner import AgentTool, SchemaTool
 from mfactory_agents.store import Deployment
 from mfactory_api.container import Container
-from mfactory_connections import GitHubAppTokens, HttpResponse
+from mfactory_connections import ConnectionsState, GitHubAppTokens, HttpResponse, ModelKeys
 from mfactory_connections.a2a import RemoteAgent, RemoteTask
 from mfactory_core import EmptyDashboardSource
 from mfactory_core.github import NewTreeEntry, PullRequest
@@ -65,6 +65,7 @@ from mfactory_core.users import Team
 from mfactory_sandbox import Workspaces, make_server
 from mfactory_worker import SandboxClient, SandboxError, Worker, WorkerSettings
 from mfactory_worker.agent_connections import AgentConnections
+from mfactory_worker.answers import Answerer
 from mfactory_worker.jobs_step import JobsStep
 from mfactory_worker.remote_step import RemoteStep
 from mfactory_worker.trace_writer import TraceWriter
@@ -1096,3 +1097,51 @@ def test_a_remote_task_is_cancelled_when_its_job_leaves_the_step(tmp_path: Path)
     assert worker.run_one() is False
     assert ciso.cancelled == ["t1"]
     assert [run.status for run in traces.runs(1)] == ["dropped"]
+
+
+class Explaining:
+    """A model that answers questions, and remembers which agent it was and what it was given."""
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[AgentSpec, str, Sequence[AgentTool]]] = []
+
+    def run(
+        self, agent: AgentSpec, text: str, tools: Sequence[AgentTool] = (), listener: RunListener | None = None
+    ) -> AgentResult:
+        self.asked.append((agent, text, tools))
+        return AgentResult(f"Answer {len(self.asked)}: the key is k-secret-1234.", None, (), TokenUsage(1000, 100))
+
+
+def test_an_agent_is_asked_about_its_run_without_touching_the_job(tmp_path: Path) -> None:
+    jobs, traces, questions = MemoryJobStore(), MemoryTraceStore(), MemoryQuestionStore()
+    pipe: Pipeline = load_pipes(tmp_path).get("default")
+    job: Job | None = jobs.create(start(pipe, project="shop", title="Printing fails", text="Page 2 is blank."))
+    assert job is not None
+    env: dict[str, str] = {"ANTHROPIC_API_KEY": "k-secret-1234"}
+    Worker("w1", jobs, Deployed(), AgentLoader(), Narrating(), env, tmp_path, traces=traces).run_one()  # type: ignore[arg-type]
+    before: Job = jobs.rows[job.id]
+    runner = Explaining()
+    keys = ModelKeys(ConnectionsState(None), env)
+    answerer = Answerer(
+        "w1", questions, jobs, traces, Deployed(), AgentLoader(), runner, env, tmp_path, keys, lambda *_: None
+    )  # type: ignore[arg-type]  # Deployed is the half of AgentStore it uses
+    service = JobService(EmptyDashboardSource(), JobStoreState(jobs, traces=traces, questions=questions))
+
+    first = service.ask(job.id, "Why did you read a.py?", by="dana", step="intake")
+    assert answerer.answer_one() is True and answerer.answer_one() is False
+    first = service.question(job.id, first.id)
+    assert (first.status, first.answer) == ("answered", "Answer 1: the key is [secret].")
+    assert first.usage == TokenUsage(1000, 100) and first.cost is not None
+
+    agent, given, tools = runner.asked[0]
+    assert (agent.name, agent.tools, agent.outcomes, agent.workspace, tools) == ("intake", (), (), "none", ())
+    assert "Page 2 is blank." in given and "read_file" in given and "print()" in given
+    assert "intake.md" not in given  # what the run itself wrote was not there when it began
+    assert given.endswith("# The question\n\nWhy did you read a.py?")
+
+    service.ask(job.id, "And after that?", conversation=first.conversation)
+    with pytest.raises(JobError, match="without an answer"):
+        service.ask(job.id, "Hello?", conversation=first.conversation)
+    assert answerer.answer_one() is True
+    assert "Why did you read a.py?" in runner.asked[1][1] and "Answer 1:" in runner.asked[1][1]
+    assert jobs.rows[job.id] == before and [f.name for f in jobs.files(job.id)] == ["intake.md"]

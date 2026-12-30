@@ -15,6 +15,7 @@ from mfactory_core.jobs import (
     JobConflictError,
     JobFile,
     Outgoing,
+    Question,
     Run,
     RunClosedError,
     RunStatus,
@@ -356,6 +357,40 @@ class MemoryTraceStore:
     def events(self, run_id: int, after_rev: int = 0, limit: int = 1000) -> list[TraceEvent]:
         found = sorted((e for e in self._events.get(run_id, {}).values() if e.rev > after_rev), key=lambda e: e.rev)
         return found[:limit]
+
+
+class MemoryQuestionStore:
+    """QuestionStore in memory."""
+
+    def __init__(self) -> None:
+        self.rows: dict[int, Question] = {}
+
+    def ask(self, job_id: int, run_id: int, asked_by: str, question: str, conversation: int | None = None) -> Question:
+        new: int = len(self.rows) + 1
+        self.rows[new] = Question(new, job_id, run_id, conversation or new, asked_by, question, datetime.now(UTC))
+        return self.rows[new]
+
+    def get(self, question_id: int) -> Question | None:
+        return self.rows.get(question_id)
+
+    def conversation(self, conversation: int) -> list[Question]:
+        return [q for q in self.rows.values() if q.conversation == conversation]
+
+    def count(self, job_id: int) -> int:
+        return sum(q.job_id == job_id for q in self.rows.values())
+
+    def claim(self, worker: str) -> Question | None:
+        found = next((q for q in self.rows.values() if q.status == "waiting"), None)
+        if found is None:
+            return None
+        self.rows[found.id] = replace(found, status="working", worker=worker, started_at=datetime.now(UTC))
+        return self.rows[found.id]
+
+    def finish(self, question_id: int, worker: str, *, error: str = "", **kept: Any) -> bool:
+        ended = datetime.now(UTC)
+        status = "failed" if error else "answered"
+        self.rows[question_id] = replace(self.rows[question_id], status=status, error=error, ended_at=ended, **kept)
+        return True
 
 
 class MemoryUserStore:
