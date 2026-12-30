@@ -56,6 +56,7 @@ from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs import JobService, JobStoreState, job_store_state
 from mfactory_core.projects import build_project_loader
 from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
+from mfactory_core.redact import Redactor, env_secrets
 from mfactory_core.trackers import TrackerFeeds
 from mfactory_core.users import Auth, Desks, People, User, UserStoreState, Viewer, user_store_state
 from mfactory_mcp import add_mcp
@@ -155,6 +156,10 @@ def token_user_of(auth: Auth | None) -> abc.Callable[[str], User | None] | None:
     return None if auth is None else auth.user_of_token
 
 
+def redactor_for(env: Mapping[str, str]) -> Redactor:
+    return Redactor(env_secrets(env))
+
+
 def trace_hub_for(env: Mapping[str, str]) -> TraceHub:
     """The hub that wakes a run's streams: it listens to the platform database, when there is one."""
     return TraceHub(env.get(DATABASE_ENV) or None)
@@ -210,7 +215,9 @@ class Container(containers.DeclarativeContainer):
         dashboard_router, source=source, viewers=viewers, problems=providers.Singleton(policy_problems, report=policies)
     )
     policies_routes: Singleton[APIRouter] = providers.Singleton(policies_router, report=policies)
-    jobs: Singleton[JobService] = providers.Singleton(JobService, source=source, state=job_store)
+    jobs: Singleton[JobService] = providers.Singleton(
+        JobService, source=source, state=job_store, redact=providers.Singleton(redactor_for, env=env)
+    )
     trace_hub: Singleton[TraceHub] = providers.Singleton(trace_hub_for, env=env)
     jobs_routes: Singleton[APIRouter] = providers.Singleton(
         jobs_router, jobs=jobs, hub=trace_hub, viewers=viewers, desks=desks

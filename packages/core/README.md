@@ -61,6 +61,8 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
   A save names the version it read, so two writers never both move a job.
 - `trace.py` keeps what each agent did (`mfactory_job_runs`, `mfactory_job_events`): a run per try of a step, and its
   events, which are changed in place while they are live. Every write moves the event's `rev` and sends a `NOTIFY`.
+- `questions.py` keeps what people ask an agent about a run, and its answers (`mfactory_job_questions`): at most 50 a
+  job, and one open question a conversation. `JobService.ask` checks and keeps one, and a worker answers it.
 - A job keeps the pipe declaration it started with; `pipes.resolve.pipeline_from_declaration` builds it
   again.
 - `inputs.input_text` is what an agent at a step is given: the job's text and the earlier steps' files. A job

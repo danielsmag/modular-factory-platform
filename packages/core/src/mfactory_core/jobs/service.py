@@ -31,19 +31,23 @@ from mfactory_core.jobs.model import (
 )
 from mfactory_core.jobs.picks import offer
 from mfactory_core.jobs.proposals import APPROVE, Proposal, proposed, source_file
+from mfactory_core.jobs.questions import MAX_QUESTION_CHARS, MAX_QUESTIONS, Question, QuestionError, QuestionStore
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, history_to_json
 from mfactory_core.jobs.sub_jobs import ONE_ANSWER, results
 from mfactory_core.jobs.trace import REMOTE_MODEL, Run, TraceEvent
 from mfactory_core.pipes.model import Pipeline, Step
 from mfactory_core.pipes.report import graph_view
 from mfactory_core.pipes.resolve import pipeline_from_declaration
+from mfactory_core.redact import Redactor
 from mfactory_core.users.model import team_holder
 
 
 class JobService:
-    def __init__(self, source: DashboardSource, state: JobStoreState) -> None:
+    def __init__(self, source: DashboardSource, state: JobStoreState, redact: Redactor | None = None) -> None:
+        """``redact`` masks the secrets in a question before it is kept; without it, only what looks like one."""
         self._source: DashboardSource = source
         self._state: JobStoreState = state
+        self._redact: Redactor = redact or Redactor()
 
     @property
     def error(self) -> str | None:
@@ -290,6 +294,62 @@ class JobService:
         """The events of a run (see ``run``) that changed after ``after_rev``."""
         traces = self._state.traces
         return [] if traces is None else traces.events(run_id, after_rev, limit)
+
+    # ---- questions to an agent about its run ----
+
+    @property
+    def _questions(self) -> QuestionStore:
+        if self._state.questions is None:
+            raise JobStoreError(self.error or "questions are not kept")
+        return self._state.questions
+
+    def ask(
+        self, job_id: int, question: str, by: str = "", step: str | None = None, conversation: int | None = None
+    ) -> Question:
+        """Ask the agent of the latest run of ``step`` (of any step when None) about that run. A worker answers.
+
+        With ``conversation`` the question goes on with that one, about the run it began with. ``by`` is the username
+        of who asks. Who may ask is the caller's to check. Raises JobNotFoundError, and QuestionError for a question
+        that cannot be asked. The worker finds what only it can tell: that the agent is gone, or its model has no key.
+        """
+        self.get(job_id)  # raises for a job that is not there
+        text: str = question.strip()
+        if not text:
+            raise QuestionError("a question needs some text")
+        if len(text) > MAX_QUESTION_CHARS:
+            raise QuestionError(f"a question has at most {MAX_QUESTION_CHARS} characters, and this one has {len(text)}")
+        run: Run = self._asked_run(job_id, step, conversation)
+        if run.model.startswith(REMOTE_MODEL):
+            raise QuestionError(f"{run.agent} runs elsewhere: the platform cannot ask it about the step {run.step}")
+        # Two questions at the same moment can go one over the cap, which is only there to bound the cost.
+        if self._questions.count(job_id) >= MAX_QUESTIONS:
+            raise QuestionError(f"job {job_key(job_id)} was asked {MAX_QUESTIONS} questions, the most a job takes")
+        return self._questions.ask(job_id, run.id, by, self._redact(text), conversation)
+
+    def _asked_run(self, job_id: int, step: str | None, conversation: int | None) -> Run:
+        """The run a question is about."""
+        if conversation is None:
+            found: list[Run] = [run for run in self.runs(job_id) if step is None or run.step == step]
+            if not found:
+                where: str = f"the step {step}" if step is not None else "any step"
+                raise QuestionError(f"no agent has run {where} of job {job_key(job_id)}")
+            return found[-1]
+        earlier: list[Question] = self._questions.conversation(conversation)
+        if not earlier or earlier[0].job_id != job_id:
+            raise JobNotFoundError(f"job {job_key(job_id)} has no conversation {conversation}")
+        if earlier[-1].open:
+            raise QuestionError(f"conversation {conversation} already has a question without an answer")
+        run: Run = self.run(job_id, earlier[0].run_id)
+        if step is not None and step != run.step:
+            raise QuestionError(f"conversation {conversation} is about the step {run.step}, not {step}")
+        return run
+
+    def question(self, job_id: int, question_id: int) -> Question:
+        """One of the job's questions, with its answer when it has one."""
+        found: Question | None = self._questions.get(question_id)
+        if found is None or found.job_id != job_id:
+            raise JobNotFoundError(f"job {job_key(job_id)} has no question {question_id}")
+        return found
 
     def pipeline(self, job: Job) -> Pipeline:
         """The pipe the job started with, not the project's pipe as it is now."""
