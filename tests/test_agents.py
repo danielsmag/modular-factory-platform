@@ -1,5 +1,7 @@
 """Agents: defaults and drafts, extends, and mfactory-cli eval, with a fake runner so no model is called."""
 
+import hashlib
+import json
 from collections.abc import Sequence
 from pathlib import Path
 from textwrap import dedent
@@ -181,3 +183,29 @@ def test_the_outcome_is_the_word_on_the_last_line() -> None:
     assert parse_outcome("Looks fine.\n**OUTCOME: PASS**\n", ("PASS", "CHANGES")) == "PASS"
     assert parse_outcome("OUTCOME: PASS\nbut wait, more text", ("PASS",)) is None
     assert parse_outcome("OUTCOME: MAYBE", ("PASS", "CHANGES")) is None
+
+
+def test_a_skills_update_keeps_what_the_user_changed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "platform.toml").write_text("schema = 1\n", encoding="utf-8")
+    env: dict[str, str] = {"MFACTORY_HOME": str(tmp_path)}
+    assert main(["skills", "install", "--home", "--tool", "claude", "--tool", "codex"], env=env) == 0
+    assert "claude mcp add" in capsys.readouterr().out
+    ask, jobs = (tmp_path / ".claude/skills" / name / "SKILL.md" for name in ("mfactory-ask", "mfactory-jobs"))
+    assert (tmp_path / ".agents/skills/mfactory-ask/SKILL.md").read_text() == ask.read_text()
+
+    # The jobs skill as an older release wrote it, and the ask skill as the user edited it.
+    shipped: str = jobs.read_text()
+    jobs.write_text("old")
+    manifest: Path = tmp_path / ".claude/skills/.mfactory-skills.json"
+    written = json.loads(manifest.read_text())
+    written["files"]["mfactory-jobs/SKILL.md"] = hashlib.sha256(b"old").hexdigest()
+    manifest.write_text(json.dumps(written))
+    ask.write_text("mine")
+
+    assert main(["skills", "update", "--home"], env=env) == 1
+    assert "changed by you, kept  mfactory-ask/SKILL.md" in capsys.readouterr().out
+    assert ask.read_text() == "mine" and jobs.read_text() == shipped
+    assert main(["skills", "update", "--home", "--force"], env=env) == 0
+    assert ask.read_text() != "mine"

@@ -31,6 +31,40 @@ it works as a CI step. `agents list` exits 1 while there are problems. `eval --c
 | `MFACTORY_USERNAME`, `MFACTORY_PASSWORD` | The user `deploy` and `eval` sign in as, when the platform has sign-in on (it has by default) |
 | `ANTHROPIC_API_KEY` | none. `eval` and `agents deploy` call the agent's model with it. Export it in your shell: the CLI does not read the home's `.env` |
 
+## Skills for your coding tool
+
+`skills install` teaches Claude Code, Codex and Cursor how to work with the platform
+([ADR 0031](../../docs/adr/0031-skills-kit.md)):
+
+```bash
+mfactory-cli skills install                         # asks which tool you use, and where to install
+mfactory-cli skills install --tool claude --user    # asks nothing. A script has to say both
+mfactory-cli skills install --tool cursor --tool codex --home
+mfactory-cli skills update                          # after upgrading the CLI: every copy, in both places
+```
+
+| `--tool` | Folder |
+| --- | --- |
+| `claude` | `.claude/skills` |
+| `cursor` | `.cursor/skills`. None of its own when `claude` is chosen too: Cursor reads that folder |
+| `codex` | `.agents/skills` |
+
+`--user` puts them in your own folder (`~/.claude/skills`), for you, in every repository. It needs no home. `--home` puts
+them in the home repository: commit them, and the team has them there.
+
+| Skill | For |
+| --- | --- |
+| `mfactory-ask` | questions about projects, pipes, jobs, runs and policies. It only reads |
+| `mfactory-jobs` | starting, following, unblocking and finishing jobs |
+| `mfactory-debug-job` | finding why a job or a step failed |
+
+They use the platform's [MCP server](../mcp/README.md), and `install` prints how to add it to your tool. No token is
+written anywhere.
+
+`update` leaves a file that you changed, names it, and exits 1; `--force` replaces it. A skill you deleted stays deleted
+until the next `install`. `.mfactory-skills.json`, next to the skills, is how it knows: commit it too. `agents list` warns
+when installed skills are from another release than the CLI.
+
 ## The platform
 
 `eval` and `agents deploy` also talk to the running platform.

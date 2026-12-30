@@ -6,6 +6,8 @@
     mfactory-cli eval --changed         only agents with uncommitted changes in their folder
     mfactory-cli eval                   every agent that has cases
     mfactory-cli agents deploy reviewer run its evals, then deploy it if they pass
+    mfactory-cli skills install         teach your coding tool to use the platform
+    mfactory-cli skills update          after upgrading this CLI
 
 ``eval`` and ``agents deploy`` exit 1 when an agent is under its ``pass_rate``, so both work as a CI step.
 ``eval`` posts each report to the running platform when it answers, and ``deploy`` asks the platform to
@@ -35,6 +37,7 @@ from mfactory_agents import (
     EvalRunner,
     missing_keys,
 )
+from mfactory_cli import skills
 from mfactory_cli.changed import changed_agent_names
 from mfactory_cli.platform import (
     DEFAULT_URL,
@@ -50,8 +53,16 @@ from mfactory_cli.platform import (
 from mfactory_cli.render import agent_detail, agents_list, case_lines, report_line
 from mfactory_core.errors import FactoryError
 from mfactory_core.home import find_home
+from mfactory_core.skill_kit import SkillKit, shipped_skills
 
 PROG = "mfactory-cli"
+UserOption = Annotated[
+    bool | None, typer.Option("--user/--home", help="your own folder, for every repository; or the home repository")
+]
+ToolOption = Annotated[
+    list[skills.Tool] | None, typer.Option("--tool", help="your coding tool. Give it again for another one")
+]
+ForceOption = Annotated[bool, typer.Option("--force", help="also replace files that you changed")]
 
 
 def installed_version() -> str:
@@ -208,7 +219,7 @@ def _app(
     """
     app = typer.Typer(
         name=PROG,
-        help="List agents and run their evals.",
+        help="List agents, run their evals, and install the skills for your coding tool.",
         no_args_is_help=True,
         add_completion=False,
         pretty_exceptions_enable=False,  # a FactoryError is reported by `main`; a bug gets Python's plain traceback
@@ -223,10 +234,32 @@ def _app(
         )
         return home, AgentLoader().load(home), platform
 
+    skills_app = typer.Typer(no_args_is_help=True)
+    app.add_typer(skills_app, name="skills", help="install or update the skills that teach a coding tool the platform")
+
+    def kit() -> SkillKit:
+        return SkillKit(installed_version(), shipped_skills())
+
+    @skills_app.command("install", help="write the skills where your coding tool looks. Asks what no option says")
+    def install_skills(user: UserOption = None, tool: ToolOption = None, force: ForceOption = False) -> None:
+        tools: list[skills.Tool] = tool or skills.ask_tools()
+        own: bool = skills.ask_user_level() if user is None else user
+        [root] = skills.roots(own, cwd or Path.cwd(), env)
+        raise typer.Exit(skills.install(kit(), root, tools, force, env))
+
+    @skills_app.command("update", help="bring every installed copy to this release. Exits 1 if it kept your changes")
+    def update_skills(user: UserOption = None, tool: ToolOption = None, force: ForceOption = False) -> None:
+        places: list[Path] = skills.roots(user, cwd or Path.cwd(), env)
+        raise typer.Exit(skills.update(kit(), places, tool or list(skills.Tool), force))
+
     @agents_app.command("list", help="the default agents and the home's, with any problems")
     def list_agents() -> None:
-        _, agents, platform = load()
-        raise typer.Exit(_list(agents, platform))
+        home, agents, platform = load()
+        code: int = _list(agents, platform)
+        warning: str | None = skills.old_kit_warning(kit(), [Path.home(), home], installed_version())
+        if warning:
+            print(f"warning: {warning}", file=sys.stderr)
+        raise typer.Exit(code)
 
     @agents_app.command("show", help="one agent after `extends` is merged: its settings and full prompt")
     def show_agent(name: str) -> None:
