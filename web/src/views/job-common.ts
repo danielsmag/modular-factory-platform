@@ -41,10 +41,10 @@ export const STATUS: Record<Status, Look> = {
 };
 
 /** The status people see. A job that waits for someone is blocked, and so is a running job with a note: it is not
- * moving, and the note says why. */
+ * moving, and the note says why. One an agent elsewhere works on has a note too, and is running. */
 export type Shown = Status | "blocked";
 export function displayStatus(job: Job): Shown {
-  return job.waiting_for || (job.status === "running" && job.note) ? "blocked" : job.status;
+  return job.waiting_for || (job.status === "running" && job.note && !job.with_remote) ? "blocked" : job.status;
 }
 
 /** Why a job is not moving, "" when it is. */

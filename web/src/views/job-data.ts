@@ -45,6 +45,8 @@ export type Job = {
   /** Why a running job is not moving (no agent for the step, no model key, a failed run being retried), or why the
    * job's comment on its GitHub issue could not be written. */
   note: string;
+  /** An agent that runs elsewhere is doing the step now: `note` says how it goes. */
+  with_remote: boolean;
   /** Why the job's Jira ticket did not move with it. The job itself goes on. */
   issue_note: string;
   attempts: number;
@@ -95,7 +97,9 @@ export type Run = {
   visit: number;
   attempt: number;
   agent: string;
+  /** For a remote agent, `a2a:` and the name and version it gave. */
   model: string;
+  remote: boolean;
   worker: string;
   status: RunStatus;
   outcome: string | null;
