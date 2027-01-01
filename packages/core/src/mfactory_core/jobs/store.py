@@ -49,6 +49,7 @@ from mfactory_core.jobs.model import (
     job_key,
     waited_job,
 )
+from mfactory_core.jobs.questions import PostgresQuestionStore, QuestionStore
 from mfactory_core.jobs.sub_jobs import ends_wait, results
 from mfactory_core.jobs.trace import PostgresTraceStore, TraceStore
 from mfactory_core.usage import TokenUsage
@@ -247,13 +248,15 @@ class JobStoreState:
     error: str | None = None
     traces: TraceStore | None = None
     """What the agents did in each step. Set with the store: both live in the same database."""
+    questions: QuestionStore | None = None
+    """What people asked the agents about their runs. Set with the store, too."""
 
 
 def job_store_state(env: Mapping[str, str]) -> JobStoreState:
     url: str | None = env.get(DATABASE_ENV)
     if not url:
         return JobStoreState(None, f"jobs need the platform database: set {DATABASE_ENV}")
-    return JobStoreState(PostgresJobStore(url), traces=PostgresTraceStore(url))
+    return JobStoreState(PostgresJobStore(url), traces=PostgresTraceStore(url), questions=PostgresQuestionStore(url))
 
 
 def history_to_json(history: Sequence[HistoryEntry]) -> list[dict[str, Any]]:

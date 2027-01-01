@@ -34,8 +34,8 @@ from mfactory_agents.mcp_tools import ToolsUnavailableError
 from mfactory_agents.model import AgentError, AgentSpec
 from mfactory_agents.policies import Decision, PolicyError, PolicySet, RunScope, ToolGuard
 from mfactory_agents.runner import AgentResult, AgentTool, RunListener, parse_outcome
-from mfactory_agents.snapshot import agent_from_deployment
-from mfactory_agents.store import AgentStore, Deployment
+from mfactory_agents.snapshot import running_agent
+from mfactory_agents.store import AgentStore
 from mfactory_connections import ConnectionsError, ConnectionsState, ModelKeys, advice, needs_key
 from mfactory_core.errors import FactoryError
 from mfactory_core.jobs import (
@@ -544,11 +544,7 @@ class Worker:
         return f"cannot work on the project's files: {problem}" if problem else None
 
     def _find(self, name: str) -> AgentSpec | None:
-        """The latest deployment of ``name``, else the default agent of that name, else None. Never a draft."""
-        deployed: list[Deployment] = self._deployments.deployments(name)
-        if deployed:
-            return agent_from_deployment(deployed[0], self._snapshots)
-        return self._loader.load(None).agents.get(name)
+        return running_agent(name, self._deployments, self._loader, self._snapshots)
 
     def _park(self, job: Job, note: str) -> None:
         """The step cannot run yet. Wait with the reason shown, and do not count it as an attempt."""
