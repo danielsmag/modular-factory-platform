@@ -10,7 +10,7 @@ from mfactory_core.jobs.engine import (
     pr_closed,
     start,
 )
-from mfactory_core.jobs.inputs import input_text, latest_files
+from mfactory_core.jobs.inputs import fenced, input_text, latest_files
 from mfactory_core.jobs.model import (
     JOBS_STEP,
     SUB_JOBS,
@@ -30,6 +30,15 @@ from mfactory_core.jobs.model import (
     Ticket,
     job_holder,
     waited_job,
+)
+from mfactory_core.jobs.questions import (
+    MAX_QUESTION_CHARS,
+    MAX_QUESTIONS,
+    PostgresQuestionStore,
+    Question,
+    QuestionError,
+    QuestionStatus,
+    QuestionStore,
 )
 from mfactory_core.jobs.service import JobService
 from mfactory_core.jobs.store import JobStore, JobStoreError, JobStoreState, PostgresJobStore, job_store_state
@@ -56,6 +65,8 @@ __all__ = [
     "CHANNEL",
     "EventKind",
     "MAX_EVENTS",
+    "MAX_QUESTIONS",
+    "MAX_QUESTION_CHARS",
     "MAX_TEXT_CHARS",
     "MAX_TOOL_OUTPUT_CHARS",
     "MERGED_BY_HAND",
@@ -81,7 +92,12 @@ __all__ = [
     "Outgoing",
     "PostgresJobStore",
     "REMOTE_MODEL",
+    "PostgresQuestionStore",
     "PostgresTraceStore",
+    "Question",
+    "QuestionError",
+    "QuestionStatus",
+    "QuestionStore",
     "Run",
     "RunStatus",
     "RunClosedError",
@@ -92,6 +108,7 @@ __all__ = [
     "by_a_person",
     "clip",
     "escalate",
+    "fenced",
     "input_text",
     "job_holder",
     "job_store_state",

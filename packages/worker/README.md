@@ -46,6 +46,16 @@ It needs `MFACTORY_DATABASE_URL`, a model key for the default agents, and the ho
 projects, the connections and `platform.toml`). It is in the platform image, where LangGraph is installed; nothing else
 there imports it.
 
+## Questions about a run
+
+Someone may ask a job's agent about a run (`JobService.ask`, kept in `mfactory_job_questions`). The worker answers on a
+second thread (`answers.py`), so a question does not wait for a long build. It starts the agent again for that one
+answer, with its prompt and model as they were when the run started, what the step was given, the run's trace and the
+earlier questions of the conversation. The run has no tools, workspace or connections. The agent does not remember: it
+reads the record and explains it. The answer is not a file of the job and no step reads it, and its tokens and cost are
+kept on the question, not on the job. A question is tried once: one that fails, or that a stopped worker held for 10
+minutes, is `failed` with the reason.
+
 ## An agent that uses other systems
 
 For an agent with `connections` in its `agent.yaml`, the worker opens each one's MCP server for the run

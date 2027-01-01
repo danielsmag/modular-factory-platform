@@ -30,6 +30,7 @@ from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
 from mfactory_core.projects.loader import FOLDER, ProjectLoader
 from mfactory_core.users import UserStore, user_store_state
 from mfactory_worker.agent_connections import AgentConnections
+from mfactory_worker.answers import Answerer
 from mfactory_worker.jobs_step import JobsStep
 from mfactory_worker.otel import OtelExport, otel_export
 from mfactory_worker.remote_step import RemoteStep
@@ -96,7 +97,7 @@ def main() -> int:
         public_url=settings.issues.public_url,
     )
     agent_connections = AgentConnections(find_connection, subscriptions, github.is_private, store)
-    assert jobs.traces is not None  # set with the store
+    assert jobs.traces is not None and jobs.questions is not None  # set with the store
     remote_step = RemoteStep(
         SdkA2AClient(), find_connection, subscriptions, jobs.traces, agent_connections.mark, lambda: datetime.now(UTC)
     )
@@ -135,11 +136,31 @@ def main() -> int:
                 project_team=lambda project: subscriptions.get(project).team,
                 remote_step=remote_step,
             )
+            answerer = Answerer(
+                name,
+                jobs.questions,
+                store,
+                jobs.traces,
+                agents,
+                AgentLoader(),
+                LangGraphRunner(keys=model_key),
+                os.environ,
+                Path(snapshots) / "answers",
+                keys,
+                named.for_project,
+                PriceBook(settings.prices),
+            )
+            answering = threading.Thread(target=answerer.run_forever, args=(stop,), name="answers")
             log = logging.getLogger("mfactory.worker")
             log.info("%s is waiting for jobs", name)
             if sandbox is None:
                 log.warning("%s is not set: agents that work on a project's files will wait", SANDBOX_TOKEN_ENV)
-            worker.run_forever(stop)
+            answering.start()
+            try:
+                worker.run_forever(stop)
+            finally:  # also when the loop failed: the process must end, and the snapshots are still in use
+                stop.set()
+                answering.join()
     except FactoryError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
