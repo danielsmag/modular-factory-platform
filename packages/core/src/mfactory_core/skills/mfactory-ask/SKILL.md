@@ -6,7 +6,7 @@ description: Answer questions about the mfactory platform from its MCP tools - i
 # Ask the platform
 
 Answer from the mfactory MCP tools, never from memory or a guess. Use only tools that read: never `create_job`,
-`report_outcome` or `create_desk` here. To act on a job, use the `mfactory-jobs` skill.
+`report_outcome`, `create_desk` or `ask_agent` here. To act on a job, use the `mfactory-jobs` skill.
 
 ## 1. Check the connection
 
@@ -31,6 +31,7 @@ themselves: do not ask them to paste the token in the chat.
 | What did a step write, such as the spec? | `job_status` for the file names, then `read_job_file` |
 | What did the agent do? What did it cost? | `list_runs`, then `read_run` for one run |
 | Why did it fail? | the `mfactory-debug-job` skill |
+| The user wants to ask the agent itself | the `mfactory-debug-job` skill, "Ask the agent" |
 | What may agents not do? | `list_policies` |
 | Which systems are connected? | `list_connections`. It never gives their values |
 | Who shares these jobs? | `list_desks` |

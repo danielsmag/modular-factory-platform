@@ -5,7 +5,7 @@ description: Find out why an mfactory job (named like MF-57) or one of its steps
 
 # Find why a job failed
 
-This skill reads and explains. It changes nothing on the platform.
+This skill reads and explains. It changes no job.
 
 If there are no mfactory tools, follow "Check the connection" in the `mfactory-ask` skill.
 
@@ -50,6 +50,15 @@ retention, only the run's own error and the job's files remain: say so.
 A job that is `running` but does not move, with no run in progress: its step has no deployed agent, or no worker is up.
 The tools cannot tell these apart. Say so, and suggest `mfactory-cli agents list` in the home repository, and a look at the
 worker's log.
+
+## Ask the agent
+
+`ask_agent` starts the step's agent again to answer a question about its run. It spends model tokens, so use it only when
+the user wants to ask the agent, and only after `read_run`. Give `step`, and `conversation` from the answer to go on. When
+the `status` is `waiting` or `working`, call `read_answer` after a while instead of asking again.
+
+The agent does not remember. It reads the record of its run, so "what did you try" gets a good answer and "why" gets a
+reading of the record.
 
 ## 5. Answer
 
