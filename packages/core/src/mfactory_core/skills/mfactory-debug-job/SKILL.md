@@ -23,7 +23,9 @@ the project's pipe may have changed since.
 
 - The same error each time: a cause that a new try will not fix.
 - Different errors, or one that passed later: something that comes and goes, such as a network or a rate limit.
-- No run at all: no agent took the step. See "Stuck" below.
+- No run at all: nothing took the step. See "Stuck" below.
+
+A failed run is tried again, three times in all. Then the job goes to the pipe's `escalate_to`, with the error as the reason.
 
 ## 3. What happened in it
 
@@ -47,9 +49,15 @@ retention, only the run's own error and the job's files remain: say so.
 
 ## Stuck
 
-A job that is `running` but does not move, with no run in progress: its step has no deployed agent, or no worker is up.
-The tools cannot tell these apart. Say so, and suggest `mfactory-cli agents list` in the home repository, and a look at the
-worker's log.
+A job that is `running` but does not move, with no run in progress. Read its `note`, where the worker writes why it cannot
+run the step: no agent of that name, no key for the model, no sandbox, or a connection that is missing. It looks again
+every 5 minutes, so the job goes on by itself once that is fixed.
+
+With no note and nobody `working` on it, perhaps no worker is up, or all are busy: compare `list_jobs(status="running")`, and
+suggest `docker compose ps` and the worker's log in the home repository.
+
+A job that is `waiting` is not stuck: a person has to answer. `checks`, `merge` and `verify` steps wait for one too, as the
+platform does not run them yet.
 
 ## Ask the agent
 
