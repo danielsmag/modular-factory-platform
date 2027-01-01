@@ -48,7 +48,7 @@ there imports it.
 
 ## Questions about a run
 
-Someone may ask a job's agent about a run (`JobService.ask`, kept in `mfactory_job_questions`). The worker answers on a
+Someone may ask a job's agent about a run (the MCP tool `ask_agent`, [ADR 0032](../../docs/adr/0032-ask-a-jobs-agent.md); kept in `mfactory_job_questions`). The worker answers on a
 second thread (`answers.py`), so a question does not wait for a long build. It starts the agent again for that one
 answer, with its prompt and model as they were when the run started, what the step was given, the run's trace and the
 earlier questions of the conversation. The run has no tools, workspace or connections. The agent does not remember: it
