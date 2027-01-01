@@ -78,17 +78,17 @@ class Answerer:
         prices: PriceBook | None = None,
         poll_seconds: float = 2.0,
     ) -> None:
-        self._name = name
-        self._questions = questions
-        self._jobs = jobs
-        self._traces = traces
-        self._deployments = deployments
-        self._loader = loader
-        self._runner = runner
-        self._env = env
-        self._snapshots = snapshots
-        self._keys = keys
-        self._project_key = project_key
+        self._name: str = name
+        self._questions: QuestionStore = questions
+        self._jobs: JobStore = jobs
+        self._traces: TraceStore = traces
+        self._deployments: AgentStore = deployments
+        self._loader: AgentLoader = loader
+        self._runner: AgentRunner = runner
+        self._env: Mapping[str, str] = env
+        self._snapshots: Path = snapshots
+        self._keys: ModelKeys = keys
+        self._project_key: Callable[[str, str], str | None] = project_key
         self._prices: PriceBook = prices or PriceBook()
         self._poll_seconds = poll_seconds
 
