@@ -37,6 +37,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q -n auto"
+filterwarnings = ["ignore:Legacy A2A tracing:DeprecationWarning"]  # a2a-sdk, at import: we use none of it
 
 [tool.ruff]
 line-length = 120

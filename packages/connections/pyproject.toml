@@ -9,7 +9,16 @@ description = "The mfactory platform's connections: typed credentials kept encry
 requires-python = ">=3.15"
 license = "GPL-3.0-only"
 # Outside core because encryption needs `cryptography`. Each secrets manager's SDK is an optional extra.
-dependencies = ["mfactory-core", "mfactory-sdk", "cryptography>=44", "mcp>=2.3", "psycopg[binary]>=3.2"]
+# `a2a-sdk` calls remote agents (a2a.py), over httpx.
+dependencies = [
+    "mfactory-core",
+    "mfactory-sdk",
+    "a2a-sdk>=1.4.1",
+    "cryptography>=44",
+    "httpx>=0.29",
+    "mcp>=2.3",
+    "psycopg[binary]>=3.2",
+]
 
 [project.optional-dependencies]
 aws = ["boto3>=1.35"]

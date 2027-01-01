@@ -21,6 +21,8 @@ PROVIDER_KEYS: Final[Mapping[str, str]] = {"anthropic": "ANTHROPIC_API_KEY", "op
 MAX_NAME_CHARS: Final = 64
 """The longest tool name every model provider takes."""
 
+REMOTE_PREFIX: Final = "a2a"
+
 _OUTCOME_LINE: Final = re.compile(r"^OUTCOME:\s*([A-Z][A-Z0-9-]*)$")
 
 
@@ -144,6 +146,11 @@ def tool_name(conn_id: str, name: str) -> str:
     if len(full) <= MAX_NAME_CHARS:
         return full
     return f"{full[: MAX_NAME_CHARS - 9]}_{hashlib.sha256(full.encode()).hexdigest()[:8]}"
+
+
+def remote_tool(conn_id: str) -> str:
+    """What the policies call giving work to the remote agent of an ``a2a`` connection: ``a2a__ciso_agent``."""
+    return tool_name(REMOTE_PREFIX, conn_id)
 
 
 def system_prompt(agent: AgentSpec) -> str:

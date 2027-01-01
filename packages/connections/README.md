@@ -9,12 +9,13 @@ Status: started. Managed from the CLI, or in the web under Settings → Connecti
 | Folder | What it holds |
 | --- | --- |
 | `base.py` | `Connection`, the base class: fields, which are secret, masking, `test()`. |
-| `types/` | One subclass per type: `github`, `github_app`, `http`, `jira`, `anthropic`, `llm`, `mcp`, `slack`. |
+| `types/` | One subclass per type: `github`, `github_app`, `http`, `jira`, `anthropic`, `llm`, `mcp`, `slack`, `a2a`. |
 | `stores/base.py` | `ConnectionStore`, the base class for where connections are kept. |
 | `stores/` | `env` (read-only), `postgres` (encrypted with Fernet), `aws` (Secrets Manager). |
 | `service.py` | `Connections`: lookup across stores in order, save, delete, test. |
 | `github_app.py` | `GitHubAppTokens`: signs in as a GitHub App and keeps an installation token per repository owner. |
 | `github_token.py` | `GitHubConnectionTokens`: the token for a repository from `github_default`, whichever type it is. |
+| `a2a.py` | `A2AClient`: the calls to an agent that runs elsewhere, on `a2a-sdk`. |
 | `model_keys.py` | `ModelKeys`: the API key for an agent's model: its `key` connection, else `<provider>_default`, else the environment. |
 
 The `llm` type (`provider`, `api_key`, `base_url`) covers OpenAI and any OpenAI-compatible endpoint: a gateway, or a local
@@ -71,6 +72,9 @@ edit that leaves a secret empty sends `***`, which keeps the stored value. Write
 connection is its MCP server: its URL, a token sent as a bearer token, and any extra headers. An agent
 that names it in `agent.yaml` may use its tools ([packages/agents](../agents/README.md#using-other-systems)). Test signs
 in and lists them, saying which are read-only.
+
+An `a2a` connection is an agent that runs elsewhere: its URL, a token and any extra headers. It is not a tool: an agent's
+folder names it with `a2a` ([packages/agents](../agents/README.md#an-agent-that-runs-elsewhere)). Test reads its card.
 
 ## In your code
 

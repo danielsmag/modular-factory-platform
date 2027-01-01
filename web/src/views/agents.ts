@@ -65,7 +65,13 @@ function problemPill(): HTMLElement {
 
 function kindChip(agent: Agent): HTMLElement {
   if (agent.kind === "extends") return el("span", { class: "chip kind" }, "Extends ", el("span", { class: "mono", text: agent.extends ?? "" }));
-  return el("span", { class: "chip kind", text: agent.kind === "default" ? "Default" : "Custom" });
+  return el("span", { class: "chip kind", text: agent.kind === "default" ? "Default" : agent.kind === "remote" ? "Remote" : "Custom" });
+}
+
+/** The agent's model, or for a remote agent the connection it is reached by. */
+function runsOn(agent: Agent): HTMLElement {
+  if (!agent.a2a) return modelCell(agent.model);
+  return el("span", { title: "Runs elsewhere. The platform reaches it over A2A, with this connection." }, el("span", { class: "dim", text: "via " }), el("span", { class: "mono", text: agent.a2a }));
 }
 
 /** "claude-sonnet-5-5" for "anthropic:claude-sonnet-5-5"; the full text is the tooltip. */
@@ -137,7 +143,7 @@ function rowMatches(row: Row, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   const a = row.agent;
-  return [row.name, a?.description, a?.model, a?.kind, a?.extends, a ? STATUS[a.status].text : "problem"].some((t) => (t ?? "").toLowerCase().includes(q));
+  return [row.name, a?.description, a?.model, a?.a2a, a?.kind, a?.extends, a ? STATUS[a.status].text : "problem"].some((t) => (t ?? "").toLowerCase().includes(q));
 }
 
 function startHere(): HTMLElement {
@@ -185,7 +191,7 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
         el("a", { class: "mono pname", href: agentHref(row.name), text: row.name }),
         el("div", { class: agent ? "dim" : "mono bad-text", text: agent ? agent.description || "No description" : shortProblem(row.problems[0] ?? "Not loaded.", row.name) })),
       el("td", {}, agent ? kindChip(agent) : el("span", { class: "dim", text: "-" })),
-      el("td", {}, agent ? modelCell(agent.model) : el("span", { class: "dim", text: "-" })),
+      el("td", {}, agent ? runsOn(agent) : el("span", { class: "dim", text: "-" })),
       el("td", { class: "mono", text: agent ? String(agent.tools.length) : "-" }),
       el("td", {}, agent ? statusPill(agent) : problemPill()),
       el("td", {}, agent ? resultCell(agent.last_eval) : el("span", { class: "dim", text: "-" })),
@@ -238,7 +244,7 @@ function deployBox(agent: AgentDetail): HTMLElement {
   const busy = data.deployState(agent.name)?.state === "deploying";
   const reason = agent.store_error ? "Deploying needs the platform database." : agent.status === "live" ? `Deployed as v${agent.deployed?.version ?? "?"}: nothing has changed.` : "";
   const run = currentRun(agent);
-  const hint = reason ? "" : !run ? "No eval run of this version yet." : run.ok ? `Goes with eval run #${run.id}, which passed ${run.passed}/${run.total}.` : `Eval run #${run.id} failed (${run.passed}/${run.total}): you will be asked to confirm.`;
+  const hint = reason || agent.a2a ? "" : !run ? "No eval run of this version yet." : run.ok ? `Goes with eval run #${run.id}, which passed ${run.passed}/${run.total}.` : `Eval run #${run.id} failed (${run.passed}/${run.total}): you will be asked to confirm.`;
   return el("div", { class: "deploy-box" },
     el("button", { type: "button", class: "btn primary", disabled: busy || reason !== "", "data-focus": "deploy", onclick: () => deploy(agent), text: busy ? "Deploying…" : "Deploy" }),
     reason || hint ? el("span", { class: "dim deploy-why", text: reason || hint }) : null);
@@ -261,18 +267,22 @@ function overviewTab(agent: AgentDetail, appVersion: string): HTMLElement[] {
     el("div", { class: "panel" },
       el("h2", { text: "Settings" }),
       el("dl", { class: "kv agent-kv" },
-        kv("Model", modelCell(agent.model)),
+        kv(agent.a2a ? "Runs elsewhere" : "Model", runsOn(agent)),
         kv("Outcomes", agent.outcomes.length ? el("span", { class: "chips" }, chips(agent.outcomes)) : none("none: the answer is free text")),
+        ...(agent.a2a ? kv("Waits for", `${agent.timeout_minutes ?? 60} minutes, for one answer`) : [
         kv("Tools", agent.tools.length ? el("span", { class: "chips" }, chips(agent.tools)) : none("none")),
         kv("Connections", Object.keys(agent.connections).length
           ? el("span", { class: "chips" }, chips(Object.entries(agent.connections).map(([id, use]) => `${id}: ${use === "read" ? "read" : use.join(", ")}`)))
           : none("none")),
         kv("Max steps", String(agent.max_steps)),
         kv("Extends", agent.extends ? el("span", {}, el("span", { class: "mono", text: agent.extends }), el("span", { class: "dim", text: " (a default agent)" })) : none("nothing")),
+        ].flat()),
         kv("Folder", el("span", { class: "mono", text: agent.source === "built-in" ? "built in to the app" : agent.source })),
         kv("Content hash", el("span", { class: "mono", title: agent.content_hash, text: shortHash(agent.content_hash) })),
-        kv("Eval cases", `${agent.case_count}, passing at ${percent(agent.required_rate)}`),
-        kv("Last eval", resultCell(agent.last_eval)),
+        ...(agent.a2a ? [] : [
+          ...kv("Eval cases", `${agent.case_count}, passing at ${percent(agent.required_rate)}`),
+          ...kv("Last eval", resultCell(agent.last_eval)),
+        ]),
         kv("Deployed", agent.kind === "default" ? el("span", { class: "mono", text: `app ${versionLabel(appVersion)}, always live` }) : agent.deployed
           ? el("span", { title: when(agent.deployed.deployed_at) }, el("span", { class: "mono", text: `v${agent.deployed.version}` }), el("span", { class: "dim", text: `, ${ago(agent.deployed.deployed_at)}` }))
           : none("not yet")))),
@@ -281,9 +291,29 @@ function overviewTab(agent: AgentDetail, appVersion: string): HTMLElement[] {
         el("p", { class: "sub" }, "It ships with the app and changes only with a release. To change it for this home, make ", el("code", { text: `agents/${agent.name}/` }),
           " with ", el("code", { text: `extends: ${agent.name}` }), ", and add to its prompt and tools."))
       : el("div", { class: "panel" }, el("h3", { text: "From the command line" }),
-        el("p", { class: "sub" }, "Run the eval cases after a change, then deploy:"),
-        el("pre", { class: "cli-lines" }, `mfactory-cli eval ${agent.name}\nmfactory-cli agents deploy ${agent.name}`)),
+        el("p", { class: "sub" }, agent.a2a ? "Deploy after a change here. A change of the agent itself needs nothing:" : "Run the eval cases after a change, then deploy:"),
+        el("pre", { class: "cli-lines" }, `${agent.a2a ? "" : `mfactory-cli eval ${agent.name}\n`}mfactory-cli agents deploy ${agent.name}`)),
   ];
+}
+
+/** Who answers at a remote agent's connection, as its own card says. */
+function cardPanel(agent: AgentDetail): HTMLElement | null {
+  if (!agent.a2a) return null;
+  const slot = data.remoteCard(agent.name);
+  const row = (key: string, value: Node | string): HTMLElement[] => [el("dt", { text: key }), el("dd", {}, value)];
+  const body = slot.state === "loading" ? el("p", { class: "dim", text: "Loading…" })
+    : slot.state === "failed" ? el("p", { class: "error", text: `Could not load its card: ${slot.message}` })
+      : slot.data.error !== null ? el("p", { class: "error wrap", text: sentence(slot.data.error) })
+        : el("dl", { class: "kv agent-kv" },
+          row("Name", slot.data.name),
+          row("Version", el("span", { class: "mono", text: slot.data.version || "none" })),
+          row("Address", el("span", { class: "mono wrap", text: slot.data.url })),
+          row("Speaks", el("span", { class: "mono", text: `A2A, ${slot.data.speaks}` })),
+          row("Skills", slot.data.skills.length ? el("span", { class: "chips" }, slot.data.skills.map((s) => el("span", { class: "chip", text: s }))) : el("span", { class: "dim", text: "none" })));
+  return el("div", { class: "panel" },
+    el("div", { class: "head" }, el("h2", { text: "Its card" }),
+      slot.state === "ready" ? el("span", { class: "dim", title: when(slot.data.read_at), text: `read ${ago(slot.data.read_at)}` }) : null),
+    body);
 }
 
 const VERDICT: Record<AgentPolicies["tools"][number]["status"], string> = {
@@ -449,11 +479,13 @@ function agentPage(route: Extract<AgentRoute, { kind: "agent" }>, listing: Slot<
       },
     }, label, count === null ? null : el("span", { class: "tab-count", text: String(count) }));
   };
-  const body = route.tab === "prompt" ? promptTab(agent, options.rerender)
+  const remote = agent.a2a !== null; // it has no prompt and no evals here
+  const body = remote && (route.tab === "prompt" || route.tab === "evals") ? [notice("This agent runs elsewhere, so its prompt and its evals are not here.")]
+    : route.tab === "prompt" ? promptTab(agent, options.rerender)
     : route.tab === "code" ? [codeTab(agent, route, options.rerender)]
       : route.tab === "evals" ? evalsTab(agent)
         : route.tab === "deployments" ? [deploymentsTab(agent, appVersion)]
-          : [...overviewTab(agent, appVersion), policiesPanel(agent.name)].filter((node) => node !== null);
+          : [...overviewTab(agent, appVersion), cardPanel(agent), policiesPanel(agent.name)].filter((node) => node !== null);
   return [
     crumbs,
     el("div", { class: "head agent-head" },
@@ -463,8 +495,8 @@ function agentPage(route: Extract<AgentRoute, { kind: "agent" }>, listing: Slot<
     deployNotice(agent.name),
     agent.store_error ? el("p", { class: "stale", text: `The platform database is not available: ${agent.store_error}` }) : null,
     el("div", { class: "tabs jobtabs", role: "tablist", "aria-label": "Agent" },
-      tab("overview", "Overview", null), tab("prompt", "Prompt", null), tab("code", "Code", null),
-      tab("evals", "Evals", agent.runs.length), tab("deployments", "Deployments", agent.kind === "default" ? null : agent.deployments.length)),
+      tab("overview", "Overview", null), remote ? null : tab("prompt", "Prompt", null), tab("code", "Code", null),
+      remote ? null : tab("evals", "Evals", agent.runs.length), tab("deployments", "Deployments", agent.kind === "default" ? null : agent.deployments.length)),
     el("div", { class: "agent-body", role: "tabpanel" }, ...body),
   ].filter((node) => node !== null);
 }

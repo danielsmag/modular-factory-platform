@@ -7,6 +7,7 @@ import socket
 import sys
 import tempfile
 import threading
+from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType
 
@@ -16,6 +17,7 @@ from mfactory_agents.langgraph_runner import LangGraphRunner
 from mfactory_agents.policies import load_policies
 from mfactory_agents.store import AgentStore, agent_store_state
 from mfactory_connections import GitHubConnectionTokens, ModelKey, ModelKeys, SdkConnections, connections_state
+from mfactory_connections.a2a import SdkA2AClient
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import HttpGitHubClient
 from mfactory_core.home import PlatformSettings, find_home, load_platform_settings
@@ -30,6 +32,7 @@ from mfactory_core.users import UserStore, user_store_state
 from mfactory_worker.agent_connections import AgentConnections
 from mfactory_worker.jobs_step import JobsStep
 from mfactory_worker.otel import OtelExport, otel_export
+from mfactory_worker.remote_step import RemoteStep
 from mfactory_worker.sandbox_client import SandboxClient
 from mfactory_worker.worker import Worker
 from mfactory_worker.workspace_runs import HomeSubscriptions, WorkspaceRuns
@@ -92,6 +95,11 @@ def main() -> int:
         workspace_hours=settings.sandbox.workspace_hours,
         public_url=settings.issues.public_url,
     )
+    agent_connections = AgentConnections(find_connection, subscriptions, github.is_private, store)
+    assert jobs.traces is not None  # set with the store
+    remote_step = RemoteStep(
+        SdkA2AClient(), find_connection, subscriptions, jobs.traces, agent_connections.mark, lambda: datetime.now(UTC)
+    )
     export: OtelExport | None = otel_export(os.environ, content=settings.trace.otlp_content)
     stop = threading.Event()
 
@@ -121,10 +129,11 @@ def main() -> int:
                 prices=PriceBook(settings.prices),
                 export=export,
                 jobs_step=jobs_step,
-                connections=AgentConnections(find_connection, subscriptions, github.is_private, store),
+                connections=agent_connections,
                 directory=None if users is None else lambda: directory(home, projects, users),
                 policies=lambda: load_policies(home, settings.policies.mode),
                 project_team=lambda project: subscriptions.get(project).team,
+                remote_step=remote_step,
             )
             log = logging.getLogger("mfactory.worker")
             log.info("%s is waiting for jobs", name)

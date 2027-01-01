@@ -9,7 +9,8 @@ const API = "/api/v1";
 const enc = encodeURIComponent;
 
 export type Status = "live" | "changed" | "not-deployed";
-export type Kind = "default" | "extends" | "custom";
+/** `remote`: it runs elsewhere, and the platform asks it over A2A. */
+export type Kind = "default" | "extends" | "custom" | "remote";
 export type Deployment = { id: number; name: string; version: number; content_hash: string; eval_run_id: number | null; deployed_at: string };
 export type RunSummary = {
   id: number;
@@ -30,11 +31,14 @@ export type Agent = {
   kind: Kind;
   description: string;
   extends: string | null;
+  /** Empty for a remote agent. */
   model: string;
+  /** The connection a remote agent is reached by, or null. */
+  a2a: string | null;
   /** The connection agent.yaml names with `key:`, or null. */
   key: string | null;
   /** The connection the model's key comes from: `key`, else `<provider>_default`. */
-  key_connection: string;
+  key_connection: string | null;
   /** The variable the worker falls back to when that connection is missing; null when the provider needs no key. */
   key_env: string | null;
   base_prompt: string;
@@ -44,6 +48,7 @@ export type Agent = {
   /** By connection id: every read-only tool, or the tools named. */
   connections: Record<string, "read" | string[]>;
   max_steps: number;
+  timeout_minutes: number | null;
   source: string;
   content_hash: string;
   status: Status;
@@ -109,6 +114,9 @@ export const beginDraw = slots.beginDraw;
 
 export const listing = (): Slot<Listing> => slots.ask<Listing>("listing", `${API}/agents`);
 export const detail = (name: string): Slot<AgentDetail> => slots.ask<AgentDetail>(`agent:${name}`, `${API}/agents/${enc(name)}`);
+/** What a remote agent's card says, read by the platform at most every few minutes; or in `error` why it could not be. */
+export type RemoteCard = { read_at: string; error: string } | { read_at: string; error: null; name: string; version: string; url: string; speaks: string; skills: string[] };
+export const remoteCard = (name: string): Slot<RemoteCard> => slots.ask<RemoteCard>(`card:${name}`, `${API}/agents/${enc(name)}/card`);
 export const policies = (): Slot<Policies> => slots.ask<Policies>("policies", `${API}/policies`);
 export const agentPolicies = (name: string): Slot<AgentPolicies> => slots.ask<AgentPolicies>(`policies:${name}`, `${API}/policies/agents/${enc(name)}`);
 export const runs = (): Slot<RunsListing> => slots.ask<RunsListing>("runs", `${API}/evals?limit=200`);

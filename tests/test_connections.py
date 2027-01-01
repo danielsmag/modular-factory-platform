@@ -3,8 +3,10 @@
 import base64
 import json
 import os
+import threading
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, ClassVar, Self
 
@@ -217,7 +219,7 @@ def test_the_connections_schema_is_an_alembic_revision() -> None:
 
     script: ScriptDirectory = ScriptDirectory(script_location())
     head: str | None = script.get_current_head()
-    assert head == "0021"
+    assert head == "0022"
     revision = script.get_revision("0001")
     assert revision is not None and "mfactory_connections" in Path(revision.path).read_text()
     assert sqlalchemy_url("postgresql://mfactory:secret@127.0.0.1:5432/mfactory") == (
@@ -257,3 +259,34 @@ def test_user_code_reads_a_connection_from_the_environment_or_the_platform(monke
             UserConnection.get("missing")
     finally:
         use_resolver(None)
+
+
+def test_a_remote_agents_connection_reads_its_card_and_refuses_one_that_calls_another_host() -> None:
+    interface = {"url": "", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}
+    skills = [{"id": "review", "name": "Review", "description": "Reviews a change.", "tags": []}]
+    card = {"name": "Security Reviewer", "version": "2.1", "supportedInterfaces": [interface], "skills": skills}
+    asked: list[tuple[str, str | None]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            asked.append((self.path, self.headers["Authorization"]))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(card).encode())
+
+        def log_message(self, *args: object) -> None: ...
+
+    service = Connections({"memory": MemoryStore()}, default="memory")
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url: str = f"http://127.0.0.1:{server.server_port}"
+        service.save(Connection.from_record("ciso", {"conn_type": "a2a", "values": {"url": url, "token": "t0ken"}}))
+
+        interface["url"] = f"{url}/rpc"
+        assert service.test("ciso").message == "Security Reviewer 2.1 · JSONRPC 1.0 · 1 skill"
+        assert asked == [("/.well-known/agent-card.json", "Bearer t0ken")]
+
+        interface["url"] = "https://elsewhere.example.com/rpc"
+        refused = service.test("ciso")
+        assert not refused.ok and "https://elsewhere.example.com/rpc" in refused.message
+        server.shutdown()

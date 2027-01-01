@@ -27,6 +27,9 @@ JOBS_STEP: Final = "jobs"
 """The type of a step that opens sub jobs. A worker does it, with no agent."""
 
 
+REMOTE_NOTE: Final = "waiting for the remote agent "
+"""What a job's ``note`` starts with while an agent that runs elsewhere works on its step: the job is not stuck."""
+
 JOB_KEY_PREFIX: Final = "MF-"
 """What every job's key starts with. The web app's ``job-route.ts`` reads it too."""
 

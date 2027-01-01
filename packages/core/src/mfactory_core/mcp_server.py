@@ -5,12 +5,11 @@ nothing more to fill in. It is read by the connection's Test button, by ``mfacto
 """
 
 import base64
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Final
-from urllib.parse import SplitResult, urlsplit
 
+from mfactory_core.endpoint import Endpoint, EndpointError, endpoint
 from mfactory_core.errors import FactoryError
 
 CONN_TYPE: Final = "mcp"
@@ -82,31 +81,8 @@ def jira_server(name: str, values: Mapping[str, str]) -> McpServer:
 
 def mcp_server(name: str, values: Mapping[str, str]) -> McpServer:
     """The server of an ``mcp`` connection's ``values`` (``url``, ``token``, ``headers``). Raises McpServerError."""
-    url: str = values.get("url", "").strip()
-    _check_url(name, url)
-    headers: dict[str, str] = {}
-    if values.get("token"):
-        headers["Authorization"] = f"Bearer {values['token']}"
-    if values.get("headers"):
-        try:
-            extra: object = json.loads(values["headers"])
-        except json.JSONDecodeError as e:
-            raise McpServerError(f"{name}: headers is not JSON: {e}") from None
-        if not isinstance(extra, dict):
-            raise McpServerError(f"{name}: headers must be a JSON object")
-        headers |= {str(key): str(value) for key, value in extra.items()}
-    # Each header whole, and without the ``Bearer`` or ``Basic`` before it.
-    secrets = tuple(part for value in headers.values() for part in (value, value.rpartition(" ")[2]))
-    return McpServer(name, url, headers, secrets)
-
-
-def _check_url(name: str, url: str) -> None:
-    """HTTPS, as the token goes with every request. Plain HTTP only on this machine or the compose network."""
     try:
-        parts: SplitResult = urlsplit(url)
-        host: str = parts.hostname or ""
-    except ValueError:
-        raise McpServerError(f"{name}: the URL cannot be read") from None
-    near: bool = host == "127.0.0.1" or (host != "" and "." not in host and ":" not in host)
-    if not host or not (parts.scheme == "https" or (parts.scheme == "http" and near)):
-        raise McpServerError(f"{name}: the URL must start with https:// (http:// only for a service beside this one)")
+        found: Endpoint = endpoint(name, values)
+    except EndpointError as e:
+        raise McpServerError(str(e)) from None
+    return McpServer(name, found.url, found.headers, found.secrets)

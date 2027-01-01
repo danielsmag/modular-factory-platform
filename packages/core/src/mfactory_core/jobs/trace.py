@@ -41,6 +41,9 @@ MAX_EVENTS: Final = 5_000
 PRUNE_BATCH: Final = 500
 """How many runs one statement of ``prune`` takes the events of."""
 
+REMOTE_MODEL: Final = "a2a:"
+"""What a run's ``model`` starts with when a remote agent did it: its name and version follow."""
+
 ABANDONED: Final = "The worker stopped before this run ended."
 
 type RunStatus = Literal["running", "succeeded", "failed", "dropped"]
@@ -79,6 +82,10 @@ class Run:
     """The estimated cost in dollars of ``usage``, as it was worked out when it was written. None: no price is known."""
     events_removed_at: datetime | None = None
     """When retention removed the run's events. The run, its tokens and its cost stay."""
+    remote_task: str | None = None
+    """The id of the task a remote agent does for this run. None: the platform runs the agent, or none was given yet."""
+    remote_connection: str | None = None
+    """The connection that task was given over, and is asked about."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,7 +104,16 @@ class TraceStore(Protocol):
     def start_run(
         self, job_id: int, *, step: str, visit: int, attempt: int, agent: str, model: str, worker: str
     ) -> Run:
-        """Open a run, as ``running``. One of the job's earlier runs still ``running`` is ended as failed."""
+        """Open a run, as ``running``. One of the job's earlier runs still ``running`` is ended as failed, but for one
+        with a remote task: that may still be going on, and is for ``remote_runs``."""
+        ...
+
+    def set_remote_task(self, run_id: int, connection: str, task_id: str) -> None:
+        """Keep the task a remote agent does for the run. Raises ``RunClosedError`` when it is not ``running``."""
+        ...
+
+    def remote_runs(self) -> list[Run]:
+        """Every run, of any job, that is ``running`` and has a remote task, oldest first."""
         ...
 
     def append(self, run_id: int, kind: EventKind, data: Mapping[str, Any]) -> TraceEvent:
@@ -149,13 +165,14 @@ def clip(text: str, limit: int) -> str:
 
 _RUN_COLUMNS: Final = (
     "id, job_id, step, visit, attempt, agent, model, worker, status, started_at, ended_at, outcome, error, "
-    "input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, events_removed_at"
+    "input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, events_removed_at, "
+    "remote_task, remote_connection"
 )
 _EVENT_COLUMNS: Final = "run_id, seq, rev, at, kind, data"
 
 
 def _run(row: Sequence[Any]) -> Run:
-    *head, input_tokens, output_tokens, cache_read, cache_write, cost, removed = row
+    *head, input_tokens, output_tokens, cache_read, cache_write, cost, removed, task, connection = row
     usage: TokenUsage | None = None
     if input_tokens is not None:
         usage = TokenUsage(input_tokens, output_tokens or 0, cache_read or 0, cache_write or 0)
@@ -168,6 +185,8 @@ def _run(row: Sequence[Any]) -> Run:
         usage=usage,
         cost=cost,
         events_removed_at=removed,
+        remote_task=task,
+        remote_connection=connection,
     )
 
 
@@ -216,7 +235,7 @@ class PostgresTraceStore:
             # died: say so, or the page shows it running for good.
             db.execute(
                 f"""UPDATE {RUNS_TABLE} SET status = 'failed', error = %s, ended_at = now()
-                WHERE job_id = %s AND status = 'running'""",
+                WHERE job_id = %s AND status = 'running' AND remote_task IS NULL""",
                 (ABANDONED, job_id),
             )
             row = db.execute(
@@ -227,6 +246,25 @@ class PostgresTraceStore:
             assert row is not None  # INSERT ... RETURNING gives a row
             self._notify(db, job_id, row[0], 0)
         return _run(row)
+
+    def set_remote_task(self, run_id: int, connection: str, task_id: str) -> None:
+        with self._db() as db:
+            row = db.execute(
+                f"""UPDATE {RUNS_TABLE} SET remote_connection = %s, remote_task = %s
+                WHERE id = %s AND status = 'running' RETURNING job_id""",
+                (connection, task_id, run_id),
+            ).fetchone()
+            if row is None:
+                raise RunClosedError(f"run {run_id} is not running")
+            self._notify(db, row[0], run_id, 0)
+
+    def remote_runs(self) -> list[Run]:
+        with self._db() as db:
+            rows = db.execute(
+                f"""SELECT {_RUN_COLUMNS} FROM {RUNS_TABLE}
+                WHERE status = 'running' AND remote_task IS NOT NULL ORDER BY id"""
+            ).fetchall()
+        return [_run(row) for row in rows]
 
     def append(self, run_id: int, kind: EventKind, data: Mapping[str, Any]) -> TraceEvent:
         with self._db() as db:

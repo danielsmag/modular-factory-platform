@@ -25,6 +25,7 @@ from mfactory_agents import AgentLoader
 from mfactory_agents.policy_view import PolicyReport
 from mfactory_agents.store import AgentStoreState, agent_store_state
 from mfactory_api.app import create_app
+from mfactory_api.remote_cards import RemoteCards
 from mfactory_api.routes.agents import agents_router
 from mfactory_api.routes.auth import auth_router
 from mfactory_api.routes.connections import connections_router
@@ -46,6 +47,7 @@ from mfactory_connections import (
     JiraConnectionBoards,
     connections_state,
 )
+from mfactory_connections.a2a import SdkA2AClient
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
 from mfactory_core.github import GitHubIssueFeed, HttpGitHubClient
 from mfactory_core.home import AuthSettings, GitHubSettings, load_platform_settings
@@ -194,7 +196,12 @@ class Container(containers.DeclarativeContainer):
     v1: Singleton[APIRouter] = providers.Singleton(v1_router, version=version)
     connections_routes: Singleton[APIRouter] = providers.Singleton(connections_router, state=connections)
     agents_routes: Singleton[APIRouter] = providers.Singleton(
-        agents_router, loader=agent_loader, home=settings.provided.home, state=agent_store, version=version
+        agents_router,
+        loader=agent_loader,
+        home=settings.provided.home,
+        state=agent_store,
+        version=version,
+        cards=providers.Singleton(RemoteCards, connections=connections, client=providers.Singleton(SdkA2AClient)),
     )
     policies = providers.Singleton(
         policy_report, settings=settings, env=env, loader=agent_loader, connections=connections

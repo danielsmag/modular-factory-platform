@@ -27,6 +27,7 @@ from mfactory_agents.store import (
     EvalRun,
     EvalRunSummary,
 )
+from mfactory_api.remote_cards import RemoteCards
 from mfactory_api.routes.guards import require_write_header
 from mfactory_connections import KEY_ENV, default_key_id
 
@@ -78,7 +79,9 @@ def case_json(case: EvalCase) -> dict[str, Any]:
     }
 
 
-def agents_router(loader: AgentLoader, home: Path | None, state: AgentStoreState, version: str) -> APIRouter:
+def agents_router(
+    loader: AgentLoader, home: Path | None, state: AgentStoreState, version: str, cards: RemoteCards
+) -> APIRouter:
     """Routes under /api/v1 for agents and evals. ``home`` is None when no home repository is set."""
     router = APIRouter(prefix="/api/v1", tags=["agents"])
     write = [Depends(require_write_header)]
@@ -92,8 +95,8 @@ def agents_router(loader: AgentLoader, home: Path | None, state: AgentStoreState
         """What the table shows of one agent."""
         return spec_json(agent) | {
             # The connection the model's key comes from, and the variable a missing default falls
-            # back to (None: the provider needs no key).
-            "key_connection": agent.key or default_key_id(agent.provider),
+            # back to (None: the provider needs no key, or a remote agent's model is not ours).
+            "key_connection": None if agent.a2a else agent.key or default_key_id(agent.provider),
             "key_env": KEY_ENV.get(agent.provider),
             "content_hash": agent.content_hash,
             "status": status_of(agent, deployed.content_hash if deployed else None),
@@ -148,6 +151,18 @@ def agents_router(loader: AgentLoader, home: Path | None, state: AgentStoreState
             "runs": [run_json(run) for run in runs],
             "store_error": error,
         }
+
+    @router.get("/agents/{name}/card")
+    def show_card(name: str, response: Response) -> dict[str, Any]:
+        """What a remote agent says it is, and when it was asked."""
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            agent: AgentSpec = loader.load(home).get(name)
+        except AgentNotFoundError as e:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from None
+        if agent.a2a is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f'"{name}" is not a remote agent')
+        return cards.read(agent.a2a)
 
     @router.post("/agents/{name}/deploy", dependencies=write)
     def deploy(name: str, response: Response, body: DeployBody | None = None) -> dict[str, Any]:

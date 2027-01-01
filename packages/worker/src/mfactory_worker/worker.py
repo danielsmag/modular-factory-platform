@@ -9,6 +9,9 @@ workspace and no sandbox for it. A failed run is retried after a back-off, and t
 Every tool call of a run is checked against the home's ``policies/`` (ADR 0027), which are read when the run starts. A
 policy file that cannot be read parks the step, so a broken file frees no agent.
 
+An agent that runs elsewhere (``a2a`` in its ``agent.yaml``) is asked through ``RemoteStep`` (``remote_step.py``),
+which never holds the worker: the job is given back while the agent works. Its answer is taken as any other's.
+
 An agent with a ``workspace`` runs through ``WorkspaceRuns`` (``workspace_runs.py``): its tools work on a copy of the
 job's repository in the sandbox, and what it changes is committed and opened as a pull request. Everything else
 here is the same for it.
@@ -30,13 +33,14 @@ from mfactory_agents import AgentLoader, AgentRunner
 from mfactory_agents.mcp_tools import ToolsUnavailableError
 from mfactory_agents.model import AgentError, AgentSpec
 from mfactory_agents.policies import Decision, PolicyError, PolicySet, RunScope, ToolGuard
-from mfactory_agents.runner import AgentResult, AgentTool, RunListener
+from mfactory_agents.runner import AgentResult, AgentTool, RunListener, parse_outcome
 from mfactory_agents.snapshot import agent_from_deployment
 from mfactory_agents.store import AgentStore, Deployment
 from mfactory_connections import ConnectionsError, ConnectionsState, ModelKeys, advice, needs_key
 from mfactory_core.errors import FactoryError
 from mfactory_core.jobs import (
     JOBS_STEP,
+    MAX_TEXT_CHARS,
     WORKER_STEP_TYPES,
     Job,
     JobConflictError,
@@ -46,6 +50,7 @@ from mfactory_core.jobs import (
     Run,
     RunStatus,
     TraceStore,
+    clip,
     escalate,
     input_text,
     move,
@@ -62,6 +67,15 @@ from mfactory_core.users import holder_team
 from mfactory_worker.agent_connections import AgentConnections, Connected
 from mfactory_worker.jobs_step import CannotOpenError, JobsStep
 from mfactory_worker.otel import OtelExport
+from mfactory_worker.remote_step import (
+    Answered,
+    CannotAskError,
+    CannotSendError,
+    RemoteFailedError,
+    RemoteStep,
+    Waiting,
+    Work,
+)
 from mfactory_worker.trace_writer import RunExport, TraceWriter
 from mfactory_worker.workspace_runs import Executed, WorkspaceRuns
 
@@ -88,6 +102,18 @@ class WorkerSettings:
     """The wait after a first failure; it doubles with each attempt."""
     park_seconds: float = 300.0
     """The wait before a step that cannot run is looked at again, so a later deploy is picked up."""
+    drop_seconds: float = 60.0
+    """How often an idle worker looks for the tasks of remote agents that nobody waits for."""
+
+
+class _CannotCheckError(FactoryError):
+    """The policies, or what they need to know of the job, cannot be read: the agent must not run."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Checks:
+    policies: PolicySet
+    scope: RunScope
 
 
 class _Lease:
@@ -142,6 +168,7 @@ class Worker:
     ``connections`` opens the systems an agent's ``connections`` name; without it a step with such an agent waits.
     ``directory`` is whom an agent may propose sub jobs to; without it none is asked to. ``policies`` reads the home's
     policies for a run, and ``project_team`` is the team that owns a project; without them nothing is checked.
+    ``remote_step`` asks the agents that run elsewhere; without it a step with such an agent waits.
     """
 
     def __init__(
@@ -166,6 +193,7 @@ class Worker:
         connections: AgentConnections | None = None,
         policies: Callable[[], PolicySet | None] | None = None,
         project_team: Callable[[str], str] | None = None,
+        remote_step: RemoteStep | None = None,
     ) -> None:
         self._name = name
         self._jobs = jobs
@@ -184,9 +212,11 @@ class Worker:
         self._connections = connections
         self._policies = policies
         self._project_team = project_team
+        self._remote_step = remote_step
         self._snapshots = snapshots
         self._settings: WorkerSettings = settings or WorkerSettings()
         self._clock = clock
+        self._drop_after: datetime = clock()
 
     def run_forever(self, stop: threading.Event) -> None:
         while not stop.is_set():
@@ -202,6 +232,7 @@ class Worker:
         """Claim one job and do its step. False when no job was due."""
         job: Job | None = self._jobs.claim(self._name, STEP_TYPES, self._settings.lease_seconds)
         if job is None:
+            self._drop_left()
             return False
         try:
             self._step(job)
@@ -210,6 +241,13 @@ class Worker:
         except PipeError as e:  # the job's own copy of its pipe is damaged: say so, and leave it to a person
             self._park(job, f"the job's pipe cannot be rebuilt: {e}")
         return True
+
+    def _drop_left(self) -> None:
+        """With nothing to do, now and then: end what remote agents still do for steps their jobs have left."""
+        if self._remote_step is None or self._clock() < self._drop_after:
+            return
+        self._drop_after = self._clock() + timedelta(seconds=self._settings.drop_seconds)
+        self._remote_step.drop_left(self._jobs)
 
     def _step(self, job: Job) -> None:
         pipeline = pipeline_from_declaration(job.pipe, job.pipe_declaration, f"job {job.id}")
@@ -226,17 +264,16 @@ class Worker:
             return self._fail(job, f"the deployed {agent_name} agent cannot be loaded: {e}", trace)
         if agent is None:
             return self._park(job, f'no agent "{agent_name}": deploy one with that name, or report the outcome by hand')
+        if agent.a2a is not None:
+            return self._remote(job, agent, pipeline)
         problem: str | None = self._key_problem(job, agent) or self._workspace_problem(job, agent)
         if problem:
             return self._park(job, f"{agent_name} {problem}")
 
         try:
-            policies: PolicySet | None = self._policies() if self._policies else None
-            scope: RunScope | None = None if policies is None else self._scope(job, agent_name)
-        except PolicyError as e:
+            checks: _Checks | None = self._checks(job, agent_name)
+        except _CannotCheckError as e:
             return self._park(job, f"{agent_name} cannot run: {e}")
-        except FactoryError as e:  # a team's policy must not be skipped because the team is not known
-            return self._park(job, f"{agent_name} cannot run: the policies need the project's team: {e}")
 
         parent: Job | None = None if job.parent_id is None else self._jobs.get(job.parent_id)
         others: Directory | None = self._others(job, pipeline)
@@ -253,13 +290,27 @@ class Worker:
                 if reads is not None and trace is not None:  # what the agent saw is not all the job has
                     trace.note(f"Given: {', '.join(reads) or 'nothing from the job'}")
                 runner: AgentRunner = self._runner
-                if policies is not None and scope is not None:
-                    runner = _Guarded(runner, self._guard(policies, scope, trace))
+                if checks is not None:
+                    runner = _Guarded(runner, self._guard(checks, trace))
                 executed: Executed = self._execute(job, agent, pipeline, text, allowed, trace, connected.tools, runner)
         except ToolsUnavailableError as e:
             return self._park(job, f"{agent_name} {e}")
         except Exception as e:  # a model, a tool or the network can raise anything: this step failed, not the worker
             return self._fail(job, f"{agent_name} failed: {type(e).__name__}: {e}", trace)
+        self._take_answer(job, agent, pipeline, executed, allowed, others, trace)
+
+    def _take_answer(
+        self,
+        job: Job,
+        agent: AgentSpec,
+        pipeline: Pipeline,
+        executed: Executed,
+        allowed: list[str],
+        others: Directory | None,
+        trace: TraceWriter | None,
+    ) -> None:
+        """Move the job by the agent's answer, when it is one the step takes."""
+        agent_name: str = agent.name
         if executed.outcome is None:
             return self._fail(job, f"{agent_name} did not end with OUTCOME: <{' | '.join(agent.outcomes)}>", trace)
         if executed.outcome not in allowed:
@@ -295,6 +346,50 @@ class Worker:
             raise
         self._end_trace(trace, "succeeded", outcome=executed.outcome)
         log.info("job %s: %s -> %s (%s)", job.key, job.step, moved.step, executed.outcome)
+
+    def _remote(self, job: Job, agent: AgentSpec, pipeline: Pipeline) -> None:
+        """The step of an agent that runs elsewhere: send it the work, or ask how it goes (``remote_step.py``)."""
+        if self._remote_step is None:
+            return self._park(job, f"{agent.name} is a remote agent, and this worker cannot call one")
+        try:
+            checks: _Checks | None = self._checks(job, agent.name)
+        except _CannotCheckError as e:
+            return self._park(job, f"{agent.name} cannot run: {e}")
+        parent: Job | None = None if job.parent_id is None else self._jobs.get(job.parent_id)
+        reads: list[str] | None = pipeline.steps[job.step].options.get("reads")
+        work = Work(
+            # Never the directory of projects and teams: nothing in the pipe says to send that out.
+            given=input_text(job, self._jobs.files(job.id), parent, offer(pipeline, job.step), reads),
+            reads=reads,
+            parent=parent,
+            worker=self._name,
+            allows=lambda tool: None if checks is None else checks.policies.decide(checks.scope, tool, writing=True),
+            redactor=lambda secrets: self._redactor(job, None, secrets),
+            writer=lambda run, redactor: self._writer(job, run, redactor),
+        )
+        try:
+            with _Lease(self._jobs, job.id, self._name, self._settings):
+                found: Waiting | Answered = self._remote_step.take(job, agent, work)
+        except CannotSendError as e:
+            return self._park(job, f"{agent.name} {e}")
+        except RemoteFailedError as e:
+            return self._fail(job, f"{agent.name} failed: {e}", e.trace)
+        except CannotAskError as e:
+            error: str = f"{agent.name} could not be asked how it goes: {e}"
+            if job.attempts >= self._settings.max_attempts:
+                return self._fail(job, error, e.trace)
+            e.trace.note(error)
+            return self._fail(job, error)  # its run stays open: the task may still end well
+        except JobError:  # the database: its error is the loop's to report
+            raise
+        except Exception as e:  # a store or an answer nobody foresaw: this step failed, not the worker
+            return self._fail(job, f"{agent.name} failed: {type(e).__name__}: {e}")
+        if isinstance(found, Waiting):
+            return self._release(job, found.note, found.seconds, attempts=found.attempts)
+        outcome: str | None = parse_outcome(found.text, agent.outcomes)
+        result = AgentResult(clip(found.text, MAX_TEXT_CHARS), outcome)
+        executed = Executed(result, found.job, outcome)
+        self._take_answer(found.job, agent, pipeline, executed, outcomes(job, pipeline), None, found.trace)
 
     def _others(self, job: Job, pipeline: Pipeline) -> Directory | None:
         """Whom the agent at the job's step may propose sub jobs to. None when it is not one that may."""
@@ -344,17 +439,28 @@ class Worker:
         options = pipeline.steps[job.step].options
         return self._workspaces.run(job, agent, options, text, runner, allowed, self._name, trace, tools)
 
+    def _checks(self, job: Job, agent_name: str) -> _Checks | None:
+        """The policies a run is checked against, None when the home has none. Raises _CannotCheckError."""
+        try:
+            policies: PolicySet | None = self._policies() if self._policies else None
+            return None if policies is None else _Checks(policies, self._scope(job, agent_name))
+        except PolicyError as e:
+            raise _CannotCheckError(str(e)) from e
+        except FactoryError as e:  # a team's policy must not be skipped because the team is not known
+            raise _CannotCheckError(f"the policies need the project's team: {e}") from e
+
     def _scope(self, job: Job, agent_name: str) -> RunScope:
         """What the run is part of, for the policies. Raises FactoryError when the project's team cannot be read."""
         owner: str = self._project_team(job.project) if self._project_team else ""
         teams: frozenset[str] = frozenset(t for t in (holder_team(job.assignee), owner) if t)
         return RunScope(agent_name, job.project, job.pipe, teams)
 
-    def _guard(self, policies: PolicySet, scope: RunScope, trace: TraceWriter | None) -> ToolGuard:
+    @staticmethod
+    def _guard(checks: _Checks, trace: TraceWriter | None) -> ToolGuard:
         """Asks the policies about each call, and notes in the trace what they refused or would have."""
 
         def guard(tool: str, writing: bool) -> Decision:
-            decision: Decision = policies.decide(scope, tool, writing=writing)
+            decision: Decision = checks.policies.decide(checks.scope, tool, writing=writing)
             if decision.message and trace is not None:
                 trace.note(f"{tool} {decision.message}")
             return decision
@@ -380,7 +486,10 @@ class Worker:
         except JobError as e:  # the trace is not the job: run the step without it
             log.warning("job %s: cannot start a trace: %s", job.key, e)
             return None
-        redactor: Redactor = self._redactor(job, agent, secrets)
+        return self._writer(job, run, self._redactor(job, agent, secrets))
+
+    def _writer(self, job: Job, run: Run, redactor: Redactor) -> TraceWriter:
+        assert self._traces is not None  # the run is in it
         listener: RunExport | None = None
         if self._export is not None:
             try:
@@ -393,7 +502,8 @@ class Worker:
         """What the trace must not keep: the worker's keys and tokens, the key this agent's model uses, and
         ``connected``, the secrets of its connections.
 
-        ``agent`` is None for a try whose agent could not be loaded: it has no model, so no key of its own.
+        ``agent`` is None for a try whose agent could not be loaded, and for a remote one: it has no model, so no key of
+        its own.
         """
         secrets: list[str] = [*env_secrets(self._env), *connected]
         try:

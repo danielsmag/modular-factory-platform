@@ -14,8 +14,9 @@ from typing import Any, Final, Literal
 
 from mfactory_core.errors import FactoryError
 
-type AgentKind = Literal["default", "extends", "custom"]
-"""``default`` ships with the app; ``extends`` is a home folder on top of a default; ``custom`` stands alone."""
+type AgentKind = Literal["default", "extends", "custom", "remote"]
+"""``default`` ships with the app; ``extends`` is a home folder on top of a default; ``custom`` stands alone;
+``remote`` runs elsewhere, and the platform only asks it (ADR 0030)."""
 
 type WorkspaceMode = Literal["none", "read", "write"]
 """What an agent may do with the project's files: ``none`` answers from text, ``read`` looks around and runs commands in
@@ -68,7 +69,7 @@ class AgentSpec:
     description: str
     model: str
     """``provider:model``, as LangChain names it. The key comes from a connection or the environment, never from the
-    agent."""
+    agent. Empty for a remote agent."""
     base_prompt: str
     """The prompt: a default's own, or the one the folder gives."""
     extra_prompt: str
@@ -96,6 +97,8 @@ class AgentSpec:
     """The longest one run may take. None: no cap."""
     max_tokens_total: int | None = None
     """The most tokens (read and written, over every model call) one run may use. None: no cap."""
+    a2a: str | None = None
+    """The id of the ``a2a`` connection a remote agent is reached by. None: the platform runs the agent."""
 
     @property
     def provider(self) -> str:
@@ -137,6 +140,7 @@ class AgentSpec:
                 ("connections", self.connections_json or None),
                 ("timeout_minutes", self.timeout_minutes),
                 ("max_tokens_total", self.max_tokens_total),
+                ("a2a", self.a2a),
             )
             if value is not None
         }
