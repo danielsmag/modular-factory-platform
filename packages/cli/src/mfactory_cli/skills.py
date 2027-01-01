@@ -2,7 +2,6 @@
 
 import sys
 from collections.abc import Collection, Mapping, Sequence
-from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
@@ -11,35 +10,9 @@ import typer
 from mfactory_cli.platform import DEFAULT_URL, UNRELEASED, URL_ENV
 from mfactory_core.errors import FactoryError
 from mfactory_core.home import HomeError, find_home
-from mfactory_core.skill_kit import SkillError, SkillFile, SkillKit
+from mfactory_core.skill_kit import FOLDERS, SkillError, SkillFile, SkillKit, Tool, distinct, targets
 
-
-class Tool(StrEnum):
-    CLAUDE = "claude"
-    CURSOR = "cursor"
-    CODEX = "codex"
-
-
-FOLDERS: Final[Mapping[Tool, str]] = {
-    Tool.CLAUDE: ".claude/skills",
-    Tool.CURSOR: ".cursor/skills",
-    Tool.CODEX: ".agents/skills",
-}
-"""Where each tool looks, in a repository and in the user's own folder alike."""
 ALL: Final = "all"
-
-
-def targets(root: Path, tools: Collection[Tool]) -> list[Path]:
-    """The folders of skills under ``root`` for ``tools``. Two that are one by a link are one.
-
-    Cursor reads Claude Code's folder too, so with both chosen it gets none of its own: it would list each skill twice.
-    """
-    chosen: list[Tool] = [t for t in Tool if t in tools and not (t is Tool.CURSOR and Tool.CLAUDE in tools)]
-    return _distinct([root / FOLDERS[tool] for tool in chosen])
-
-
-def _distinct(folders: Sequence[Path]) -> list[Path]:
-    return list({folder.resolve(): folder for folder in folders}.values())
 
 
 def ask_tools() -> list[Tool]:
@@ -122,7 +95,7 @@ def install(kit: SkillKit, root: Path, tools: Collection[Tool], force: bool, env
 
 def _installed(kit: SkillKit, roots: Sequence[Path], tools: Collection[Tool]) -> list[Path]:
     """The folders under ``roots`` that have a kit."""
-    folders: list[Path] = _distinct([root / FOLDERS[tool] for root in roots for tool in Tool if tool in tools])
+    folders: list[Path] = distinct([root / FOLDERS[tool] for root in roots for tool in Tool if tool in tools])
     return [folder for folder in folders if kit.installed_version(folder) is not None]
 
 

@@ -11,7 +11,7 @@
 #   connections  connection ids by role (github, or a model provider such as anthropic), in place of
 #             github_default and <provider>_default. Ids only: secrets stay in Settings > Connections
 #   branch    where to read pipes and settings from (default: the repository's default branch)
-#   jira      make jobs of a Jira project's labelled tickets, as {project: ABC} (needs a jira_default connection)
+#   issues    false to take no issues from the repository, or {label: name} for another label than platform.toml's
 #
 # Edit this file, or delete it.
 

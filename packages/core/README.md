@@ -187,7 +187,9 @@ A project needs only `factory/factory.toml` (it may hold just `schema = 1`) and 
 `factory/pipes/`. `render_settings_template()` gives a `factory.toml` that lists every setting.
 
 `mfactory-init` (`mfactory_core.init`), the compose file's init service, writes a home's missing
-starter files (`home_starter/` mirrors the home's layout) and brings the database to the latest schema.
+starter files (`home_starter/` mirrors the home's layout), the skills for a coding tool (`skills/`, `skill_kit.py`) when the
+home is new, and brings the database to the latest schema. A fenced block in a skill whose first line is `# <path>` is a
+file, and a test loads it with the platform's own loaders.
 
 Core uses the standard library plus PyYAML (and SQLAlchemy, Alembic and psycopg for the database), so
 any package can import it. Its types are plain frozen

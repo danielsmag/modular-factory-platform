@@ -468,10 +468,12 @@ def add_mcp(
     def report_outcome(job_id: int | str, step: str, outcome: str, text: str = "") -> dict[str, Any]:
         """End a job's step with one of the outcomes ``job_status`` lists, and move the job on.
 
-        For a step that runs outside the platform, such as checks, or an agent step with no deployed agent. ``step``
-        must still be the job's step. ``text`` is saved as ``<step>.md`` for the later steps. A step that waits for a
-        person (``who``, ``ask``) is refused: it is theirs to answer on the Jobs page. So is a step that opens sub jobs.
-        Do not report a step whose job is ``with_remote``.
+        For an agent's step with no deployed agent, which the job's ``note`` says. ``step`` must still be the job's
+        step. ``text`` is saved as ``<step>.md`` for the later steps.
+
+        A step that waits for a person (``who``, ``ask``, or a type no worker runs yet, such as checks) is
+        refused: it is theirs to answer on the Jobs page. So is a step that opens sub jobs. Do not report a
+        step whose job is ``with_remote``.
         """
         job: Job = job_of(job_id)
         user: User | None = viewer().user
