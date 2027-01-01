@@ -287,12 +287,19 @@ class MemoryTraceStore:
         self, job_id: int, *, step: str, visit: int, attempt: int, agent: str, model: str, worker: str
     ) -> Run:
         for old in self.runs(job_id):
-            if old.status == "running":
+            if old.status == "running" and old.remote_task is None:
                 self.finish_run(old.id, "failed", error=ABANDONED)
         run = Run(len(self._runs) + 1, job_id, step, visit, attempt, agent, model, worker, "running", self._clock())
         self._runs[run.id] = run
         self._events[run.id] = {}
         return run
+
+    def set_remote_task(self, run_id: int, connection: str, task_id: str) -> None:
+        self._open(run_id)
+        self._runs[run_id] = replace(self._runs[run_id], remote_task=task_id, remote_connection=connection)
+
+    def remote_runs(self) -> list[Run]:
+        return [run for run in self._runs.values() if run.status == "running" and run.remote_task is not None]
 
     def _open(self, run_id: int) -> None:
         if self._runs[run_id].status != "running":

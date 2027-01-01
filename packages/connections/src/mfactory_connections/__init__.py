@@ -27,6 +27,7 @@ from mfactory_connections.service import Connections, ConnectionsState, Listed, 
 from mfactory_connections.stores import STORE_KINDS, ConnectionStore, ReadOnlyStoreError, StoreContext
 from mfactory_connections.stores.postgres import generate_key
 from mfactory_connections.types import (
+    A2AConnection,
     AnthropicConnection,
     GitHubAppConnection,
     GitHubConnection,
@@ -44,6 +45,7 @@ __all__ = [
     "KEY_ENV",
     "MASK",
     "STORE_KINDS",
+    "A2AConnection",
     "AnthropicConnection",
     "Connection",
     "ConnectionNotFoundError",

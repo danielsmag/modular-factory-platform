@@ -15,6 +15,8 @@ Rules, in one place:
   its tools, ``prompt`` and ``tools`` replace them, any other key replaces the default's value, and the
   default's eval cases run with the folder's own. ``extends`` names a default only, so one level.
 - Without ``extends``: ``prompt`` and ``model`` are required, and ``extra_*`` keys are a mistake.
+- With ``a2a`` the agent runs elsewhere: only the keys in ``_REMOTE_KEYS`` go with it, ``outcomes`` is required, and it
+  has no eval cases and no default's name.
 - A broken draft takes its name away from the default it would have replaced, so the system never
   quietly runs the default when the developer meant their own.
 
@@ -51,6 +53,8 @@ AGENT_FILE: Final = "agent.yaml"
 TOOLS_FILE: Final = "tools.py"
 CASES_FILE: Final = "evals/cases.yaml"
 MAX_FILE_CHARS: Final = 200_000
+_REMOTE_KEYS: Final[frozenset[str]] = frozenset({"schema", "description", "a2a", "outcomes", "timeout_minutes"})
+"""The keys of a remote agent. The others say how the platform runs an agent, and it does not run this one."""
 _NAME: Final = re.compile(r"^[a-z][a-z0-9-]*$")
 
 
@@ -151,6 +155,38 @@ def _read_folder(folder: Traversable, name: str, label: str, path: Path | None) 
         cases=cases,
         pass_rate=pass_rate,
         path=path,
+    )
+
+
+def _remote(folder: _Folder) -> AgentSpec | list[str]:
+    """The remote agent the folder describes, or what is wrong with it."""
+    declared: Mapping[str, Any] = folder.declaration
+    where: str = f"{folder.label}/{AGENT_FILE}"
+    errors: list[str] = [
+        f"{where}: {key} says how the platform runs an agent, and with `a2a` the agent runs elsewhere"
+        for key in declared
+        if key not in _REMOTE_KEYS
+    ]
+    if "outcomes" not in declared:
+        errors.append(f"{where}: outcomes is missing. The agent is asked to end its answer with one of them")
+    if folder.cases:
+        errors.append(f"{folder.label}/{CASES_FILE}: a remote agent cannot be evaluated here: remove its cases")
+    return errors or AgentSpec(
+        name=folder.name,
+        kind="remote",
+        description=declared.get("description", ""),
+        model="",
+        base_prompt="",
+        extra_prompt="",
+        tools=(),
+        outcomes=tuple(declared["outcomes"]),
+        max_steps=DEFAULT_MAX_STEPS,
+        timeout_minutes=declared.get("timeout_minutes"),
+        a2a=declared["a2a"],
+        cases=(),
+        pass_rate=DEFAULT_PASS_RATE,
+        source=folder.label,
+        folder=folder.path,
     )
 
 
@@ -263,6 +299,13 @@ def _agent(
     read: _Folder | list[str] = _read_folder(folder, name, label, path)
     if isinstance(read, list):
         return read
+    remote: bool = "a2a" in read.declaration
+    if remote and name in defaults:
+        return [
+            f'{label}/{AGENT_FILE}: "{name}" is a default agent, and a remote one cannot replace it: rename the folder'
+        ]
+    if remote:
+        return _remote(read)
     if not builtin and name in defaults and "extends" not in read.declaration:
         return [
             f'{label}/{AGENT_FILE}: "{name}" is a default agent, managed by the app. '

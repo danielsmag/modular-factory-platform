@@ -21,15 +21,19 @@
     "model": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]*:\\S+$",
-      "description": "provider:model, such as anthropic:claude-sonnet-5-5 or openai:gpt-5. Required without extends. The API key is never in this file: it comes from the connection named by key, else <provider>_default, else the environment (ANTHROPIC_API_KEY, OPENAI_API_KEY)."
+      "description": "provider:model, such as anthropic:claude-sonnet-5-5 or openai:gpt-5. Required without extends or a2a. The API key is never in this file: it comes from the connection named by key, else <provider>_default, else the environment (ANTHROPIC_API_KEY, OPENAI_API_KEY)."
     },
     "key": {
       "$ref": "#/$defs/connection_id",
       "description": "The id of the connection the model's API key comes from: an llm or an anthropic connection. Default: <provider>_default, else the environment."
     },
+    "a2a": {
+      "$ref": "#/$defs/connection_id",
+      "description": "The id of an a2a connection: the agent runs elsewhere, and the platform sends it the step's input and takes its answer. Only description, outcomes and timeout_minutes go with it."
+    },
     "prompt": {
       "$ref": "#/$defs/file",
-      "description": "A file in this folder with the agent's prompt. Required without extends; with extends it replaces the default's prompt."
+      "description": "A file in this folder with the agent's prompt. Required without extends or a2a; with extends it replaces the default's prompt."
     },
     "extra_prompt": {
       "$ref": "#/$defs/file",
@@ -74,7 +78,7 @@
     "timeout_minutes": {
       "type": "integer",
       "minimum": 1,
-      "description": "The longest one run may take. A run over it fails, and is retried, then escalated."
+      "description": "The longest one run may take. A run over it fails, and is retried, then escalated. With a2a: the longest the platform waits for one answer, 60 by default."
     },
     "max_tokens_total": {
       "type": "integer",

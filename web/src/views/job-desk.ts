@@ -69,7 +69,7 @@ function state(job: Job): string {
   const shown = displayStatus(job);
   if (job.waiting_for) return "Blocked"; // even while an agent ends the step it was at
   if (shown === "blocked") return job.working ? "Retrying" : "Blocked";
-  if (shown === "running") return job.working ? "Working" : "Queued";
+  if (shown === "running") return job.working || job.with_remote ? "Working" : "Queued";
   return { waiting: "Waiting", done: "Done", failed: "Failed", rejected: "Rejected" }[shown];
 }
 

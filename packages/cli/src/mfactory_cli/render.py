@@ -18,6 +18,11 @@ def kind_label(agent: AgentSpec) -> str:
     return f"extends {agent.extends}" if agent.kind == "extends" else agent.kind
 
 
+def _model_label(agent: AgentSpec) -> str:
+    """The model, or for a remote agent the connection it is reached by."""
+    return f"a2a:{agent.a2a}" if agent.a2a else agent.model
+
+
 def _limits(agent: AgentSpec) -> list[tuple[str, str]]:
     """The facts an agent only has when it sets them: its workspace, its key's connection, and its caps."""
     facts: list[tuple[str, str]] = []
@@ -46,7 +51,7 @@ def agents_list(agents: AgentSet, deployed: Mapping[str, Deployed] | None = None
     header: list[str] = ["NAME", "KIND", "MODEL", "TOOLS", "EVALS"]
     rows: list[list[str]] = []
     for name, agent in sorted(agents.agents.items()):
-        row: list[str] = [name, kind_label(agent), agent.model, str(len(agent.tools)), str(len(agent.cases))]
+        row: list[str] = [name, kind_label(agent), _model_label(agent), str(len(agent.tools)), str(len(agent.cases))]
         if deployed is not None:
             known: Deployed | None = deployed.get(name)
             row += [
@@ -67,7 +72,7 @@ def agent_detail(agent: AgentSpec) -> str:
     facts: list[tuple[str, str]] = [
         ("kind", kind_label(agent)),
         ("description", agent.description or "none"),
-        ("model", agent.model),
+        ("model", _model_label(agent)),
         ("outcomes", ", ".join(agent.outcomes) or "none"),
         ("tools", ", ".join(agent.tools) or "none"),
         ("max steps", str(agent.max_steps)),
@@ -77,6 +82,9 @@ def agent_detail(agent: AgentSpec) -> str:
         ("content hash", agent.content_hash[:12]),
     ]
     lines: list[str] = [agent.name, *(f"  {label + ':':<14}{value}" for label, value in facts), ""]
+    if agent.a2a:
+        lines += ["It runs elsewhere: the platform sends it the step's input and takes its answer."]
+        return "\n".join(lines)
     if agent.extra_prompt:
         lines += [
             "--- prompt, from the default ---",

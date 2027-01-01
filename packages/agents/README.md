@@ -128,6 +128,35 @@ connection from `MFACTORY_CONN_<ID>`, as `Connection.get` does:
 On a repository that is not private, a job whose agent used a connection keeps what its agents write off GitHub
 ([ADR 0025](../../docs/adr/0025-agents-use-other-systems.md)). That does not cover code a `build` agent commits.
 
+## An agent that runs elsewhere
+
+A step can be done by an agent the platform does not run, such as the security team's own, when it speaks
+[A2A](https://a2a-protocol.org). Make an `a2a` connection in Settings → Connections: the agent's URL and its token. Its
+Test button reads the agent's card. Then name it in a folder of its own, and deploy that:
+
+```yaml
+# agents/security-review/agent.yaml
+description: The security team's review of a change. Their agent, on their model.
+a2a: ciso_agent                 # the connection
+outcomes: [PASS, FAIL]          # required: the agent is asked to end its answer with one
+timeout_minutes: 60             # the longest the platform waits for one answer. Default 60
+```
+
+No other key goes with `a2a`: they say how the platform runs an agent. It has no eval cases and may not have a default
+agent's name.
+
+```yaml
+# a pipe of the project
+security-review:
+  type: agent
+  reads: [request, spec.md, diff.md]     # required: this is what is sent out
+  on: { PASS: approve, FAIL: { to: build, max: 2 } }
+```
+
+The agent is sent what `reads` names, and which job, project, repository, branch and pull request it is for. It gets no
+workspace. Policies see the sending as a tool that writes, `a2a__ciso_agent`. On a repository that is not private the
+job keeps what its agents write off GitHub. See [ADR 0030](../../docs/adr/0030-remote-agents.md).
+
 ## Working on the project's files
 
 An agent answers from the text it is given, unless its `agent.yaml` says it may look at the project:
