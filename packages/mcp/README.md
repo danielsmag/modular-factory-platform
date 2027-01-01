@@ -16,6 +16,9 @@ Account and shown once. The tools answer with what you see: another team's proje
 claude mcp add --transport http mfactory http://127.0.0.1:4747/mcp --header "Authorization: Bearer mfp_..."
 ```
 
+`mfactory-cli skills install` gives your coding tool skills that say how to use these tools for whole tasks: see
+[`packages/cli/README.md`](../cli/README.md).
+
 | Tool | Answer |
 | --- | --- |
 | `list_projects` | every followed project: repository, branch, default pipe, pipe names, problems, notice |
