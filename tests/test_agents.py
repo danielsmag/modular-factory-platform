@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from textwrap import dedent
@@ -19,7 +20,11 @@ from mfactory_agents import (
     parse_outcome,
 )
 from mfactory_agents.evals import EvalReport
+from mfactory_agents.policies import read_policies
 from mfactory_cli.__main__ import main
+from mfactory_core.init import run as run_init
+from mfactory_core.pipes import load_pipes
+from mfactory_core.projects import load_projects
 
 
 def write(home: Path, relative: str, text: str) -> None:
@@ -209,3 +214,23 @@ def test_a_skills_update_keeps_what_the_user_changed(
     assert ask.read_text() == "mine" and jobs.read_text() == shipped
     assert main(["skills", "update", "--home", "--force"], env=env) == 0
     assert ask.read_text() != "mine"
+
+
+def test_a_new_home_has_the_skills_and_the_files_they_show_load(tmp_path: Path) -> None:
+    run_init({"MFACTORY_HOME": str(tmp_path)})
+    shown: list[str] = []
+    for skill in (tmp_path / ".claude/skills").rglob("*.md"):
+        for path, text in re.findall(r"(?ms)^```\w+\n# (\S+/\S+)\n(.*?)^```", skill.read_text()):
+            write(tmp_path, f"../{path}", text)
+            shown.append(path)
+    (tmp_path / "agents/reviewer/extra.md").write_text("Ask for a test.")
+    (tmp_path / "agents/ticket-triage/prompt.md").write_text("Sort the ticket.")
+
+    agents: AgentSet = AgentLoader().load(tmp_path)
+    assert not agents.problems and {"reviewer", "ticket-triage"} <= set(agents.agents)
+    pipes = load_pipes(tmp_path)
+    assert not pipes.problems and {"small-fix", "triage"} <= set(pipes.pipelines)
+    projects = load_projects(tmp_path)
+    assert not projects.problems and len(shown) == 8
+    policies, problems = read_policies(tmp_path)
+    assert not problems and len(policies) == 2

@@ -7,8 +7,9 @@ update replaces only what nobody edited.
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from importlib.resources import files
 from pathlib import Path, PurePosixPath
 from typing import Any, Final, Literal
@@ -19,6 +20,22 @@ from mfactory_core.home import starter_tree
 MANIFEST: Final = ".mfactory-skills.json"
 PREFIX: Final = "mfactory-"
 """Every skill's folder starts with this, so a skill of the user's own is never touched."""
+
+
+class Tool(StrEnum):
+    """A coding tool that reads skills."""
+
+    CLAUDE = "claude"
+    CURSOR = "cursor"
+    CODEX = "codex"
+
+
+FOLDERS: Final[Mapping[Tool, str]] = {
+    Tool.CLAUDE: ".claude/skills",
+    Tool.CURSOR: ".cursor/skills",
+    Tool.CODEX: ".agents/skills",
+}
+"""Where each tool looks, in a repository and in the user's own folder alike."""
 
 type SkillResult = Literal["created", "updated", "unchanged", "kept", "deleted by you", "removed"]
 
@@ -39,6 +56,20 @@ class SkillFile:
 class _Manifest:
     version: str
     hashes: Mapping[str, str]
+
+
+def targets(root: Path, tools: Collection[Tool]) -> list[Path]:
+    """The folders of skills under ``root`` for ``tools``. Two that are one by a link are one.
+
+    Cursor reads Claude Code's folder too, so with both chosen it gets none of its own: it would list each skill twice.
+    """
+    chosen: list[Tool] = [t for t in Tool if t in tools and not (t is Tool.CURSOR and Tool.CLAUDE in tools)]
+    return distinct([root / FOLDERS[tool] for tool in chosen])
+
+
+def distinct(folders: Sequence[Path]) -> list[Path]:
+    """``folders`` without those that are another one by a link."""
+    return list({folder.resolve(): folder for folder in folders}.values())
 
 
 def shipped_skills() -> dict[str, str]:

@@ -57,6 +57,11 @@ them in the home repository: commit them, and the team has them there.
 | `mfactory-ask` | questions about projects, pipes, jobs, runs and policies. It only reads |
 | `mfactory-jobs` | starting, following, unblocking and finishing jobs |
 | `mfactory-debug-job` | finding why a job or a step failed |
+| `mfactory-write-agent` | writing, evaluating and deploying an agent, in the home |
+| `mfactory-write-pipe` | writing a pipe, in a project's repository |
+| `mfactory-setup-home` | installing the platform, and a home's projects, connections, settings and policies |
+
+A new home has them already: `mfactory-init` writes them when it makes one.
 
 They use the platform's [MCP server](../mcp/README.md), and `install` prints how to add it to your tool. No token is
 written anywhere.

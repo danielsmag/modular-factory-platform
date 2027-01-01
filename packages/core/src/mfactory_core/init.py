@@ -1,9 +1,10 @@
 """``mfactory-init``: get a home ready before the platform starts, as ``airflow-init`` does.
 
 The compose file runs it once per ``docker compose up``, and the API starts only after it exits 0.
-It writes the starter files missing from the home, adds the sandbox's token to ``.env`` when that file has none, brings
-the platform database to the latest schema, and makes the first user, ``admin``, when there is none. Each step changes
-nothing when there is nothing to do, so it is safe to run every time.
+It writes the starter files missing from the home, and into a new one the skills for a coding tool. It adds the
+sandbox's token to ``.env`` when that file has none, brings the platform database to the latest schema, and makes the
+first user, ``admin``, when there is none. Each step changes nothing when there is nothing to do, so it is safe to run
+every time.
 """
 
 import os
@@ -15,12 +16,14 @@ from typing import Final
 
 from mfactory_core.db import DatabaseSchema
 from mfactory_core.errors import FactoryError
-from mfactory_core.home import HOME_ENV, init_home
+from mfactory_core.home import HOME_ENV, HOME_FILE, init_home
+from mfactory_core.skill_kit import SkillError, SkillKit, Tool, shipped_skills, targets
 from mfactory_core.users import UserStore, hash_password, user_store_state
 
 DATABASE_ENV: Final = "MFACTORY_DATABASE_URL"
 SANDBOX_TOKEN_ENV: Final = "MFACTORY_SANDBOX_TOKEN"
 ADMIN_PASSWORD_ENV: Final = "MFACTORY_ADMIN_PASSWORD"
+VERSION_ENV: Final = "MFACTORY_VERSION"
 ADMIN: Final = "admin"
 ENV_FILE: Final = ".env"
 
@@ -47,6 +50,22 @@ def ensure_sandbox_token(home: Path) -> str:
         f"sandbox: wrote {SANDBOX_TOKEN_ENV} to {ENV_FILE}. "
         "Run `docker compose up -d` again so the worker and the sandbox read it"
     )
+
+
+def install_skills(home: Path, version: str) -> str:
+    """Write the skills kit into a new home, for every coding tool. Says what it did, in one line.
+
+    Only a new home gets it: this runs at each start, and must not bring back what the user deleted. A file in the way
+    is no reason to keep the platform from starting.
+    """
+    kit = SkillKit(version, shipped_skills())
+    folders: list[Path] = targets(home, list(Tool))
+    try:
+        for folder in folders:
+            kit.install(folder)
+    except SkillError as e:
+        return f"skills: not installed: {e}"
+    return f"skills: installed in {', '.join(str(folder.relative_to(home)) for folder in folders)}"
 
 
 def _in_env_file(home: Path, name: str) -> str:
@@ -87,7 +106,10 @@ def run(env: Mapping[str, str]) -> list[str]:
     """Do each step and return what was done, one line each. Raises FactoryError on a bad database."""
     home: Path = Path(env.get(HOME_ENV) or ".").expanduser().resolve()
     lines: list[str] = [f"home: {home}"]
-    lines += [f"  {'created' if result.created else 'kept   '}  {result.path}" for result in init_home(home)]
+    written = init_home(home)
+    lines += [f"  {'created' if result.created else 'kept   '}  {result.path}" for result in written]
+    if any(result.created and result.path == HOME_FILE for result in written):
+        lines.append(install_skills(home, env.get(VERSION_ENV) or "0.0.0"))
     lines.append(ensure_sandbox_token(home))
     url: str | None = env.get(DATABASE_ENV)
     if url:
