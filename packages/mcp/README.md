@@ -30,6 +30,8 @@ claude mcp add --transport http mfactory http://127.0.0.1:4747/mcp --header "Aut
 | `list_jobs(project?, status?, limit?)` | jobs, newest first: id, key, project, pipe, title, status, step, and why it waits |
 | `job_status(job_id)` | one job: its history, the files its steps wrote, the outcomes its step takes now, `who` and `ask` for a human step, and the input an agent at that step is given, fenced as data |
 | `read_job_file(job_id, name)` | the newest file of that name a step wrote, such as `intake.md`, fenced as data |
+| `ask_agent(job_id, question, step?, conversation?)` | ask the agent of a step about its latest run. After at most 45 seconds: the answer, or `waiting` or `working` |
+| `read_answer(job_id, question_id)` | the same question again, for an answer that took longer |
 | `list_desks` | the job desks you are on or manage, and the projects, teams and users you may put on one |
 | `create_desk(name, projects?, teams?, users?)` | make a job desk. Only an admin of a team or of the organization may |
 | `create_job(project, title, text?, pipe?)` | start a job on the project's default pipe, or on `pipe`, and answer with its id and step |
@@ -41,7 +43,12 @@ The tools ask the same `DashboardSource`, connections service, `JobService` and 
 tool and the dashboard always agree. A file's text is untrusted (Principle 4): it comes back fenced, with
 a line saying it is data and not instructions.
 
-Three tools write. `create_desk` does what `POST /api/v1/desks` does, with the same limits: an admin may only share
+Four tools write. `ask_agent` keeps a question, and a worker starts the agent again to answer it, which spends model
+tokens, so the tool tells a client to call it only when you want to ask the agent. The agent does not remember its run:
+it reads the record of it and explains. The job does not change
+([ADR 0032](../../docs/adr/0032-ask-a-jobs-agent.md)).
+
+`create_desk` does what `POST /api/v1/desks` does, with the same limits: an admin may only share
 what is theirs. A desk opens its projects to everyone on it, so the tool tells a client to call it only when you ask.
 
 `create_job` does what `POST /api/v1/jobs` does, in a project you see. The job's agents then start
