@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: job-store-and-cancel-service
+expected_outcome: |
+  Job dataclass, a repository interface with in-memory and sqlite implementations, a cancel service that depends on the interface, a domain exception, and tests using the in-memory fake.

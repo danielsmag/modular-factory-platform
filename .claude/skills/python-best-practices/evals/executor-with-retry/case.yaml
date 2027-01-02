@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: executor-with-retry
+expected_outcome: |
+  Typed executor interface with local and docker implementations, a name-based factory, a pluggable backoff policy, and tests, without needless layers.
