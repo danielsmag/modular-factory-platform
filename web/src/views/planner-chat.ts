@@ -29,7 +29,7 @@ const POLL_MS = 1000;
 const RETRY_MS = 4000;
 const MAX_CHARS = 4000;
 const TITLE_CHARS = 60;
-const EXAMPLES = ["Which of my jobs wait for someone?", "What failed this week, and why?", "What do my open jobs cost so far?"];
+const EXAMPLES = ["Which of my jobs wait for someone?", "Are any of my jobs duplicates?", "What failed this week, and why?", "What do my open jobs cost so far?"];
 
 const talk = {
   conversation: null as number | null,
@@ -106,6 +106,7 @@ const LOOKS: Record<string, string> = {
   report_outcome: "Answered a step",
   run_pipe: "Started agents on a sub job",
   stop_job: "Stopped a job",
+  list_findings: "Listed what the planner found",
 };
 /** The arguments that name a job. A model may give its id without the key's prefix. */
 const JOB_ARGS = ["job_id", "other_job", "duplicate_of"];
@@ -167,6 +168,10 @@ function messageView(m: Message): HTMLElement {
     calls, changes, answer,
     spent ? el("p", { class: "muted pl-spent", title: m.model, text: spent }) : null);
 }
+
+/** Opens the panel with a question in a new conversation, for the reader to send. Set while the panel is there. */
+let openWith: (question: string) => void = () => {};
+export const askPlanner = (question: string): void => openWith(question);
 
 export function startPlannerChat(): () => void {
   const host = document.getElementById("planner-panel");
@@ -312,6 +317,11 @@ export function startPlannerChat(): () => void {
     if (focus) (open ? box : toggle).focus();
   }
 
+  openWith = (question) => {
+    show(null);
+    box.value = question;
+    setOpen(true);
+  };
   toggle.addEventListener("click", () => setOpen(Boolean(host.hidden)), { signal: gone.signal });
   // Escape closes the panel the focus is in, and not also the one of the page.
   host.addEventListener("keydown", (ev) => {
@@ -324,6 +334,7 @@ export function startPlannerChat(): () => void {
   talk.conversation = Number(store.get(TALK_KEY)) || null;
   setOpen(store.get(OPEN_KEY) === "1", false);
   return () => {
+    openWith = () => {};
     gone.abort();
     clearTimeout(timer);
   };

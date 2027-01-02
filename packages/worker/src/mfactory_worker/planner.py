@@ -1,11 +1,15 @@
-"""Answers what people ask the planner.
+"""Answers what people ask the planner, and compares the open jobs when the scheduler asks for it.
 
 ``Planner`` takes a message, builds what its author sees and may do, and runs the ``planner`` agent with tools that
 read the platform and change jobs as that person (``mfactory_core.planner.tools``). The rights are looked up when the
 message is answered, so someone who lost a project a moment ago gets nothing of it. The home's policies are asked about
 every call, a change's with the job it is about, so a team's policy holds for that team's jobs.
 
-It works on a thread of its own, beside the worker's loop and ``Answerer``, so a chat does not wait for a long build.
+A scan (``mfactory_core.planner.scans``) has nobody behind it. It sees every job, so its tools change none: they read
+jobs and report findings, which people then decide about.
+
+Each source of messages has a thread and a ``Planner`` of its own, beside the worker's loop and ``Answerer``, so a chat
+waits for neither a long build nor a scan.
 """
 
 import logging
@@ -33,7 +37,19 @@ from mfactory_agents.store import AgentStore
 from mfactory_connections import ModelKeys, advice, needs_key
 from mfactory_core.errors import FactoryError
 from mfactory_core.jobs import MAX_TEXT_CHARS, JobActions, JobService, clip
-from mfactory_core.planner import AGENT, TOOLS, Message, PlannerCall, PlannerStore, PlannerTools, Target
+from mfactory_core.planner import (
+    AGENT,
+    TOOLS,
+    Findings,
+    Message,
+    MessageSource,
+    PlannerCall,
+    PlannerStore,
+    PlannerTools,
+    Scans,
+    ScanTools,
+    Target,
+)
 from mfactory_core.pricing import PriceBook
 from mfactory_core.reads import FactoryReads
 from mfactory_core.redact import Redactor, env_secrets
@@ -52,11 +68,12 @@ MAX_EARLIER_CHARS: Final = 30_000
 
 
 class Planner:
-    """Takes its collaborators as ``Answerer`` does, and like it needs a ``runner`` and ``snapshots`` of its own.
+    """Takes the messages of one ``source``. Like ``Answerer`` it needs a ``runner`` and ``snapshots`` of its own.
 
     ``viewer_of`` gives what the author of a message sees, by username, and raises a FactoryError for someone who may
     not ask. ``reads`` gives what a viewer reads, and ``actions`` what they may change for the message with that id.
     ``policies`` reads the home's policies; a file that cannot be read fails the message, as it parks a job's step.
+    ``scans`` and ``findings`` are what a scan is given, and where it reports.
     """
 
     def __init__(
@@ -73,6 +90,9 @@ class Planner:
         env: Mapping[str, str],
         snapshots: Path,
         keys: ModelKeys,
+        scans: Scans,
+        findings: Findings,
+        source: MessageSource = "chat",
         prices: PriceBook | None = None,
         policies: Callable[[], PolicySet | None] = lambda: None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -91,6 +111,9 @@ class Planner:
         self._env: Mapping[str, str] = env
         self._snapshots: Path = snapshots
         self._keys: ModelKeys = keys
+        self._scans: Scans = scans
+        self._findings: Findings = findings
+        self._source: MessageSource = source
         self._prices: PriceBook = prices or PriceBook()
         self._clock: Callable[[], datetime] = clock
         self._poll_seconds: float = poll_seconds
@@ -100,7 +123,7 @@ class Planner:
 
     def answer_one(self) -> bool:
         """Take one message and answer it. False when none was waiting."""
-        message: Message | None = self._messages.claim(self._name)
+        message: Message | None = self._messages.claim(self._name, self._source)
         if message is None:
             return False
         secrets: list[str] = env_secrets(self._env)
@@ -123,15 +146,20 @@ class Planner:
                 self._messages.progress(message.id, self._name, list(calls.values()))
 
         try:
-            viewer: Viewer = self._viewer_of(message.username)
+            scan: bool = message.source == "scan"
+            # A scan has no author. Only the message's source says so: a chat with no author may not see everything.
+            viewer: Viewer = Viewer() if scan else self._viewer_of(message.username)
             agent: AgentSpec = self._agent(secrets)
             model = agent.model
             result: AgentResult = self._runner.run(
-                agent, self._text(message, viewer), tools=self._tools(message, viewer), listener=listener
+                agent,
+                self._scans.text(self._findings) if scan else self._text(message, viewer),
+                tools=self._tools(message, viewer, Redactor(secrets)),
+                listener=listener,
             )
             used = result.usage if result.usage.total else used
             answer = result.text.strip()
-            error = "" if answer else "the planner gave no answer"
+            error = "" if answer or scan else "the planner gave no answer"
         except Exception as e:  # a model or the network can raise anything: this message failed, not the worker
             error = str(e) if isinstance(e, FactoryError) else f"{type(e).__name__}: {e}"
         redact = Redactor(secrets)
@@ -152,7 +180,7 @@ class Planner:
             log.info("planner message %s: answered with %s, %d tokens", message.id, model, used.total)
         return True
 
-    def _tools(self, message: Message, viewer: Viewer) -> list[Callable[..., str]]:
+    def _tools(self, message: Message, viewer: Viewer, redact: Redactor) -> list[Callable[..., str]]:
         policies: PolicySet | None = self._policies()
 
         def check(tool: str, change: bool, target: Target) -> str:
@@ -165,6 +193,8 @@ class Planner:
                 log.info("planner message %s: %s %s", message.id, tool, decision.message)
             return "" if decision.allowed else decision.message
 
+        if message.source == "scan":
+            return ScanTools(self._reads(viewer), self._findings, check, redact).all()
         return PlannerTools(self._reads(viewer), self._actions(viewer, message.id), self._jobs, check).all()
 
     def _agent(self, secrets: list[str]) -> AgentSpec:

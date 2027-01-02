@@ -1,4 +1,4 @@
-"""What people ask the planner, and what it answered.
+"""What people ask the planner, and what it answered. A scan of the open jobs is a message too, from nobody.
 
 A message is a row a worker takes, as a question to a job's agent is (``jobs/questions.py``): the API runs no agents,
 and an answer survives a page that was closed. It is tried once, because asking again costs again: one whose worker
@@ -28,6 +28,9 @@ MAX_LISTED: Final = 50
 GIVEN_UP_MINUTES: Final = 15
 """A message a worker took longer ago than this, and did not end, is failed. Longer than the agent's own timeout."""
 GIVEN_UP: Final = "the worker stopped before it answered"
+
+type MessageSource = Literal["chat", "scan"]
+"""Who a message is from: a person in the chat, or the scheduler, which asks for a scan of the open jobs."""
 
 type MessageStatus = Literal["waiting", "working", "answered", "failed"]
 """``waiting``: no worker took it yet. The last two are end states."""
@@ -78,6 +81,8 @@ class Message:
     usage: TokenUsage | None = None
     cost: Decimal | None = None
     """The estimated cost in dollars of ``usage``. None: no price is known."""
+    source: MessageSource = "chat"
+    """It decides what the planner may do for it, so nothing a person sends sets it."""
 
     @property
     def open(self) -> bool:
@@ -109,8 +114,16 @@ class PlannerStore(Protocol):
         """The user's, the last asked first."""
         ...
 
-    def claim(self, worker: str) -> Message | None:
-        """Take the oldest waiting message, as ``working``."""
+    def add_scan(self) -> Message:
+        """Ask for a scan of the open jobs: a message with no author and no question."""
+        ...
+
+    def last_scan(self, *, answered: bool = False) -> Message | None:
+        """The newest scan, or the newest that was ``answered``."""
+        ...
+
+    def claim(self, worker: str, source: MessageSource) -> Message | None:
+        """Take the oldest waiting message of that source, as ``working``."""
         ...
 
     def progress(self, message_id: int, worker: str, calls: Sequence[PlannerCall]) -> None:
@@ -135,18 +148,20 @@ class PlannerStore(Protocol):
 
 _COLUMNS: Final = (
     "id, conversation, username, context, question, asked_at, status, worker, started_at, ended_at, answer, error, "
-    "calls, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd"
+    "calls, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, source"
 )
 
 
 def _message(row: Sequence[Any]) -> Message:
-    *head, calls, model, read, written, cached, stored, cost = row
+    *head, calls, model, read, written, cached, stored, cost, source = row
     usage: TokenUsage | None = None if read is None else TokenUsage(read, written or 0, cached or 0, stored or 0)
-    return Message(*head, calls=tuple(PlannerCall(**call) for call in calls), model=model, usage=usage, cost=cost)
+    made = tuple(PlannerCall(**call) for call in calls)
+    return Message(*head, calls=made, model=model, usage=usage, cost=cost, source=source)
 
 
-class PostgresPlannerStore:
-    """In the platform's database, like the jobs: a connection is opened per call, and the table comes from Alembic."""
+class PlannerDatabase:
+    """The platform's database, as the planner's stores use it: a connection is opened per call, and the tables come
+    from Alembic."""
 
     def __init__(self, url: str) -> None:
         self._url: str = url
@@ -168,6 +183,8 @@ class PostgresPlannerStore:
         except DatabaseError as e:
             raise PlannerStoreError(str(e).splitlines()[0]) from None
 
+
+class PostgresPlannerStore(PlannerDatabase):
     @staticmethod
     def _give_up(db: psycopg.Connection[Any]) -> None:
         """Fail what a stopped worker left. Done on reads too, for when no worker is left to do it."""
@@ -204,21 +221,40 @@ class PostgresPlannerStore:
             rows = db.execute(
                 f"""SELECT first.id, first.question, found.at FROM
                 (SELECT conversation, max(asked_at) AS at FROM {MESSAGES_TABLE} WHERE username = %s
-                    GROUP BY conversation ORDER BY at DESC LIMIT %s) AS found
+                    AND source = 'chat' GROUP BY conversation ORDER BY at DESC LIMIT %s) AS found
                 JOIN {MESSAGES_TABLE} AS first ON first.id = found.conversation ORDER BY found.at DESC""",
                 (username, MAX_LISTED),
             ).fetchall()
         return [Conversation(*row) for row in rows]
 
-    def claim(self, worker: str) -> Message | None:
+    def add_scan(self) -> Message:
+        with self._db() as db:
+            row = db.execute(
+                f"""WITH new AS (SELECT nextval(pg_get_serial_sequence('{MESSAGES_TABLE}', 'id')) AS id)
+                INSERT INTO {MESSAGES_TABLE} (id, conversation, question, source)
+                SELECT id, id, '', 'scan' FROM new RETURNING {_COLUMNS}"""
+            ).fetchone()
+        assert row is not None  # INSERT ... RETURNING gives a row
+        return _message(row)
+
+    def last_scan(self, *, answered: bool = False) -> Message | None:
+        only: str = "AND status = 'answered'" if answered else ""
+        with self._db() as db:
+            self._give_up(db)
+            row = db.execute(
+                f"SELECT {_COLUMNS} FROM {MESSAGES_TABLE} WHERE source = 'scan' {only} ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        return None if row is None else _message(row)
+
+    def claim(self, worker: str, source: MessageSource) -> Message | None:
         with self._db() as db:
             self._give_up(db)
             row = db.execute(
                 f"""UPDATE {MESSAGES_TABLE} SET status = 'working', worker = %s, started_at = now()
-                WHERE id = (SELECT id FROM {MESSAGES_TABLE} WHERE status = 'waiting'
+                WHERE id = (SELECT id FROM {MESSAGES_TABLE} WHERE status = 'waiting' AND source = %s
                     ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1)
                 RETURNING {_COLUMNS}""",
-                (worker,),
+                (worker, source),
             ).fetchone()
         return None if row is None else _message(row)
 

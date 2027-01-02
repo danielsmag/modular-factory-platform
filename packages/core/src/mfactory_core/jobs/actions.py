@@ -7,10 +7,13 @@ scheduler, which act for nobody, call that.
 
 import logging
 from collections.abc import Sequence
+from typing import Literal
 
 from mfactory_core.dashboard import ProjectNotFoundError
 from mfactory_core.jobs.activity import Action, ActivityError, Via
 from mfactory_core.jobs.model import (
+    REMOTE_NOTE,
+    RETRY_NOTE,
     SUB_JOBS,
     Job,
     JobError,
@@ -22,9 +25,14 @@ from mfactory_core.jobs.model import (
 )
 from mfactory_core.jobs.proposals import Proposal
 from mfactory_core.jobs.service import JobService
+from mfactory_core.pipes.model import PipeError
 from mfactory_core.users import People, Team, User, Viewer, holder_team, team_holder
 
 log = logging.getLogger("mfactory.jobs")
+
+type Need = Literal["wait", "answer", "stuck"]
+"""What a job needs of someone: it ``wait``s for them, its step takes their ``answer``, or it is ``stuck`` and goes on
+only when they do something about the cause."""
 
 
 class JobActions:
@@ -73,6 +81,39 @@ class JobActions:
     def may_stop(self, job: Job) -> bool:
         """Who may answer a maintainer's step of the job may stop it, whatever its step is."""
         return job.open and self._may(job, [])
+
+    def need(self, job: Job) -> Need | None:
+        """What the viewer has to do for the job to go on. None when it moves by itself, or is another's to see to.
+
+        A job with nobody is everybody's who sees it, and one assigned to someone else is theirs.
+        """
+        if not job.open or not self._viewer.sees_job(job):
+            return None
+        holders: list[str] = self._viewer.holders()
+        if job.waiting_for in holders:
+            return "wait"
+        if job.assignee and self._viewer.access is not None and job.assignee not in holders:
+            return None
+        if job.waiting_for:
+            return "stuck" if self._waits_in_vain(job) else None
+        if job.status == "waiting":
+            try:
+                return "answer" if self.may_answer(job) else None
+            except PipeError:  # one job whose pipe no longer builds must not hide what the others need
+                return None
+        itself: bool = job.note.startswith(REMOTE_NOTE) or job.note.endswith(RETRY_NOTE)
+        return "stuck" if job.note and not itself else None
+
+    def _waits_in_vain(self, job: Job) -> bool:
+        """Whether a job it waits for has ended without being done, so that the wait does not end by itself."""
+        target: int | None = waited_job(job.waiting_for)
+        if target is not None:
+            waited: list[Job] = [self._jobs.get(target)]
+        elif job.waiting_for == SUB_JOBS:
+            waited = [sub for sub in self._jobs.sub_jobs(job.id) if sub.holds_parent]
+        else:
+            return False
+        return any(not other.open and other.status != "done" for other in waited)
 
     def _may(self, job: Job, who: list[str]) -> bool:
         viewer: Viewer = self._viewer
@@ -192,6 +233,11 @@ class JobActions:
         stopped: Job = self._jobs.stop(job_id, why, self._by, self._name)
         self._record(job_id, "stop", step=job.step, reason=why)
         return stopped
+
+    def turn_down(self, job_id: int, kind: str, other_id: int) -> None:
+        """Say that what the planner found about the two jobs is not so. Nothing changes but the log."""
+        self.visible(job_id)
+        self._record(job_id, "turn_down", kind=kind, other=self.visible(other_id).key)
 
     # ---- shared ----
 

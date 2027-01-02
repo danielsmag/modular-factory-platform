@@ -28,6 +28,7 @@ The API answers only a `Host` of `127.0.0.1` or `localhost` unless `MFACTORY_API
 | `GET /api/v1/evals`, `GET /api/v1/evals/{id}` | eval runs |
 | `POST /api/v1/jobs` | start a job |
 | `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}` | list, and one job |
+| `GET /api/v1/alerts` | the open jobs that need something of you |
 | `GET /api/v1/jobs/{id}/runs/{run}/events` | a run's trace |
 | `GET /api/v1/jobs/{id}/runs/{run}/stream` | the same as server-sent events |
 | `POST /api/v1/jobs/{id}/outcome` | answer a step |
@@ -36,10 +37,12 @@ The API answers only a `Host` of `127.0.0.1` or `localhost` unless `MFACTORY_API
 | `PUT /api/v1/jobs/{id}/waiting`, `POST …/continue` | wait, and end the wait |
 | `POST /api/v1/planner/messages` | ask the planner; a worker answers |
 | `GET /api/v1/planner`, `GET …/conversations/{id}` | your conversations, and one with its answers |
+| `GET /planner.json` | what the planner found in the jobs you see |
+| `POST /api/v1/planner/findings/{id}/decision` | hold the job, stop it, or turn the finding down |
 | `GET /api/v1/policies` | the home's policies |
 | `POST /mcp` | MCP tools |
 
-The dashboard also reads `/projects.json`, `/queue.json` and `/planner.json`.
+The dashboard also reads `/projects.json` and `/queue.json`.
 
 People, teams, desks and account routes live under `/api/v1/users`, `/api/v1/teams`, `/api/v1/desks` and `/api/v1/account`. The OpenAPI page is the full list.
 

@@ -26,7 +26,8 @@ from mfactory_core.jobs import (
 from mfactory_core.jobs.activity import Action
 from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
 from mfactory_core.jobs.sub_jobs import ends_wait, results
-from mfactory_core.planner import Conversation, Message, PlannerCall
+from mfactory_core.planner import Conversation, Finding, FindingStatus, Message, MessageSource, PlannerCall
+from mfactory_core.planner.findings import FindingKind
 from mfactory_core.usage import TokenUsage
 from mfactory_core.users import ApiToken, Desk, Member, Team, User
 
@@ -91,6 +92,9 @@ class MemoryJobStore:
     def get(self, job_id: int) -> Job | None:
         job: Job | None = self.rows.get(job_id)
         return None if job is None else self._read(job)
+
+    def named(self, job_ids: Collection[int]) -> list[Job]:
+        return [self._read(job) for job in self.rows.values() if job.id in job_ids]
 
     def assign(self, job_id: int, holder: str) -> None:
         self.rows[job_id] = replace(self.rows[job_id], assignee=holder)
@@ -412,11 +416,21 @@ class MemoryPlannerStore:
         return [m for m in self.rows.values() if m.conversation == conversation]
 
     def conversations(self, username: str) -> list[Conversation]:
-        firsts = [m for m in self.rows.values() if m.username == username and m.id == m.conversation]
+        chats = [m for m in self.rows.values() if m.username == username and m.source == "chat"]
+        firsts = [m for m in chats if m.id == m.conversation]
         return [Conversation(m.id, m.question, m.asked_at) for m in reversed(firsts)]
 
-    def claim(self, worker: str) -> Message | None:
-        found = next((m for m in self.rows.values() if m.status == "waiting"), None)
+    def add_scan(self) -> Message:
+        scan: Message = replace(self.ask("", ""), source="scan")
+        self.rows[scan.id] = scan
+        return scan
+
+    def last_scan(self, *, answered: bool = False) -> Message | None:
+        scans = [m for m in self.rows.values() if m.source == "scan" and (not answered or m.status == "answered")]
+        return scans[-1] if scans else None
+
+    def claim(self, worker: str, source: MessageSource) -> Message | None:
+        found = next((m for m in self.rows.values() if m.status == "waiting" and m.source == source), None)
         if found is None:
             return None
         self.rows[found.id] = replace(found, status="working", worker=worker)
@@ -427,7 +441,36 @@ class MemoryPlannerStore:
 
     def finish(self, message_id: int, worker: str, *, error: str = "", **kept: Any) -> bool:
         status = "failed" if error else "answered"
-        self.rows[message_id] = replace(self.rows[message_id], status=status, error=error, **kept)
+        ended = datetime.now(UTC)
+        self.rows[message_id] = replace(self.rows[message_id], status=status, error=error, ended_at=ended, **kept)
+        return True
+
+
+class MemoryFindingStore:
+    """A ``FindingStore`` in a dictionary."""
+
+    def __init__(self) -> None:
+        self.rows: dict[int, Finding] = {}
+
+    def add(self, kind: FindingKind, job_id: int, other_id: int, summary: str, evidence: Sequence[str]) -> bool:
+        if any(f.kind == kind and {f.job_id, f.other_id} == {job_id, other_id} for f in self.rows.values()):
+            return False
+        new: int = len(self.rows) + 1
+        found_at = datetime.now(UTC)
+        self.rows[new] = Finding(new, kind, job_id, other_id, summary, tuple(evidence), "open", "", None, found_at)
+        return True
+
+    def get(self, finding_id: int) -> Finding | None:
+        return self.rows.get(finding_id)
+
+    def listed(self) -> list[Finding]:
+        return sorted(self.rows.values(), key=lambda f: (f.status != "open", -f.id))
+
+    def decide(self, finding_id: int, status: FindingStatus, by: str) -> bool:
+        if self.rows[finding_id].status != "open":
+            return False
+        decided = replace(self.rows[finding_id], status=status, decided_by=by, decided_at=datetime.now(UTC))
+        self.rows[finding_id] = decided
         return True
 
 

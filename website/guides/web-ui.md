@@ -14,6 +14,18 @@ Sign in with the user `admin` and `MFACTORY_ADMIN_PASSWORD` from `.env`. `[auth]
 
 On a job you can answer a human step, assign it, make it wait, continue, and stop it. A stopped job ends as rejected, with your reason in its history and on its issue, and cannot be started again. A coding tool may not answer a step that waits for a person.
 
+## Alerts
+
+The top of the job desk, which is the home page, lists what needs you, one line each, whichever desk is open:
+
+- **Waits for you**, or for a team of yours: someone paused the job until you have done something.
+- **Needs an answer**: the job is at a step you may answer, such as an approval.
+- **Stuck**: the job goes on only when somebody sees to the cause, such as a missing model key, or a job it waited for that failed.
+- **Duplicate** and **Dependency**: what [the planner found](#what-the-planner-finds).
+- **Project**: a project whose pipes cannot be read.
+
+A job assigned to someone else is theirs, and not in your list. A line goes away when the thing is done. With nothing to do there is no list.
+
 ## Planner panel
 
 **Planner** in the top bar opens a chat beside any page. Ask it about your projects, jobs, runs and costs, such as "what happened to MF-55". It knows which page you have open, so "why does this job wait?" works on a job's page.
@@ -40,6 +52,19 @@ forbid:
 
 A new home starts with `[policies] mode = "log"`, which refuses nothing. Set it to `enforce` first.
 
+## What the planner finds
+
+The planner also compares the open jobs by itself, and looks for two that ask for the same work, or one that needs what another makes. The alerts on the home page ask about each:
+
+- **Hold** makes the job wait until the other one is done.
+- **Stop** ends a duplicate as rejected, for good.
+- **Not a duplicate**, or **No, it does not**, turns the finding down for everyone. That pair is not reported again.
+- **Ask the planner** opens the chat with a question about it.
+
+It changes nothing by itself: a decision is yours, needs the same rights as on the job's page, and is logged. You see a finding only when you see both of its jobs. The **Planner** page lists them all, also those already decided, and says when the last scan ran or why it failed.
+
+A scan starts at most every 30 minutes, and only when a job is new or has moved. It spends model tokens: change `scan_minutes` in [platform.toml](/reference/platform-toml#planner), or set it to 0 for no scans.
+
 ## Setup
 
 | Page | What it is |
@@ -49,7 +74,7 @@ A new home starts with `[policies] mode = "log"`, which refuses nothing. Set it 
 | Agents | Defaults and drafts, status, prompt, tools |
 | Evals | Eval runs posted by the CLI |
 | Policies | The home's policies and what looks wrong |
-| Planner | Findings from the followed repositories |
+| Planner | What the planner found in the open jobs, and what was decided |
 
 ## Settings
 

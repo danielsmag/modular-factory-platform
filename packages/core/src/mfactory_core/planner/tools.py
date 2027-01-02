@@ -9,20 +9,23 @@ tool.
 import functools
 import json
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Final
 
 from mfactory_core.errors import FactoryError
 from mfactory_core.jobs import Job, JobActions, JobService
+from mfactory_core.planner.findings import FindingKind, Findings
 from mfactory_core.planner.messages import PlannerError
 from mfactory_core.reads import FactoryReads, quoted
 
 AGENT: Final = "planner"
-"""The agent that answers in the chat."""
+"""The agent that answers in the chat, and that compares the open jobs."""
 MAX_CHANGES: Final = 5
 """The most changes one message makes. The next message may make more."""
+MAX_FOUND: Final = 10
+"""The most findings one scan reports."""
 READ_TOOLS: Final = (
     "list_projects",
     "list_pipes",
@@ -37,8 +40,11 @@ READ_TOOLS: Final = (
     "list_desks",
     "list_connections",
     "list_policies",
+    "list_findings",
 )
 """Methods of ``FactoryReads``."""
+SCAN_READ_TOOLS: Final = ("job_status", "read_job_file")
+"""What a scan may read: it sees every job, so it is given no more than it needs."""
 CHANGE_TOOLS: Final = (
     "create_job",
     "assign_job",
@@ -51,9 +57,10 @@ CHANGE_TOOLS: Final = (
 )
 """Methods of ``PlannerTools``."""
 TOOLS: Final[Mapping[str, bool]] = (
-    dict.fromkeys((*READ_TOOLS, "who_can_hold"), False) | dict.fromkeys(CHANGE_TOOLS, True)
+    dict.fromkeys((*READ_TOOLS, "who_can_hold", "report_finding"), False) | dict.fromkeys(CHANGE_TOOLS, True)
 )
-"""Every tool the planner is given, and whether it changes something."""
+"""Every tool the planner is ever given, and whether it changes a job. ``report_finding`` is a scan's, and only
+suggests."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,12 +91,12 @@ class PlannerTools:
         self._lock = threading.Lock()  # a model may ask for several calls at once, and they run on threads
 
     def all(self) -> list[Callable[..., str]]:
-        looking = [self._looking(getattr(self._reads, name)) for name in READ_TOOLS]
+        looking = [_looking(getattr(self._reads, name), self._check) for name in READ_TOOLS]
         return [_as_tool(tool) for tool in (*looking, self.who_can_hold, *(getattr(self, n) for n in CHANGE_TOOLS))]
 
     def who_can_hold(self, job_id: int | str) -> dict[str, Any]:
         """The users and teams a job may be assigned to or wait for, by name and by the id the other tools take."""
-        self._allow("who_can_hold", False, Target())
+        _allow(self._check, "who_can_hold", False, Target())
         job: Job = self._reads.job(job_id)
         return {
             "users": [{"username": user.username, "name": user.name} for user in self._actions.assignable(job)],
@@ -183,11 +190,6 @@ class PlannerTools:
         pipes: dict[str, Any] = self._reads.project(project).get("pipelines") or {}
         return str(pipes.get("default") or "")
 
-    def _allow(self, tool: str, change: bool, target: Target) -> None:
-        refusal: str = self._check(tool, change, target)
-        if refusal:
-            raise PlannerError(refusal)
-
     @contextmanager
     def _change(self, tool: str, target: Target) -> Iterator[None]:
         """Around one change: allowed by the policies, and within the number a message may make. One that fails does not
@@ -198,17 +200,61 @@ class PlannerTools:
                     f"one message makes at most {MAX_CHANGES} changes, and this one has. Say what is left to do: "
                     "the person can ask for it in their next message"
                 )
-            self._allow(tool, True, target)
+            _allow(self._check, tool, True, target)
             yield
             self._made += 1
 
-    def _looking(self, read: Callable[..., Any]) -> Callable[..., Any]:
-        @functools.wraps(read)
-        def tool(*args: Any, **kwargs: Any) -> Any:
-            self._allow(read.__name__, False, Target())
-            return read(*args, **kwargs)
 
-        return tool
+class ScanTools:
+    """One scan's tools. It acts for nobody and sees every job, so it can change none: it reads jobs, and reports."""
+
+    def __init__(
+        self,
+        reads: FactoryReads,
+        findings: Findings,
+        check: ToolCheck = lambda *_: "",
+        redact: Callable[[str], str] = str,
+    ) -> None:
+        self._reads = reads
+        self._findings = findings
+        self._check = check
+        self._redact = redact
+        self._found = 0
+        self._lock = threading.Lock()
+
+    def all(self) -> list[Callable[..., str]]:
+        looking = [_looking(getattr(self._reads, name), self._check) for name in SCAN_READ_TOOLS]
+        return [_as_tool(tool) for tool in (*looking, self.report_finding)]
+
+    def report_finding(
+        self, kind: FindingKind, job_id: int | str, other_job: int | str, summary: str, evidence: Sequence[str] = ()
+    ) -> str:
+        """Report that ``job_id`` is a ``duplicate`` of ``other_job``, or ``depends`` on it. ``summary`` is one sentence
+        that says why. ``evidence`` is up to five short lines that show it, each naming the job and where it says so."""
+        with self._lock:
+            if self._found >= MAX_FOUND:
+                raise PlannerError(f"one scan reports at most {MAX_FOUND} findings: report the surest first next time")
+            _allow(self._check, "report_finding", False, Target())
+            job, other = self._reads.job(job_id), self._reads.job(other_job)
+            lines: list[str] = [self._redact(line) for line in evidence]
+            self._findings.report(kind, job.id, other.id, self._redact(summary), lines)
+            self._found += 1
+        return f"reported: {job.key}, {other.key}"
+
+
+def _allow(check: ToolCheck, tool: str, change: bool, target: Target) -> None:
+    refusal: str = check(tool, change, target)
+    if refusal:
+        raise PlannerError(refusal)
+
+
+def _looking(read: Callable[..., Any], check: ToolCheck) -> Callable[..., Any]:
+    @functools.wraps(read)
+    def tool(*args: Any, **kwargs: Any) -> Any:
+        _allow(check, read.__name__, False, Target())
+        return read(*args, **kwargs)
+
+    return tool
 
 
 def _of(job: Job) -> Target:

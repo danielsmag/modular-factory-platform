@@ -197,6 +197,10 @@ class JobService:
             raise JobNotFoundError(f"there is no job {job_key(job_id)}")
         return job
 
+    def named(self, job_ids: Collection[int]) -> dict[int, Job]:
+        """The jobs with those ids, by id. One that is not there is left out."""
+        return {job.id: job for job in self.store.named(job_ids)}
+
     def jobs(
         self,
         project: str | None = None,

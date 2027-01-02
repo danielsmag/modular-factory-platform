@@ -29,6 +29,9 @@ the author is also answered by their reply on the issue, where the tracker says 
 ``GET /jobs/{id}/runs/{run}/events`` is what an agent did in one try of a step, and ``.../stream`` the same as
 server-sent events that go on while the run does (see ``trace_hub.py``). A page that cannot stream asks for the events.
 
+``GET /alerts`` is what waits for who asks, of every job they see: each open job that needs something of them, with
+``need`` saying what (``JobActions.need``). The home page shows it on top.
+
 Writes need the header ``X-Requested-By: mfactory`` (see ``guards.py``).
 """
 
@@ -152,6 +155,8 @@ def refused(error: Exception) -> HTTPException:
 HEARTBEAT_SECONDS = 15.0
 """How long a stream waits for news before it sends a comment, which keeps the connection from being closed as idle."""
 BATCH = 500
+MAX_OPEN = 500
+"""The most open jobs of one status that are looked through for alerts."""
 
 
 def frame(event: str, data: object, event_id: int | None = None) -> str:
@@ -311,6 +316,27 @@ def jobs_router(
             return {"jobs": rows, "pipes": pipes, "error": None}
         except JobStoreError as e:
             return {"jobs": [], "pipes": {}, "error": str(e)}
+
+    @router.get("/alerts")
+    def alerts(response: Response, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
+        """The open jobs that need something of you, newest first."""
+        response.headers["Cache-Control"] = "no-store"
+        if jobs.error is not None:
+            return {"jobs": [], "error": jobs.error}
+        asker: JobActions = as_viewer(viewer)
+        try:
+            names: dict[str, str] = viewers.names()
+            open_jobs: list[Job] = [
+                job
+                for state in ("running", "waiting")
+                for job in jobs.jobs(None, state, MAX_OPEN, viewer.projects(), None, viewer.holders())
+            ]
+            needs = [(job, need) for job in open_jobs if (need := asker.need(job)) is not None]
+            needs.sort(key=lambda each: each[0].id, reverse=True)
+            rows = [jobs.summary(job) | shown(job, viewer, names) | {"need": need} for job, need in needs]
+        except REFUSED as e:
+            raise refused(e) from None
+        return {"jobs": rows, "error": None}
 
     @router.get("/jobs/{job_id}")
     def show_job(job_id: int, response: Response, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:

@@ -56,7 +56,7 @@ from mfactory_core.jobs import (
     move,
     outcomes,
 )
-from mfactory_core.jobs.model import job_key
+from mfactory_core.jobs.model import RETRY_NOTE, job_key
 from mfactory_core.jobs.picks import chosen_by, offer, read_pick
 from mfactory_core.jobs.proposals import Directory, ProposalError, approval_of, ask, check, read
 from mfactory_core.pipes.model import PipeError, Pipeline, Step
@@ -559,7 +559,7 @@ class Worker:
             self._jobs.save(escalate(job, pipeline, f"{error}; failed {job.attempts} times"))
             return
         wait: float = self._settings.retry_seconds * 2 ** (job.attempts - 1)
-        self._release(job, f"{error}. Trying again", wait, attempts=job.attempts)
+        self._release(job, f"{error}{RETRY_NOTE}", wait, attempts=job.attempts)
 
     def _release(self, job: Job, note: str, wait_seconds: float, *, attempts: int) -> None:
         self._jobs.release(

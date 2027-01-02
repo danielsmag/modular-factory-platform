@@ -162,6 +162,9 @@ export type JobDetail = Job & {
 };
 /** `pipes` is, for each `pipe_digest` in the list, the names of the pipe's steps that are switched on, in order. */
 export type Listing = { jobs: Job[]; pipes: Record<string, string[]>; error: string | null };
+/** An open job that needs something of the reader: it waits for them or a team of theirs, its step takes their answer,
+ * or it is stuck until someone sees to the cause. */
+export type JobAlert = Job & { need: "wait" | "answer" | "stuck" };
 export type ProjectChoice = { name: string; pipes: string[]; default: string | null; problem: string | null };
 
 const slots = createSlots();
@@ -172,6 +175,7 @@ export const listing = (desk: number | "mine" | null = null): Slot<Listing> => {
   const only = desk === null ? "" : desk === "mine" ? "&assignee=me" : `&desk=${desk}`;
   return slots.ask<Listing>(`listing:${desk ?? "all"}`, `${API}/jobs?limit=200${only}`);
 };
+export const alerts = (): Slot<{ jobs: JobAlert[]; error: string | null }> => slots.ask("alerts", `${API}/alerts`);
 export const desks = (): Slot<DeskListing> => slots.ask<DeskListing>("desks", `${API}/desks`);
 export const detail = (id: number): Slot<JobDetail> => slots.ask<JobDetail>(`job:${id}`, `${API}/jobs/${id}`);
 /** The text of a job's file. The API answers it as plain text, so it is read here, not as JSON. */

@@ -60,15 +60,18 @@ class FactoryReads:
         connections: Callable[[], list[dict[str, Any]]],
         policies: Callable[[], dict[str, Any]],
         viewer: Viewer,
+        findings: Callable[[Viewer], list[dict[str, Any]]] = lambda _: [],
     ) -> None:
         """``desks`` is None with sign-in off. ``connections`` lists the saved ones without their values, and both it
-        and ``policies`` raise a FactoryError when they cannot be read."""
+        and ``policies`` raise a FactoryError when they cannot be read. ``findings`` are the planner's that a viewer
+        sees."""
         self._source = source
         self._jobs = jobs
         self._desks = desks
         self._connections = connections
         self._policies = policies
         self._viewer = viewer
+        self._findings = findings
 
     # ---- projects ----
 
@@ -172,6 +175,11 @@ class FactoryReads:
             },
         }
 
+    def list_findings(self) -> dict[str, Any]:
+        """What the planner found when it last compared the open jobs: a ``job`` that is a ``duplicate`` of another
+        (``other``), or that ``depends`` on it, why, and whether a person decided about it. ``open``: nobody has."""
+        return {"findings": self._findings(self._viewer)}
+
     # ---- jobs ----
 
     def job(self, named: int | str) -> Job:
@@ -210,8 +218,8 @@ class FactoryReads:
 
     def job_log(self, job_id: int | str) -> dict[str, Any]:
         """What people did to a job, oldest first: who made, assigned, paused, continued, answered or stopped it, when,
-        and through what: the page, a coding tool (``mcp``) or the planner. What agents did is in ``job_status`` and
-        ``list_runs``. A change from before the log began is not in it."""
+        and through what: the page, a coding tool (``mcp``), the planner, or a ``finding`` of the planner's. What agents
+        did is in ``job_status`` and ``list_runs``. A change from before the log began is not in it."""
         job: Job = self.job(job_id)
         if self._jobs.activity is None:
             raise ReadError("there is no log of changes: it needs the platform database")

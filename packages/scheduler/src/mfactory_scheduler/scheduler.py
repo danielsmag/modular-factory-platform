@@ -44,7 +44,8 @@ A job with a pull request follows it. Closed without merging, it ends the job. M
 
 The scheduler also keeps the trace tidy: on start and then once a day it removes the events of the runs that ended
 more than ``[trace] keep_days`` ago (the run itself stays, with its tokens and cost). It is the one copy that holds
-the lock, so it is the one that does it.
+the lock, so it is the one that does it. For the same reason it asks for the planner's scans of the open jobs, when one
+is due (``mfactory_core.planner.scans``). A worker does them.
 """
 
 import logging
@@ -86,6 +87,7 @@ from mfactory_core.jobs.comments import (
 from mfactory_core.jobs.engine import MERGED_BY_HAND
 from mfactory_core.jobs.model import job_key
 from mfactory_core.pipes.graph import END_STATES
+from mfactory_core.planner import Scans
 from mfactory_core.projects import ProjectSet, Subscription
 from mfactory_core.users import Access, People
 from mfactory_scheduler.authors import AuthorGate
@@ -134,6 +136,7 @@ class Scheduler:
         jira_settings: JiraSettings | None = None,
         people: People | None = None,
         authors: str = "anyone",
+        scans: Scans | None = None,
     ) -> None:
         """``projects`` is asked on every tick, so a project added to the home is followed at once.
 
@@ -145,12 +148,14 @@ class Scheduler:
         platform's ``[jira]``: which of them become jobs, and where they move.
         ``people`` says which user a tracker's account is. None: sign-in is off, and the tracker says who may answer.
         ``authors`` is ``[issues] authors``: whose issues become jobs. It takes ``people``.
+        ``scans`` says when the planner compares the open jobs. None: it is off.
         """
         self._projects = projects
         self._github = github
         self._jobs = jobs
         self._reader = reader
         self._people = people
+        self._scans = scans
         self._gate: AuthorGate | None = (
             AuthorGate(people, "team" if authors == "team" else "users")
             if people is not None and authors != "anyone"
@@ -219,9 +224,20 @@ class Scheduler:
                     except FactoryError as e:  # the home's projects cannot be read, or the database is down
                         log.warning("%s", e)
                     self.prune_if_due()
+                    self.scan_if_due()
                 stop.wait(interval)
         finally:
             lock.release()
+
+    def scan_if_due(self) -> None:
+        """Ask the planner to compare the open jobs, when it is time and something has changed."""
+        if self._scans is None:
+            return
+        try:
+            if self._scans.add_if_due() is not None:
+                log.info("asked the planner to compare the open jobs")
+        except FactoryError as e:  # the database is down: tried again on the next tick
+            log.warning("cannot ask for a scan of the open jobs: %s", e)
 
     def prune_if_due(self) -> None:
         """Remove the events of the runs older than ``keep_days``, on the first call and then once a day."""

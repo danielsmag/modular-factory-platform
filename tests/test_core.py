@@ -9,7 +9,7 @@ from time import sleep
 import pytest
 from alembic import command
 
-from mfactory_core import EmptyDashboardSource, Planner, Settings
+from mfactory_core import EmptyDashboardSource, Settings
 from mfactory_core.db.schema import DatabaseSchema
 from mfactory_core.home import load_platform_settings
 from mfactory_core.init import run as run_init
@@ -28,7 +28,6 @@ def test_the_empty_source_has_nothing_to_show() -> None:
     source = EmptyDashboardSource()
     assert asdict(source.projects()) == {"projects": [], "plan_usage": None, "problems": []}
     assert asdict(source.queue()) == {"rows": [], "errors": []}
-    assert source.planner() == Planner()
 
 
 def test_empty_results_do_not_share_their_lists() -> None:

@@ -105,6 +105,10 @@ class JobStore(Protocol):
 
     def get(self, job_id: int) -> Job | None: ...
 
+    def named(self, job_ids: Collection[int]) -> list[Job]:
+        """The jobs with those ids, in no order. One that is not there is left out."""
+        ...
+
     def sub_jobs(self, job_id: int) -> list[Job]:
         """The job's sub jobs, oldest first."""
         ...
@@ -488,6 +492,13 @@ class PostgresJobStore:
         with self._db() as db:
             row = db.execute(f"SELECT {_COLUMNS} FROM {JOBS_TABLE} WHERE id = %s", (job_id,)).fetchone()
         return None if row is None else _job(row)
+
+    def named(self, job_ids: Collection[int]) -> list[Job]:
+        if not job_ids:
+            return []
+        with self._db() as db:
+            rows = db.execute(f"SELECT {_COLUMNS} FROM {JOBS_TABLE} WHERE id = ANY(%s)", (list(job_ids),)).fetchall()
+        return [_job(row) for row in rows]
 
     def sub_jobs(self, job_id: int) -> list[Job]:
         with self._db() as db:

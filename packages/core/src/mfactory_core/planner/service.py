@@ -66,7 +66,7 @@ class PlannerService:
     def conversation(self, username: str, conversation: int) -> list[Message]:
         """The messages of one of the user's conversations, oldest first."""
         found: list[Message] = self._ready().conversation(conversation)
-        if not found or found[0].username != username:
+        if not found or found[0].username != username or found[0].source != "chat":
             raise PlannerNotFoundError(f"there is no conversation {conversation}")
         return found
 

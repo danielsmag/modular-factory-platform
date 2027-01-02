@@ -3,8 +3,6 @@
 from mfactory_core.dashboard import (
     DashboardSource,
     EmptyDashboardSource,
-    Planner,
-    PlannerCounts,
     Projects,
     Queue,
 )
@@ -14,8 +12,6 @@ from mfactory_core.settings import Settings
 __all__ = [
     "DashboardSource",
     "EmptyDashboardSource",
-    "Planner",
-    "PlannerCounts",
     "Projects",
     "Queue",
     "RepoDashboardSource",

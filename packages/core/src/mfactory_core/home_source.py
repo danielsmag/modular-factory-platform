@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any, Final
 
-from mfactory_core.dashboard import Planner, ProjectError, ProjectNotFoundError, Projects, Queue
+from mfactory_core.dashboard import ProjectError, ProjectNotFoundError, Projects, Queue
 from mfactory_core.factory_files import read_factory_file
 from mfactory_core.github import GitHubError, HttpGitHubClient, Token, find_token
 from mfactory_core.home import PlatformSettings, load_platform_settings
@@ -29,7 +29,7 @@ NO_TOKEN: Final = (
 
 
 class HomeDashboardSource:
-    """Every project the home repository follows. No queue and no planner findings yet."""
+    """Every project the home repository follows. No queue yet."""
 
     def __init__(
         self,
@@ -59,9 +59,6 @@ class HomeDashboardSource:
 
     def queue(self) -> Queue:
         return Queue()
-
-    def planner(self) -> Planner:
-        return Planner()
 
     def file(self, project: str, path: str) -> bytes | None:
         """A file from the project's copy of ``factory/``, the same copy its row was read from."""

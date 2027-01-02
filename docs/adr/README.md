@@ -67,6 +67,8 @@ it costs.
   and sees what the person who asks may see
 - [0037-the-planner-changes-jobs.md](0037-the-planner-changes-jobs.md): in the chat the planner changes jobs as the person
   who asks, at most 5 a message, and each change is logged
+- [0038-the-planner-compares-open-jobs.md](0038-the-planner-compares-open-jobs.md): the planner looks for duplicates and
+  dependencies among the open jobs, and a person decides about each
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

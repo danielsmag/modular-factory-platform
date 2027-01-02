@@ -47,6 +47,8 @@ Every `[refresh] seconds` (60 by default) it:
    `MERGED` at the first person's step it is in, by whoever merged;
 8. **shows where each job is**: a label on its issue, and on Jira, by `[jira.move]`, the ticket's status. The ticket is moved once each time its job enters a named step, by a transition its workflow allows. One that
    cannot move stays, and the job's page says why ([ADR 0012](../../docs/adr/0012-jira-moves.md)).
+9. **asks the planner to compare the open jobs**, `[planner] scan_minutes` (30) after the last time and only when a job is
+   new or has moved. A worker does it ([ADR 0038](../../docs/adr/0038-the-planner-compares-open-jobs.md)).
 
 An issue gives one job, ever, so a second poll, a second copy, or a label taken off and put on again makes nothing.
 The job's title and text are copied from the issue when it is made, and an agent is given them inside a fence marked

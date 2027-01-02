@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from types import FrameType
 
@@ -26,7 +27,16 @@ from mfactory_core.home import PlatformSettings, find_home, load_platform_settin
 from mfactory_core.home_source import build_home_source, github_tokens
 from mfactory_core.jobs import JobActions, JobService, JobStore, job_store_state
 from mfactory_core.jobs.proposals import Directory, Place
-from mfactory_core.planner import PlannerStore, asker, planner_store
+from mfactory_core.planner import (
+    Findings,
+    MessageSource,
+    PlannerStore,
+    Scans,
+    asker,
+    finding_row,
+    finding_store,
+    planner_store,
+)
 from mfactory_core.pricing import PriceBook
 from mfactory_core.projects import build_project_loader
 from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
@@ -116,6 +126,7 @@ def main() -> int:
     people: People | None = None if users is None else People(users)
     desks: Desks | None = None if users is None else Desks(users, lambda: source.project_teams() or {})
     asked_jobs = JobService(source, jobs)
+    findings = Findings(finding_store(os.environ), asked_jobs, partial(JobActions, asked_jobs, people))
 
     def reads(viewer: Viewer) -> FactoryReads:
         """What the planner reads for someone, as the API's MCP tools do."""
@@ -123,7 +134,15 @@ def main() -> int:
         with contextlib.suppress(FactoryError):  # the connections page says why
             ids = [row["conn_id"] for row in connections.rows()]
         report = PolicyReport(home, AgentLoader(), settings.policies.mode, ids)
-        return FactoryReads(source, asked_jobs, desks, connections.rows, report.listing, viewer)
+        return FactoryReads(
+            source,
+            asked_jobs,
+            desks,
+            connections.rows,
+            report.listing,
+            viewer,
+            lambda viewer: [finding_row(seen) for seen in findings.seen_by(viewer)],
+        )
 
     def model_key(agent: AgentSpec) -> ModelKey | None:
         return keys.find(agent.provider, agent.key)
@@ -171,23 +190,30 @@ def main() -> int:
             threads = [threading.Thread(target=answerer.run_forever, args=(stop,), name="answers")]
             messages: PlannerStore | None = planner_store(os.environ) if settings.planner.enabled else None
             if messages is not None:
-                planner = Planner(
-                    name,
-                    messages,
-                    lambda username: asker(people, source.project_teams(), username),
-                    reads,
-                    lambda viewer, message: JobActions(asked_jobs, people, viewer, "planner", message),
-                    asked_jobs,
-                    agents,
-                    AgentLoader(),
-                    LangGraphRunner(keys=model_key),
-                    os.environ,
-                    Path(snapshots) / "planner",
-                    keys,
-                    PriceBook(settings.prices),
-                    policies=lambda: load_policies(home, settings.policies.mode),
-                )
-                threads.append(threading.Thread(target=planner.run_forever, args=(stop,), name="planner"))
+                sources: tuple[MessageSource, ...] = ("chat", "scan")
+                for asked in sources:
+                    planner = Planner(
+                        name,
+                        messages,
+                        lambda username: asker(people, source.project_teams(), username),
+                        reads,
+                        lambda viewer, message: JobActions(asked_jobs, people, viewer, "planner", message),
+                        asked_jobs,
+                        agents,
+                        AgentLoader(),
+                        LangGraphRunner(keys=model_key),
+                        os.environ,
+                        Path(snapshots) / f"planner-{asked}",
+                        keys,
+                        Scans(messages, asked_jobs, settings.planner.scan_minutes),
+                        findings,
+                        asked,
+                        PriceBook(settings.prices),
+                        policies=lambda: load_policies(home, settings.policies.mode),
+                    )
+                    threads.append(
+                        threading.Thread(target=planner.run_forever, args=(stop,), name=f"planner-{asked}")
+                    )
             log = logging.getLogger("mfactory.worker")
             log.info("%s is waiting for jobs", name)
             if sandbox is None:
