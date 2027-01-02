@@ -53,9 +53,12 @@ it costs.
   or project
 - [0028-step-reads.md](0028-step-reads.md): a pipe's agent step may list what its agent is given
 - [0029-job-keys.md](0029-job-keys.md): a job is named `MF-<id>` everywhere, one key across the platform
+- [0030-remote-agents.md](0030-remote-agents.md): a step can be done by a remote agent, over A2A
 - [0031-skills-kit.md](0031-skills-kit.md): `mfactory-cli skills install` gives a coding tool skills for the platform
 - [0032-ask-a-jobs-agent.md](0032-ask-a-jobs-agent.md): a job's agent can be asked about its run; a worker starts it
   again, without tools, to answer
+- [0033-agentcore-agents.md](0033-agentcore-agents.md): a remote agent can be on Amazon Bedrock AgentCore, signed in to
+  with AWS credentials, with a session for each run
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

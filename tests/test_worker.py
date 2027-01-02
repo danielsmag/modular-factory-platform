@@ -51,7 +51,7 @@ from mfactory_agents.runner import AgentTool, SchemaTool
 from mfactory_agents.store import Deployment
 from mfactory_api.container import Container
 from mfactory_connections import ConnectionsState, GitHubAppTokens, HttpResponse, ModelKeys
-from mfactory_connections.a2a import RemoteAgent, RemoteTask
+from mfactory_connections.a2a import RemoteAddress, RemoteAgent, RemoteTask
 from mfactory_core import EmptyDashboardSource
 from mfactory_core.github import NewTreeEntry, PullRequest
 from mfactory_core.home import init_home
@@ -1006,9 +1006,9 @@ class Ciso:
         self.sent: list[str] = []
         self.cancelled: list[str] = []
 
-    def card(self, url: str, headers: Mapping[str, str]) -> RemoteAgent:
-        assert (url, headers["Authorization"]) == ("https://ciso.example.com", "Bearer ciso-token")
-        return RemoteAgent("Security Reviewer", "2.1", f"{url}/rpc", "JSONRPC", "1.0", headers=headers)
+    def card(self, address: RemoteAddress) -> RemoteAgent:
+        assert (address.url, address.headers["Authorization"]) == ("https://ciso.example.com", "Bearer ciso-token")
+        return RemoteAgent("Security Reviewer", "2.1", f"{address.url}/rpc", "JSONRPC", "1.0", address=address)
 
     def send(self, agent: RemoteAgent, text: str) -> RemoteTask:
         self.sent.append(text)

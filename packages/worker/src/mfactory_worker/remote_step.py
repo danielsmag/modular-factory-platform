@@ -9,9 +9,10 @@ errors for a step that cannot start, a run that is over, and an agent that could
 """
 
 import logging
+import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from mfactory.sdk import Connection
@@ -19,8 +20,8 @@ from mfactory_agents import AgentSpec, TextDelta, TextDone
 from mfactory_agents.mcp_tools import FindConnection
 from mfactory_agents.policies import Decision
 from mfactory_agents.runner import remote_tool
-from mfactory_connections.a2a import A2AClient, RemoteAgent, RemoteAgentError, RemoteTask
-from mfactory_core.endpoint import Endpoint, endpoint
+from mfactory_connections.a2a import A2AClient, RemoteAddress, RemoteAgent, RemoteAgentError, RemoteTask
+from mfactory_connections.remote_address import remote_address
 from mfactory_core.errors import FactoryError
 from mfactory_core.jobs import REMOTE_MODEL, Job, JobError, JobStore, Run, RunClosedError, TraceStore
 from mfactory_core.jobs.model import REMOTE_NOTE
@@ -30,7 +31,6 @@ from mfactory_worker.workspace_runs import Subscriptions
 
 log = logging.getLogger("mfactory.worker")
 
-CONN_TYPE: Final = "a2a"
 DEFAULT_TIMEOUT_MINUTES: Final = 60
 FIRST_WAIT_SECONDS: Final = 5.0
 LONGEST_WAIT_SECONDS: Final = 60.0
@@ -91,12 +91,6 @@ class Answered:
     trace: TraceWriter
 
 
-@dataclass(frozen=True, slots=True)
-class _Reached:
-    agent: RemoteAgent
-    secrets: tuple[str, ...]
-
-
 class RemoteStep:
     """``find`` looks a connection up by id. ``mark`` keeps a public job's text off GitHub (``AgentConnections.mark``).
     """
@@ -135,7 +129,7 @@ class RemoteStep:
         if work.reads is None:
             raise CannotSendError("is sent only what the step's `reads` names: add it to the pipe")
         try:
-            reached: _Reached = self._reach(agent.a2a)
+            remote: RemoteAgent = self._reach(agent.a2a)
             repo: str = self._subscriptions.get(job.project).repo
         except FactoryError as e:
             raise CannotSendError(f"cannot be asked: {e}") from e
@@ -144,7 +138,7 @@ class RemoteStep:
             raise CannotSendError(f"cannot be asked: {decision.tool} {decision.message}")
 
         job = self._mark(job, work.parent)
-        redactor: Redactor = work.redactor(reached.secrets)
+        redactor: Redactor = work.redactor(remote.address.secrets)
         text: str = redactor(_message(job, agent, repo, work.given))
         run: Run = self._traces.start_run(
             job.id,
@@ -152,35 +146,36 @@ class RemoteStep:
             visit=job.version,
             attempt=job.attempts,
             agent=agent.name,
-            model=f"{REMOTE_MODEL}{reached.agent.label}",
+            model=f"{REMOTE_MODEL}{remote.label}",
             worker=work.worker,
         )
+        remote = remote.in_session(_session(run))
         trace: TraceWriter = work.writer(run, redactor)
         if decision is not None and decision.message:
             trace.note(f"{decision.tool} {decision.message}")
         try:
-            task: RemoteTask = self._client.send(reached.agent, text)
+            task: RemoteTask = self._client.send(remote, text)
         except RemoteAgentError as e:
             raise RemoteFailedError(str(e), trace) from e
         if task.id:
             try:
                 self._traces.set_remote_task(run.id, agent.a2a, task.id)
             except JobError:  # nobody would ask about it again
-                self._cancel(reached.agent, task.id)
+                self._cancel(remote, task.id)
                 raise
         names: str = ", ".join(work.reads) or "nothing from the job"
-        trace.note(f"Sent to {reached.agent.label}: {names} ({len(text):,} characters)")
-        return self._after(job, agent, run, reached.agent, task, trace, redactor)
+        trace.note(f"Sent to {remote.label}: {names} ({len(text):,} characters)")
+        return self._after(job, agent, run, remote, task, trace, redactor)
 
     def _ask(self, job: Job, agent: AgentSpec, work: Work, run: Run) -> Waiting | Answered:
         assert run.remote_task and run.remote_connection  # set together
         try:
-            reached: _Reached = self._reach(run.remote_connection)
-            task: RemoteTask = self._client.get(reached.agent, run.remote_task)
+            remote: RemoteAgent = self._reach(run.remote_connection, run)
+            task: RemoteTask = self._client.get(remote, run.remote_task)
         except FactoryError as e:
             raise CannotAskError(str(e), work.writer(run, work.redactor(()))) from e
-        redactor: Redactor = work.redactor(reached.secrets)
-        return self._after(job, agent, run, reached.agent, task, work.writer(run, redactor), redactor)
+        redactor: Redactor = work.redactor(remote.address.secrets)
+        return self._after(job, agent, run, remote, task, work.writer(run, redactor), redactor)
 
     def _after(
         self,
@@ -235,7 +230,7 @@ class RemoteStep:
             assert run.remote_task and run.remote_connection  # what makes it a remote run
             end: str = "Its task was cancelled."
             try:
-                self._client.cancel(self._reach(run.remote_connection).agent, run.remote_task)
+                self._client.cancel(self._reach(run.remote_connection, run), run.remote_task)
             except RemoteAgentError as e:  # it may have ended by itself; either way nobody waits for it
                 end = f"Its task could not be cancelled: {e}"
             try:
@@ -252,18 +247,16 @@ class RemoteStep:
         moved: datetime | None = job.history[-1].at if job.history else None
         return moved is None or self._clock() - moved >= timedelta(seconds=LEFT_SECONDS)
 
-    def _reach(self, conn_id: str) -> _Reached:
-        """The agent behind a connection, its card read now. Raises RemoteAgentError."""
+    def _reach(self, conn_id: str, run: Run | None = None) -> RemoteAgent:
+        """The agent behind a connection, its card read now, in ``run``'s session. Raises RemoteAgentError."""
         try:
             found: Connection = self._find(conn_id)
-            if found.conn_type != CONN_TYPE:
-                raise RemoteAgentError(f'the connection "{conn_id}" is of type {found.conn_type}, not {CONN_TYPE}')
-            at: Endpoint = endpoint(conn_id, found.values)
+            address: RemoteAddress = remote_address(conn_id, found.conn_type, found.values)
         except RemoteAgentError:
             raise
         except Exception as e:  # a store can raise its own errors, and none of them may end the worker
             raise RemoteAgentError(f'cannot use the connection "{conn_id}": {e}') from e
-        return _Reached(self._client.card(at.url, at.headers), at.secrets)
+        return self._client.card(address if run is None else address.in_session(_session(run)))
 
     def _cancel(self, remote: RemoteAgent, task_id: str) -> None:
         """Tell the agent to stop. It may refuse, or have ended the task meanwhile."""
@@ -271,6 +264,11 @@ class RemoteStep:
             self._client.cancel(remote, task_id)
         except RemoteAgentError as e:
             log.info("cannot cancel the task %s: %s", task_id, e)
+
+
+def _session(run: Run) -> str:
+    """The session of a run on a host that has them. Made from the run, so any worker can make it again."""
+    return str(uuid.uuid5(uuid.NAMESPACE_OID, f"{run.id} {run.started_at.astimezone(UTC).isoformat()}"))
 
 
 def _message(job: Job, agent: AgentSpec, repo: str, given: str) -> str:

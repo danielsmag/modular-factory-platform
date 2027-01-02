@@ -157,6 +157,13 @@ The agent is sent what `reads` names, and which job, project, repository, branch
 workspace. Policies see the sending as a tool that writes, `a2a__ciso_agent`. On a repository that is not private the
 job keeps what its agents write off GitHub. See [ADR 0030](../../docs/adr/0030-remote-agents.md).
 
+An agent on Amazon Bedrock AgentCore Runtime is named the same way, with an `agentcore` connection in place of the `a2a`
+one ([packages/connections](../connections/README.md#tools-for-agents)). Such an agent must:
+
+- return its task at once and work in the background: a call is cut after 60 seconds;
+- answer `/ping` with `HealthyBusy` while it works, or AgentCore may stop it as idle;
+- fetch the repository's code itself, with its own credentials.
+
 ## Working on the project's files
 
 An agent answers from the text it is given, unless its `agent.yaml` says it may look at the project:

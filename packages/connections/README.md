@@ -9,13 +9,15 @@ Status: started. Managed from the CLI, or in the web under Settings → Connecti
 | Folder | What it holds |
 | --- | --- |
 | `base.py` | `Connection`, the base class: fields, which are secret, masking, `test()`. |
-| `types/` | One subclass per type: `github`, `github_app`, `http`, `jira`, `anthropic`, `llm`, `mcp`, `slack`, `a2a`. |
+| `types/` | One subclass per type: `github`, `github_app`, `http`, `jira`, `anthropic`, `llm`, `mcp`, `slack`, `a2a`, `agentcore`. |
 | `stores/base.py` | `ConnectionStore`, the base class for where connections are kept. |
 | `stores/` | `env` (read-only), `postgres` (encrypted with Fernet), `aws` (Secrets Manager). |
 | `service.py` | `Connections`: lookup across stores in order, save, delete, test. |
 | `github_app.py` | `GitHubAppTokens`: signs in as a GitHub App and keeps an installation token per repository owner. |
 | `github_token.py` | `GitHubConnectionTokens`: the token for a repository from `github_default`, whichever type it is. |
 | `a2a.py` | `A2AClient`: the calls to an agent that runs elsewhere, on `a2a-sdk`. |
+| `remote_address.py` | Where such an agent is and how to sign in, from an `a2a` or an `agentcore` connection. |
+| `agentcore.py` | The address of an Amazon Bedrock AgentCore runtime, its AWS signature and its sessions. |
 | `model_keys.py` | `ModelKeys`: the API key for an agent's model: its `key` connection, else `<provider>_default`, else the environment. |
 
 The `llm` type (`provider`, `api_key`, `base_url`) covers OpenAI and any OpenAI-compatible endpoint: a gateway, or a local
@@ -46,7 +48,7 @@ Secrets stay in the environment, never in `platform.toml`:
 | `MFACTORY_DATABASE_URL` | the postgres store: `postgresql://user:password@host:5432/db` |
 | `MFACTORY_FERNET_KEY` | the postgres store's key; several, comma-separated, to rotate (the first encrypts) |
 | `MFACTORY_CONN_<ID>` | one connection as JSON: `{"conn_type": "github", "token": "..."}` |
-| `AWS_PROFILE`, `AWS_REGION`, … | the aws store, through the usual AWS chain. Needs the `aws` extra (`boto3`); the image has it |
+| `AWS_PROFILE`, `AWS_REGION`, … | the aws store, and `agentcore` connections without an access key, through the usual AWS chain. Needs the `aws` extra (`boto3`); the image has it |
 
 `deploy/docker-compose.yaml` has a `postgres` service (PostgreSQL 19).
 
@@ -75,6 +77,13 @@ in and lists them, saying which are read-only.
 
 An `a2a` connection is an agent that runs elsewhere: its URL, a token and any extra headers. It is not a tool: an agent's
 folder names it with `a2a` ([packages/agents](../agents/README.md#an-agent-that-runs-elsewhere)). Test reads its card.
+
+An `agentcore` connection is such an agent on Amazon Bedrock AgentCore Runtime. It takes the runtime's ARN, and signs in
+with the access key given, or with the platform's own AWS credentials when there is none. The runtime must use the A2A
+protocol and AWS (IAM) sign-in; one that takes JWTs is not supported yet. The credentials need two actions on the runtime:
+`bedrock-agentcore:InvokeAgentRuntime` and `bedrock-agentcore:GetAgentCard`. Both the worker and the API (for Test and
+the agent's page) sign in. Anyone who can edit connections can call every runtime the platform's own credentials may
+call, so allow only the ones you mean.
 
 ## In your code
 
