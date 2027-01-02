@@ -938,7 +938,8 @@ button.chip:hover { border-color: var(--accent); }
 .desk-option[aria-checked="true"] .desk-check { visibility: visible; }
 .desk-card { display: flex; flex-direction: column; gap: 6px; background: var(--panel-2); border: 1px solid var(--panel-line); border-radius: var(--radius); padding: 8px 10px; margin-bottom: 8px; cursor: pointer; overflow-wrap: anywhere; }
 .desk-card:hover, .desk-card:focus-within { border-color: var(--accent); }
-.desk-card-top { display: flex; justify-content: space-between; gap: 8px; font: var(--fs-floor) var(--mono); color: var(--muted); }
+/* The date goes to a line of its own when the key and the project leave no room for it. */
+.desk-card-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; font: var(--fs-floor) var(--mono); color: var(--muted); }
 .desk-when { flex: none; white-space: nowrap; }
 .desk-card-title { font-weight: 600; line-height: 1.4; text-decoration: none; }
 .desk-state { font-size: var(--fs-meta); color: var(--text-2); }
@@ -1046,8 +1047,9 @@ button.chip:hover { border-color: var(--accent); }
 .alerts-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 4px 16px; }
 .alerts ul { margin: 0; padding: 0; list-style: none; }
 .alert-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 16px; border-top: 1px solid var(--line); }
-.alert-text { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.alert-text { flex: 1 1 440px; min-width: 0; overflow-wrap: anywhere; }
 .alert-text p { margin: 0; }
+.alert-why { display: block; color: var(--text-2); }
 .alert-line .pf-actions { margin-top: 0; }
 .pf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 /* An open answer is long: what stands beside it stays at its first line. */

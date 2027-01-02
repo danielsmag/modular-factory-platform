@@ -182,14 +182,20 @@ def test_the_worker_runs_intake_then_waits_at_a_step_with_no_agent(tmp_path: Pat
     # A step whose agent never ends with an OUTCOME is tried three times, then the job escalates with the error.
     other: Job = jobs.create(start(pipe, project="shop", title="Slow checkout", text=""))
     runner.answers = [AgentResult("I think so.", None)] * 3
+    failures: list[str] = []
     for _ in range(5):  # job 1 is looked at again in between: it still has no sandbox
         worker.run_one()
+        failures.append(jobs.rows[other.id].failure)
         clock.now += timedelta(minutes=5)
     escalated: Job = jobs.rows[other.id]
     assert (escalated.step, escalated.status) == ("escalated", "waiting")
     assert (
         "did not end with OUTCOME" in escalated.history[-1].reason and "failed 3 times" in escalated.history[-1].reason
     )
+    # It says so from the first try on, though its status is never `failed`. Waiting for a sandbox is no failure.
+    assert "did not end with OUTCOME" in next(filter(None, failures))
+    assert escalated.failure == escalated.history[-1].reason
+    assert jobs.rows[1].note and jobs.rows[1].failure == ""
     assert input_text(job, [JobFile("intake.md", "intake", "ok", clock())]).endswith("### intake.md\n\nok\n")
 
 
