@@ -129,6 +129,13 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
   the issue as the answer to a step with `who: author`; `input_text` puts an answer written on GitHub or Jira inside a fence, as
   data ([ADR 0004](../../docs/adr/0004-issue-answers.md)).
 
+## People and access
+
+`users/` holds the organization's users, teams and job desks, and who may do what: `People`, `Desks` and `Access`.
+`audit.py` (`AuditLog`) keeps who changed them, and who changed a connection, in `mfactory_audit`
+([ADR 0047](../../docs/adr/0047-audit-log.md)). Each method that writes records what it changed, right after it. A new
+one has to do so too. Never give it a secret.
+
 ## The planner
 
 People ask the planner about what the platform has ([ADR 0036](../../docs/adr/0036-the-planner.md)).

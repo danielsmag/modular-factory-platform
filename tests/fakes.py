@@ -44,7 +44,7 @@ from mfactory_core.planner import (
 )
 from mfactory_core.planner.findings import FindingKind
 from mfactory_core.usage import TokenUsage
-from mfactory_core.users import ApiToken, Desk, Member, Team, User
+from mfactory_core.users import ApiToken, AuditAction, AuditEntry, AuditVia, Desk, Member, Team, User
 
 
 class MemoryJobStore:
@@ -593,6 +593,20 @@ class MemoryActivityStore:
 
     def of_job(self, job_id: int) -> list[Activity]:
         return [each for each in self._kept if each.job_id == job_id]
+
+
+class MemoryAuditStore:
+    """An ``AuditStore`` in a list."""
+
+    def __init__(self) -> None:
+        self._kept: list[AuditEntry] = []
+
+    def add(self, username: str, via: AuditVia, action: AuditAction, target: str, detail: Mapping[str, Any]) -> None:
+        now = datetime.now(UTC)
+        self._kept.append(AuditEntry(len(self._kept) + 1, now, username, via, action, target, dict(detail)))
+
+    def newest(self, limit: int, before: int | None = None) -> list[AuditEntry]:
+        return [e for e in reversed(self._kept) if before is None or e.id < before][:limit]
 
 
 class MemoryUserStore:

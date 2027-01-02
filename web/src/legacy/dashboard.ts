@@ -13,6 +13,7 @@ import { connectionsView, isEditingConnection } from "../views/connections";
 import type { User } from "../lib/session";
 import { accountView, resetAccount } from "../views/account";
 import { resetTeams, teamsView } from "../views/teams";
+import { auditView, resetAudit } from "../views/audit";
 import { budgetsView, resetBudgets } from "../views/budgets";
 import { desksView, resetDesks } from "../views/desks";
 import { resetUsers, usersView } from "../views/users";
@@ -3130,10 +3131,10 @@ function pipeBanner(view) {
     el("div", { class: "mono wrap dim", text: (first.who ? first.who + ": " : "") + first.problems[0] }));
 }
 // Settings is the connections page.
-// The page of Settings that is open: "connections", "users", "teams", "desks" or "budgets".
+// The page of Settings that is open: "connections", "users", "teams", "desks", "budgets" or "audit".
 function settingsPage(hash = location.hash) {
   const page = hash.replace(/^#\/?/, "").split("/")[1];
-  return ["users", "teams", "desks", "budgets"].includes(page) ? page : "connections";
+  return ["users", "teams", "desks", "budgets", "audit"].includes(page) ? page : "connections";
 }
 // Settings pages with their own data. They redraw themselves, so the timed refresh leaves their forms alone.
 function peoplePage() {
@@ -3150,6 +3151,7 @@ function configView() {
     : page === "teams" ? teamsView(render, !!currentUser?.org_admin)
     : page === "desks" ? desksView(render)
     : page === "budgets" ? budgetsView(render, !currentUser || !!currentUser.org_admin)
+    : page === "audit" ? auditView(render)
     : connectionsView(render, !currentUser || !!currentUser.org_admin);
   return [el("h1", { text: "Settings" }), ...content];
 }
@@ -3538,6 +3540,7 @@ export function start(user: User | null = null) {
       resetTeams();
       resetDesks();
       resetBudgets();
+      resetAudit();
       resetAccount();
     }
     // A page's search box filters that page only: leaving the page clears it.

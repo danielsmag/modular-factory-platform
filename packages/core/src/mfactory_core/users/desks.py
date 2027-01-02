@@ -2,7 +2,7 @@
 
 An organization's admin manages every desk. A team's admin manages the desks they made, and only within their reach:
 the teams they administer, those teams' members, and the projects of those teams or of no team. A desk opens its
-projects to everyone on it, so nobody may share through one what is not theirs.
+projects to everyone on it, so nobody may share through one what is not theirs. So each change is in the audit log.
 """
 
 from collections.abc import Callable, Mapping
@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from mfactory_core.users.access import Access
+from mfactory_core.users.audit import AuditLog, AuditVia, changes
 from mfactory_core.users.model import Desk, Team, User
 from mfactory_core.users.people import NotAllowedError, PeopleError, TakenError, UnknownError
 from mfactory_core.users.store import UserStore
@@ -44,9 +45,13 @@ class DeskChoices:
 
 
 class Desks:
-    def __init__(self, store: UserStore, project_teams: Callable[[], Mapping[str, str]]) -> None:
-        """``project_teams`` is each project the platform has now, and its team ("" for none)."""
+    def __init__(
+        self, store: UserStore, project_teams: Callable[[], Mapping[str, str]], audit: AuditLog | None = None
+    ) -> None:
+        """``project_teams`` is each project the platform has now, and its team ("" for none). ``audit`` is left out by
+        who only reads."""
         self._store = store
+        self._audit = audit or AuditLog()
         self._project_teams = project_teams
 
     def seen_by(self, by: User) -> list[DeskSeen]:
@@ -80,13 +85,14 @@ class Desks:
             tuple(u for u in self._reachable_users(access) if u.active),
         )
 
-    def create(self, by: User, content: DeskContent) -> Desk:
+    def create(self, by: User, content: DeskContent, via: AuditVia = "page") -> Desk:
         access: Access = self._access(by)
         if not access.manages_a_team:
             raise NotAllowedError("only an admin of a team or of the organization may make a desk")
         made: Desk | None = self._store.create_desk(self._checked(access, content, Desk(0, "", by.id)))
         if made is None:
             raise TakenError(f'there is already a desk "{content.name.strip()}"')
+        self._audit.record(by, "desk.add", made.name, _opens(made), via)
         return made
 
     def update(self, by: User, desk_id: int, content: DeskContent) -> Desk:
@@ -94,10 +100,14 @@ class Desks:
         changed: Desk = self._checked(self._access(by), content, desk)
         if not self._store.update_desk(changed):
             raise TakenError(f'there is already a desk "{changed.name}"')
+        if found := changes({"name": desk.name} | _opens(desk), {"name": changed.name} | _opens(changed)):
+            self._audit.record(by, "desk.change", desk.name, found)
         return changed
 
     def remove(self, by: User, desk_id: int) -> None:
-        self._store.delete_desk(self._managed(by, desk_id).id)
+        desk: Desk = self._managed(by, desk_id)
+        self._store.delete_desk(desk.id)
+        self._audit.record(by, "desk.remove", desk.name, _opens(desk))
 
     def _access(self, user: User) -> Access:
         return Access(user, self._store.memberships(user.id))
@@ -151,6 +161,11 @@ class Desks:
                     raise UnknownError(f'there is no user "{username}"')
                 raise NotAllowedError(f'"{username}" is in no team you administer')
         return Desk(desk.id, name, desk.made_by, projects, teams, users)
+
+
+def _opens(desk: Desk) -> dict[str, list[str]]:
+    """Which projects the desk opens, and to whom, for the audit log."""
+    return {"projects": list(desk.projects), "teams": list(desk.teams), "users": list(desk.users)}
 
 
 def _within(access: Access, team: str) -> bool:

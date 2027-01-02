@@ -108,6 +108,7 @@ Each answer spends model tokens. You can have 20: change `max_tasks` in [platfor
 | Teams | Signed-in users |
 | Job desks | Signed-in users; admins manage |
 | [Budgets](/operations/budgets) | Everyone sees their projects; the organization admin changes them |
+| [Audit log](/operations/audit-log) | Organization admin |
 | Account | Profile, password, API tokens |
 
 A token starts with `mfp_`, is shown once, and is what scripts and MCP clients send as `Authorization: Bearer`. A token cannot make or remove tokens.

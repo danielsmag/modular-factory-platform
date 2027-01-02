@@ -81,6 +81,7 @@ export default defineConfig({
           { text: "Access from other machines", link: "/operations/remote-access" },
           { text: "Backup and restore", link: "/operations/backup" },
           { text: "Budgets", link: "/operations/budgets" },
+          { text: "Audit log", link: "/operations/audit-log" },
           { text: "Sandbox", link: "/operations/sandbox" },
           { text: "Scheduler", link: "/operations/scheduler" },
           { text: "Secrets", link: "/operations/secrets" },

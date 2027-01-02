@@ -1,4 +1,5 @@
-"""Managing users, teams and tracker accounts. Each call names who asks, and checks that they may."""
+"""Managing users, teams and tracker accounts. Each call names who asks, and checks that they may. What it changes is
+written to the audit log, write by write, so that a call that fails half way is logged as far as it went."""
 
 import re
 import secrets
@@ -8,6 +9,7 @@ from typing import Final
 
 from mfactory_core.errors import FactoryError
 from mfactory_core.users.access import Access
+from mfactory_core.users.audit import AuditLog, changes
 from mfactory_core.users.auth import token_digest
 from mfactory_core.users.model import (
     PROVIDERS,
@@ -75,8 +77,10 @@ class UserChange:
 
 
 class People:
-    def __init__(self, store: UserStore) -> None:
+    def __init__(self, store: UserStore, audit: AuditLog | None = None) -> None:
+        """``audit`` is left out by who only reads."""
         self._store = store
+        self._audit = audit or AuditLog()
 
     def access(self, user: User) -> Access:
         return Access(user, self._store.memberships(user.id), self._store.desk_projects(user.id))
@@ -149,6 +153,7 @@ class People:
         )
         if made is None:
             raise TakenError(f'there is already a user "{username}"')
+        self._audit.record(by, "user.add", made.username, {"name": made.name, "org_admin": made.org_admin})
         return self.profile(made)
 
     def change_user(self, by: User, username: str, change: UserChange) -> Profile:
@@ -163,10 +168,11 @@ class People:
             org_admin=user.org_admin if change.org_admin is None else change.org_admin,
             active=user.active if change.active is None else change.active,
         )
-        self._link(user, change.accounts or {})
-        self._store.update_user(changed)
+        self._link(by, user, change.accounts or {})
+        self._update(by, user, changed)
         if password_hash is not None:
             self._store.set_password(user.id, password_hash)
+            self._audit.record(by, "user.password", user.username, {})
         if password_hash is not None or not changed.active:
             self._store.end_sessions(user.id)
         return self.profile(changed)
@@ -174,8 +180,8 @@ class People:
     def change_account(self, by: User, name: str | None, accounts: Mapping[Provider, str]) -> Profile:
         """A user's own name and linked accounts."""
         changed: User = replace(by, name=by.name if name is None else name.strip() or by.username)
-        self._link(by, accounts)
-        self._store.update_user(changed)
+        self._link(by, by, accounts)
+        self._update(by, by, changed)
         return self.profile(changed)
 
     def change_password(self, by: User, current: str, new: str, session: str) -> None:
@@ -184,6 +190,7 @@ class People:
         if found is None or not verify_password(current, found[1]):
             raise PeopleError("the current password is wrong")
         self._store.set_password(by.id, _hashed(new))
+        self._audit.record(by, "user.password", by.username, {})
         self._store.end_sessions(by.id, keep=token_digest(session))
 
     def tokens(self, by: User) -> list[ApiToken]:
@@ -196,11 +203,15 @@ class People:
         if not 0 < len(name) <= MAX_TOKEN_NAME:
             raise PeopleError(f"a token needs a name of 1 to {MAX_TOKEN_NAME} characters")
         secret: str = TOKEN_PREFIX + secrets.token_urlsafe(32)
-        return self._store.add_token(by.id, name, token_digest(secret)), secret
+        made: ApiToken = self._store.add_token(by.id, name, token_digest(secret))
+        self._audit.record(by, "token.add", by.username, {"token": made.name})
+        return made, secret
 
     def remove_token(self, by: User, token_id: int) -> None:
-        if not self._store.drop_token(by.id, token_id):
+        token: ApiToken | None = next((t for t in self._store.tokens(by.id) if t.id == token_id), None)
+        if token is None or not self._store.drop_token(by.id, token_id):
             raise UnknownError("you have no such token")
+        self._audit.record(by, "token.remove", by.username, {"token": token.name})
 
     def teams(self, by: User) -> list[TeamMembers]:
         """The organization's teams for its admin, else the teams the user is in."""
@@ -221,22 +232,40 @@ class People:
         made: Team | None = self._store.create_team(slug, name.strip() or slug)
         if made is None:
             raise TakenError(f'there is already a team "{slug}"')
+        self._audit.record(by, "team.add", made.slug, {"name": made.name})
         return made
 
     def describe_team(self, by: User, slug: str, does: str) -> None:
-        self._store.describe_team(self._managed(by, slug).id, " ".join(does.split()))
+        team: Team = self._managed(by, slug)
+        does = " ".join(does.split())
+        self._store.describe_team(team.id, does)
+        if changed := changes({"does": team.does}, {"does": does}):
+            self._audit.record(by, "team.change", team.slug, changed)
 
     def remove_team(self, by: User, slug: str) -> None:
         self._admin(by)
-        self._store.delete_team(self._team(slug).id)
+        team: Team = self._team(slug)
+        members: list[str] = [member.user.username for member in self._store.members(team.id)]
+        self._store.delete_team(team.id)
+        self._audit.record(by, "team.remove", team.slug, {"name": team.name, "members": members})
 
     def set_member(self, by: User, slug: str, username: str, *, admin: bool) -> None:
         team: Team = self._managed(by, slug)
-        self._store.set_member(team.id, self._user(username).id, admin=admin)
+        user: User = self._user(username)
+        was: bool | None = self._store.memberships(user.id).get(team.slug)
+        self._store.set_member(team.id, user.id, admin=admin)
+        if was is None:
+            self._audit.record(by, "team.member.add", f"{team.slug}/{user.username}", {"admin": admin})
+        elif changed := changes({"admin": was}, {"admin": admin}):
+            self._audit.record(by, "team.member.change", f"{team.slug}/{user.username}", changed)
 
     def remove_member(self, by: User, slug: str, username: str) -> None:
         team: Team = self._managed(by, slug)
-        self._store.remove_member(team.id, self._user(username).id)
+        user: User = self._user(username)
+        was: bool | None = self._store.memberships(user.id).get(team.slug)
+        self._store.remove_member(team.id, user.id)
+        if was is not None:
+            self._audit.record(by, "team.member.remove", f"{team.slug}/{user.username}", {"admin": was})
 
     def _admin(self, by: User) -> None:
         if not self.access(by).manages_people:
@@ -260,12 +289,23 @@ class People:
             raise UnknownError(f'there is no user "{username}"')
         return found[0]
 
-    def _link(self, user: User, accounts: Mapping[Provider, str]) -> None:
+    def _update(self, by: User, user: User, to: User) -> None:
+        self._store.update_user(to)
+        was, now = (
+            {"name": each.name, "org_admin": each.org_admin, "active": each.active} for each in (user, to)
+        )
+        if changed := changes(was, now):
+            self._audit.record(by, "user.change", user.username, changed)
+
+    def _link(self, by: User, user: User, accounts: Mapping[Provider, str]) -> None:
         # All are checked before the first is written.
         wanted: dict[Provider, str] = {provider: _account(provider, text) for provider, text in accounts.items()}
+        had: dict[Provider, str] = self._store.accounts(user.id) if wanted else {}
         for provider, account in wanted.items():
             if not self._store.set_account(user.id, provider, account):
                 raise TakenError(f"the {provider} account {account} is linked to another user")
+            if changed := changes({provider: had.get(provider, "")}, {provider: account}):
+                self._audit.record(by, "account.change", user.username, changed)
 
 
 def _checked_name(text: str, what: str) -> str:
