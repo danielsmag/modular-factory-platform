@@ -48,6 +48,8 @@ default = "postgres"           # where a new connection is saved
 | Contents: read and write | follow a home; `build` commits |
 | Pull requests: read and write | `build` opens a draft pull request |
 | Issues: read and write | the scheduler |
+| Checks: read, Commit statuses: read | a `checks` step with `ci: wait` |
+| Actions: read | optional: the log of a failed check, for the next agent |
 | Workflows: read and write | only for a `build` that changes `.github/workflows/` |
 
 Read alone on Contents, with no Pull requests, is enough to follow a home and take issues, but a `build` step then waits with GitHub's refusal as its reason.

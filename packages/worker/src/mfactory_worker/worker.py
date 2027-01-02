@@ -19,6 +19,9 @@ An agent with a ``workspace`` runs through ``WorkspaceRuns`` (``workspace_runs.p
 job's repository in the sandbox, and what it changes is committed and opened as a pull request. Everything else
 here is the same for it.
 
+A ``checks`` step has no agent: ``ChecksStep`` (``checks_step.py``) reads the repository's CI and runs the step's
+commands. When neither can tell, the job is given to a person at the same step.
+
 A person who moves the job while the agent runs wins: the worker's save names the version it read, fails, and the
 worker drops its result.
 """
@@ -56,6 +59,7 @@ from mfactory_core.jobs import (
     TraceStore,
     clip,
     escalate,
+    hand_over,
     input_text,
     move,
     outcomes,
@@ -69,6 +73,7 @@ from mfactory_core.pricing import PriceBook
 from mfactory_core.redact import Redactor, env_secrets
 from mfactory_core.users import holder_team
 from mfactory_worker.agent_connections import AgentConnections, Connected
+from mfactory_worker.checks_step import CannotCheckError, ChecksStep, CiRunning, Ended, ForPerson
 from mfactory_worker.jobs_step import CannotOpenError, JobsStep
 from mfactory_worker.otel import OtelExport
 from mfactory_worker.remote_step import (
@@ -169,6 +174,7 @@ class Worker:
     what each agent does (see ``trace_writer.py``); without it nothing is kept. ``prices`` works out the cost of a run's
     tokens (the built-in ones when not given). ``export`` is the optional OTLP copy of each run's trace (``otel.py``).
     ``jobs_step`` does the steps that open sub jobs; without it such a step waits.
+    ``checks_step`` does the steps that check the job's commit; without it such a step waits.
     ``connections`` opens the systems an agent's ``connections`` name; without it a step with such an agent waits.
     ``directory`` is whom an agent may propose sub jobs to; without it none is asked to. ``policies`` reads the home's
     policies for a run, and ``project_team`` is the team that owns a project; without them nothing is checked.
@@ -200,6 +206,7 @@ class Worker:
         project_team: Callable[[str], str] | None = None,
         remote_step: RemoteStep | None = None,
         budgets: Budgets | None = None,
+        checks_step: ChecksStep | None = None,
     ) -> None:
         self._name = name
         self._jobs = jobs
@@ -220,6 +227,7 @@ class Worker:
         self._project_team = project_team
         self._remote_step = remote_step
         self._budgets = budgets
+        self._checks_step = checks_step
         self._snapshots = snapshots
         self._settings: WorkerSettings = settings or WorkerSettings()
         self._clock = clock
@@ -263,6 +271,8 @@ class Worker:
             return
         if job.step_type == JOBS_STEP:
             return self._sub_jobs(job, pipeline)
+        if job.step_type == "checks":
+            return self._check_commit(job, pipeline)
         agent_name: str = agent_name_for(job.step, job.step_type)
         try:
             agent: AgentSpec | None = self._find(agent_name)
@@ -419,6 +429,33 @@ class Worker:
         except CannotOpenError as e:
             return self._park(job, str(e))
         log.info("job %s: %s: %s", job.key, job.step, done)
+
+    def _check_commit(self, job: Job, pipeline: Pipeline) -> None:
+        if self._checks_step is None:
+            return self._park(job, "this worker cannot check a commit")
+        try:
+            with _Lease(self._jobs, job.id, self._name, self._settings):
+                found: Ended | CiRunning | ForPerson = self._checks_step.run(
+                    job, pipeline.steps[job.step], self._clock()
+                )
+        except CannotCheckError as e:
+            return self._park(job, str(e))
+        except Exception as e:  # GitHub, the sandbox or the network: this step failed, not the worker
+            return self._fail(job, f"{job.step} could not run: {type(e).__name__}: {e}")
+        if isinstance(found, CiRunning):
+            # A look that worked starts the count again, or errors hours apart would add up to an escalation.
+            return self._release(job, found.note, found.seconds, attempts=0)
+        if isinstance(found, ForPerson):
+            self._jobs.save(hand_over(job, found.why))
+            log.info("job %s: %s is given to a person: %s", job.key, job.step, found.why)
+            return
+        allowed: list[str] = outcomes(job, pipeline)
+        if found.outcome not in allowed:
+            return self._fail(job, f'step "{job.step}" takes {", ".join(allowed)}, not {found.outcome}')
+        now: datetime = self._clock()
+        moved: Job = move(job, pipeline, found.outcome, reason=found.reason, at=now)
+        self._jobs.save(moved, [JobFile(f"{job.step}.md", job.step, found.text, now)])
+        log.info("job %s: %s -> %s (%s)", job.key, job.step, moved.step, found.outcome)
 
     def _connected(self, job: Job, agent: AgentSpec) -> AbstractContextManager[Connected]:
         """What the agent's connections give one run on ``job``."""

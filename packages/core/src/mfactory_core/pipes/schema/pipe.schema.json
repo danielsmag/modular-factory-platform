@@ -235,8 +235,22 @@
           "if": {
             "properties": {
               "type": {
+                "const": "checks"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/checksStep"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "enum": [
-                  "checks",
                   "review",
                   "merge"
                 ]
@@ -408,6 +422,43 @@
             "commands",
             "tool"
           ]
+        },
+        "manual": {
+          "type": "boolean",
+          "description": "A person does this step on the Jobs page, with the step's outcomes. No executor runs."
+        }
+      }
+    },
+    "checksStep": {
+      "description": "Checks the commit of the job. A person does it when it has neither `ci: wait` nor `commands`.",
+      "propertyNames": {
+        "enum": [
+          "type",
+          "enabled",
+          "skip",
+          "on",
+          "manual",
+          "ci",
+          "commands",
+          "timeout_minutes"
+        ]
+      },
+      "properties": {
+        "ci": {
+          "enum": [
+            "wait",
+            "ignore"
+          ],
+          "description": "For a checks step. `wait`: the repository's CI on the job's commit must pass. `ignore`, or not given: it is not looked at."
+        },
+        "commands": {
+          "$ref": "#/$defs/stringList",
+          "description": "Shell lines to run in the sandbox at the job's commit, in order. The first that fails ends the step with FAIL."
+        },
+        "timeout_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How long to wait for CI before a person is asked. 60 when not given."
         },
         "manual": {
           "type": "boolean",
@@ -607,6 +658,7 @@
           "pr_ready",
           "replies",
           "after",
+          "ci",
           "commands",
           "agent",
           "retries",
@@ -635,6 +687,9 @@
             "none"
           ],
           "description": "For a step whose agent changes files: open the pull request as a draft (the default), as ready for review, or not at all."
+        },
+        "ci": {
+          "$ref": "#/$defs/checksStep/properties/ci"
         }
       }
     },

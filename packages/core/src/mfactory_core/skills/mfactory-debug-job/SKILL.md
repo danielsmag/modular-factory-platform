@@ -45,6 +45,7 @@ retention, only the run's own error and the job's files remain: say so.
 | A timeout, or the cap on tokens | The agent's `timeout_minutes` or `max_tokens_total`, and what used it up |
 | The answer had no outcome, or an unknown one | The agent's prompt and `outcomes`, and the step's `on` in the pipe |
 | The agent lacked information | The step's `reads` in the pipe, and the files of the steps before it |
+| A `checks` step ended in `FAIL` | The step's file, such as `gate.md`: the check or the command that failed, and its output |
 | A command failed in the workspace | The command's own output in the run |
 
 ## Stuck
@@ -56,8 +57,9 @@ every 5 minutes, so the job goes on by itself once that is fixed.
 With no note and nobody `working` on it, perhaps no worker is up, or all are busy: compare `list_jobs(status="running")`, and
 suggest `docker compose ps` and the worker's log in the home repository.
 
-A job that is `waiting` is not stuck: a person has to answer. `checks`, `merge` and `verify` steps wait for one too, as the
-platform does not run them yet.
+A job that is `waiting` is not stuck: a person has to answer. `merge` and `verify` steps wait for one too, as the
+platform does not run them yet, and so does a `checks` step that nothing could decide: its `note` says why. While
+`waiting_for_ci` is true the repository's CI is at work, and the job goes on by itself.
 
 ## Ask the agent
 

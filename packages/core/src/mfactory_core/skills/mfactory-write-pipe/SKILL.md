@@ -77,9 +77,24 @@ pipes:
 | `review` | The agent `reviewer` |
 | `human` | A person: `who` is `author`, `maintainer`, `operator` or a list of usernames |
 | `jobs` | Sub jobs it opens, for other teams or pipes. `PASS` when all are done, else `FAIL` |
-| `checks`, `merge`, `verify` | **A person, for now.** The platform does not run them yet: the job waits on the Jobs page |
+| `checks` | The platform: the repository's CI (`ci: wait`), then `commands`. A person, with neither |
+| `merge`, `verify` | **A person, for now.** The platform does not run them yet: the job waits on the Jobs page |
 
 `manual: true` gives any agent step to a person.
+
+A `checks` step looks at the commit the job's build made. `commands` are shell lines run in the sandbox, in order, until
+one fails; `timeout_minutes` is how long to wait for CI (60 when not given):
+
+```yaml
+      gate:
+        type: checks
+        ci: wait
+        commands: ["npm ci", "npm test"]
+        on: { PASS: review, FAIL: { to: build, max: 2 } }
+```
+
+When the repository has no CI, leave `ci` out and give `commands`: with `ci: wait` alone each job ends up waiting for a
+person.
 
 **These keys are accepted and do nothing today**: `role`, `instructions`, `instructions_file`, `writes`, `context`, `tools`,
 `models`, `port`, `pr_ready` and `replies`. Do not use them to get a behaviour. What an agent does, with which model and

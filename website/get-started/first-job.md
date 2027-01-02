@@ -7,7 +7,7 @@ A job is one run of a pipe. After [install](/get-started/install), the page is a
 1. Sign in as `admin`. The password is `MFACTORY_ADMIN_PASSWORD` in `.env`.
 2. Replace the example in `projects/example.yaml` with a repository you follow. See [Projects](/concepts/projects).
 3. Add a model key: `ANTHROPIC_API_KEY` in `.env`, or an `anthropic_default` / `openai_default` connection in Settings. Without it a job waits at its agent step, with the reason on the job.
-4. For `build`, add `github_default` with Contents: read and write and Pull requests: read and write. See [Connections](/concepts/connections).
+4. For `build`, add `github_default` with Contents: read and write and Pull requests: read and write. For the checks after it, also Checks: read and Commit statuses: read. See [Connections](/concepts/connections).
 
 Restart after changing `.env`:
 
@@ -33,7 +33,9 @@ Label an open GitHub issue `factory`. The scheduler turns it into a job on the p
 - **Jobs** — the list, and one job's steps, files and live trace
 - A human step waits until someone answers it on the page, or the issue author replies when the step is `who: author`
 
-`checks`, `merge` and `verify` steps that no worker runs yet wait for a person. The Jobs page answers them with the step's outcomes.
+The checks wait for the repository's CI on the pull request. A repository without CI needs `commands` in its pipe, or a person answers the step: see [Pipes](/concepts/pipes).
+
+`merge` and `verify` steps, which no worker runs yet, wait for a person. The Jobs page answers them with the step's outcomes.
 
 ## Next
 

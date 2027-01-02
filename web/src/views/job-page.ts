@@ -8,7 +8,7 @@ import { ago, between, plural, tokensShort, when } from "../lib/format";
 import { mdPreview } from "../lib/markdown-view";
 import { layoutClass, noPanel } from "../lib/side-panel";
 import { drawTraces } from "../lib/trace-view";
-import { byPerson, byText, EFFORT_HELP, EFFORT_NAME, effortOptions, ended, failure, field, issueLink, jobLabel, notice, pill, priorityChip, PRIORITY_NAME, priorityOptions, prLink, STATUS, statusPill, tokenTotal, whoText } from "./job-common";
+import { byPerson, byText, EFFORT_HELP, EFFORT_NAME, effortOptions, ended, failure, field, issueLink, jobLabel, movesItself, notice, pill, priorityChip, PRIORITY_NAME, priorityOptions, prLink, STATUS, statusPill, tokenTotal, whoText } from "./job-common";
 import * as data from "./job-data";
 import type { Effort, Graph, JobDetail, Priority, Slot } from "./job-data";
 import { filesSidebarOpen, setFilesSidebarOpen } from "./job-files";
@@ -461,7 +461,7 @@ export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, 
       waitForm(job, redraw),
       subJobForm(job, redraw),
       stopForm(job, redraw),
-      job.note ? el("div", { class: "notice", role: "status" }, job.with_remote ? null : el("strong", { text: job.status === "running" ? "Not moving: " : "Note: " }), job.with_remote ? job.note[0].toUpperCase() + job.note.slice(1) : job.note) : null,
+      job.note ? el("div", { class: "notice", role: "status" }, movesItself(job) ? null : el("strong", { text: job.status === "running" ? "Not moving: " : "Note: " }), movesItself(job) ? job.note[0].toUpperCase() + job.note.slice(1) : job.note) : null,
       job.issue_note ? el("div", { class: "notice", role: "status" }, el("strong", { text: "Ticket not moved: " }), job.issue_note) : null,
       waitingBanner(job),
       parentPanel(job),

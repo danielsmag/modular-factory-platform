@@ -7,14 +7,17 @@ from mfactory_core.jobs.engine import (
     WORKER_STEP_TYPES,
     by_a_person,
     escalate,
+    hand_over,
     move,
     outcomes,
     pr_closed,
     start,
     stop,
+    waits_for_ci,
 )
 from mfactory_core.jobs.inputs import fenced, input_text, latest_files
 from mfactory_core.jobs.model import (
+    CI_NOTE,
     EFFORTS,
     JOBS_STEP,
     PRIORITIES,
@@ -74,6 +77,7 @@ __all__ = [
     "ActivityError",
     "ActivityStore",
     "CHANNEL",
+    "CI_NOTE",
     "EventKind",
     "MAX_EVENTS",
     "MAX_QUESTIONS",
@@ -128,6 +132,7 @@ __all__ = [
     "clip",
     "escalate",
     "fenced",
+    "hand_over",
     "input_text",
     "job_holder",
     "job_store_state",
@@ -138,4 +143,5 @@ __all__ = [
     "start",
     "stop",
     "waited_job",
+    "waits_for_ci",
 ]

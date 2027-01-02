@@ -583,6 +583,10 @@ def test_a_job_whose_pr_was_closed_is_rejected_and_a_step_no_worker_runs_waits_f
     home: Path = tmp_path / "home"
     (home / FOLDER).mkdir(parents=True)
     (home / FOLDER / "followed.yaml").write_text("projects:\n  shop:\n    repo: acme/shop\n")
+    (tmp_path / "factory" / "pipes").mkdir(parents=True)
+    (tmp_path / "factory" / "pipes" / "default.yaml").write_text(
+        "pipes:\n  default:\n    extends: factory:default\n    steps:\n      gate: { ci: ignore }\n"
+    )
     github = FakeGitHub({"acme/shop": [(issue("acme/shop", 7, "Printing fails"), {"factory"})]})
     store = MemoryJobStore()
     jobs = JobService(PipeSource(load_pipes(tmp_path).get("default")), JobStoreState(store))
@@ -594,7 +598,7 @@ def test_a_job_whose_pr_was_closed_is_rejected_and_a_step_no_worker_runs_waits_f
         jobs.report(made.id, step, outcome)
     store.rows[made.id] = replace(store.rows[made.id], pr_number=12)
     at_gate = jobs.get(made.id)
-    assert (at_gate.step, at_gate.status) == ("gate", "waiting")  # no worker runs a checks step: a person does
+    assert (at_gate.step, at_gate.status) == ("gate", "waiting")  # the step names nothing to check: a person does it
     assert jobs.detail(at_gate, [])["manual"] is True
 
     scheduler.tick()  # the pull request is open: nothing moves

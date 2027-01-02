@@ -56,7 +56,8 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
 - `engine.py` decides where a job goes: `start`, `move` (an outcome), `escalate`, and `outcomes` (what
   the step takes now). Plain functions with no IO, so the API and the worker follow the same rules: a
   switched-off step is passed by its `skip` edge, `max` counts an outcome taken in a row and then sends
-  the job to `escalate_to`, and `done`, `rejected` and `failed` finish it.
+  the job to `escalate_to`, and `done`, `rejected` and `failed` finish it. `hand_over` leaves the job at
+  its step for a person to end, when a worker cannot tell how it ends.
 - `store.py` keeps jobs in PostgreSQL (`mfactory_jobs`, `mfactory_job_files`), the only record of a job.
   A save names the version it read, so two writers never both move a job.
 - `trace.py` keeps what each agent did (`mfactory_job_runs`, `mfactory_job_events`): a run per try of a step, and its

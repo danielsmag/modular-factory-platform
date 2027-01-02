@@ -48,6 +48,7 @@ from mfactory_core.reads import FactoryReads
 from mfactory_core.users import Desks, People, UserStore, Viewer, user_store_state
 from mfactory_worker.agent_connections import AgentConnections
 from mfactory_worker.answers import Answerer
+from mfactory_worker.checks_step import ChecksStep
 from mfactory_worker.jobs_step import JobsStep
 from mfactory_worker.otel import OtelExport, otel_export
 from mfactory_worker.planner import Planner
@@ -178,6 +179,7 @@ def main() -> int:
                 project_team=lambda project: subscriptions.get(project).team,
                 remote_step=remote_step,
                 budgets=budgets,
+                checks_step=ChecksStep(github, subscriptions, workspaces),
             )
             answerer = Answerer(
                 name,

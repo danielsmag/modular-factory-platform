@@ -10,7 +10,8 @@ make the commit again: the next try opens the workspace at the branch and goes o
 """
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final, Literal, Protocol
@@ -114,6 +115,30 @@ class WorkspaceRuns:
             return str(e)
         return None
 
+    @contextmanager
+    def opened(
+        self, job: Job, ref: str | None, note: Callable[[str], None] | None = None
+    ) -> Iterator[Workspace]:
+        """A workspace of the job's repository at ``ref`` (None: its default branch), removed at the end of the
+        block."""
+        assert self._sandbox is not None  # `problem` said so before this was called
+        workspace: Workspace = Workspace.open(
+            self._sandbox,
+            self._github,
+            self._subscriptions.get(job.project).repo,
+            ref,
+            f"job-{job.id}-v{job.version}-{job.step}",
+            hours=self._hours,
+            note=note,
+        )
+        try:
+            yield workspace
+        finally:
+            try:
+                workspace.close()
+            except SandboxError as e:  # the janitor removes it later
+                log.warning("job %s: cannot remove its workspace: %s", job.key, e)
+
     def run(
         self,
         job: Job,
@@ -134,20 +159,11 @@ class WorkspaceRuns:
         repository's hooks are not run around them.
         Raises what the workspace, GitHub or the agent raise.
         """
-        assert self._sandbox is not None  # `problem` said so before this was called
         subscription: Subscription = self._subscriptions.get(job.project)
-        workspace: Workspace = Workspace.open(
-            self._sandbox,
-            self._github,
-            subscription.repo,
-            job.branch or subscription.branch,  # a later build goes on from the branch; None is the default branch
-            f"job-{job.id}-v{job.version}-{job.step}",
-            hours=self._hours,
-            note=trace.note if trace else None,
-        )
-        try:
+        note: Callable[[str], None] | None = trace.note if trace else None
+        # A later build goes on from the branch; None is the default branch.
+        with self.opened(job, job.branch or subscription.branch, note) as workspace:
             paths: list[str] = [entry.path for entry in workspace.tree()]
-            note: Callable[[str], None] | None = trace.note if trace else None
             plugins: ProjectPlugins = _plugins(workspace, paths, options, note)
             guides: str = _guides(workspace, paths, options, plugins, note)
             tools: list[AgentTool] = workspace_tools(workspace, writable=agent.workspace == "write")
@@ -160,11 +176,6 @@ class WorkspaceRuns:
             if agent.workspace != "write" or result.outcome not in allowed or result.outcome == BLOCKED:
                 return Executed(result, job, result.outcome)
             return self._commit(job, subscription, workspace, options, result, worker, trace)
-        finally:
-            try:
-                workspace.close()
-            except SandboxError as e:  # the janitor removes it later
-                log.warning("job %s: cannot remove its workspace: %s", job.key, e)
 
     def _commit(
         self,

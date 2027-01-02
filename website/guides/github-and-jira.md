@@ -4,7 +4,7 @@ The scheduler turns labelled GitHub issues and Jira tickets into jobs, comments 
 
 ## GitHub
 
-1. Add `github_default`: a token, or a GitHub App. The scheduler needs Issues: read and write. `build` also needs Contents and Pull requests: read and write.
+1. Add `github_default`: a token, or a GitHub App. The scheduler needs Issues: read and write. `build` also needs Contents and Pull requests: read and write, and the checks need Checks and Commit statuses: read.
 2. Follow the repository in `projects/`.
 3. Open an issue and label it `factory`, unless `[issues] label` or the project's `issues: {label: ...}` says otherwise.
 

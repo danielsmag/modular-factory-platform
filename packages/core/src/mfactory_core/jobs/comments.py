@@ -134,6 +134,8 @@ def _waiting(job: Job, issue: IssueRef, files: list[JobFile]) -> str:
     private: bool = _is_private(job, issue)
     if last is not None and last.reason and not private:
         parts.append(f"Why: {inert(last.reason)}")
+    if job.note and not private:  # a worker gave the step to a person, and says why
+        parts.append(inert(job.note))
     shown: JobFile | None = next((f for f in latest_files(files) if f.name == options.get("shows")), None)
     if private:
         parts.append(_ON_THE_PAGE)

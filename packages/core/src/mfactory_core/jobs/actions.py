@@ -12,6 +12,7 @@ from typing import Literal
 from mfactory_core.dashboard import ProjectNotFoundError
 from mfactory_core.jobs.activity import Action, ActivityError, Via
 from mfactory_core.jobs.model import (
+    CI_NOTE,
     REMOTE_NOTE,
     RETRY_NOTE,
     SUB_JOBS,
@@ -103,7 +104,7 @@ class JobActions:
                 return "answer" if self.may_answer(job) else None
             except PipeError:  # one job whose pipe no longer builds must not hide what the others need
                 return None
-        itself: bool = job.note.startswith(REMOTE_NOTE) or job.note.endswith(RETRY_NOTE)
+        itself: bool = job.note.startswith((REMOTE_NOTE, CI_NOTE)) or job.note.endswith(RETRY_NOTE)
         return "stuck" if job.note and not itself else None
 
     def _waits_in_vain(self, job: Job) -> bool:

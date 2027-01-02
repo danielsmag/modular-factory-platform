@@ -57,6 +57,7 @@ pipes:
 
       gate:
         type: checks
+        ci: wait              # the repository's CI on the pull request must pass. Add `commands` to run your own too
         on:
           PASS: review
           FAIL: { to: debug, max: 2 }

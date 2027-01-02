@@ -154,8 +154,8 @@ spend caps that the host tool cannot give.
 *Decided for those steps (2026-12-14, [ADR 0005](adr/0005-executors.md)):* `build` is a platform agent run
 with LangGraph on the user's own model and key, and the repository's code runs in a separate `mfactory-sandbox`
 service that holds no secret, never in the worker. The sandbox service, the worker's workspaces and the `build` agent
-(a default agent with `workspace: write`, committing to the job's branch and opening a draft pull request) are built;
-checks, merge and verify follow.
+(a default agent with `workspace: write`, committing to the job's branch and opening a draft pull request) are built,
+and so are the checks ([ADR 0049](adr/0049-checks-run-on-their-own.md)); merge and verify follow.
 
 **D8: Pipes written in Python.** Airflow finds DAGs written in Python in one folder. Users want the
 same here: YAML or Python, side by side in `factory/pipes/`. A Python pipe file is code, and loading
@@ -437,7 +437,7 @@ model call each, in about 4 s. `spec` and `build` parked with "no agent" and wer
 was needed. Not yet seen live: a retry after a model error or an answer with no `OUTCOME` line.
 
 1. GitHub issues as a job source, and per-project job numbers.
-2. Executors for the steps that need a checkout: `build`, `checks`, `merge`, `verify` (B1, [ADR 0005](adr/0005-executors.md)). The sandbox service, workspaces and the `build` agent are built; durable runs, checks, merge and verify follow.
+2. Executors for the steps that need a checkout: `build`, `checks`, `merge`, `verify` (B1, [ADR 0005](adr/0005-executors.md)). The sandbox service, workspaces, the `build` agent and the checks are built; durable runs, merge and verify follow.
 3. A1 contracts and rules, starting with tests of today's behaviour.
 4. A3 shared state and handoff, now over the PostgreSQL job store: `take`, `release`, heartbeats.
 5. A5 plugin, pointing at `/mcp`.

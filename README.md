@@ -88,7 +88,7 @@ job; the image and the GitHub release are not affected, and a rerun uploads it l
 | `packages/connections` | Connections: typed credentials, encrypted in PostgreSQL or in AWS Secrets Manager |
 | `packages/mcp` | The factory as MCP tools, served by the API at `/mcp`: projects, pipes, files, jobs and job desks now (`create_desk`, `create_job` and `report_outcome` are its write tools) |
 | `packages/agents` | Agents: the defaults the app ships, the ones a home adds or extends, and their evals |
-| `packages/worker` | `mfactory-worker`: runs the deployed agent of each job step with LangGraph; the default `build` agent works on the repository in the sandbox, commits and opens a pull request. A compose service, in the image |
+| `packages/worker` | `mfactory-worker`: runs the deployed agent of each job step with LangGraph; the default `build` agent works on the repository in the sandbox, commits and opens a pull request, and the `checks` step waits for its CI and runs the project's commands. A compose service, in the image |
 | `packages/scheduler` | `mfactory-scheduler`: turns open GitHub issues with a label into jobs. A compose service, in the image |
 | `packages/sandbox` | `mfactory-sandbox`: workspaces where a job's build and checks run the repository's code, with no secret of the platform's ([ADR 0005](docs/adr/0005-executors.md)). A compose service, in its own image (`sandbox/Dockerfile`) |
 | `packages/cli` | `mfactory-cli`: list agents, run their evals and deploy them. Installed with pip, not in the image |
@@ -99,7 +99,7 @@ job; the image and the GitHub release are not affected, and a rerun uploads it l
 | `website` | User documentation, published on GitHub Pages |
 | `tests` | Tests for every package |
 
-The steps that need a checkout are being given executors in the worker, which runs their code in the sandbox ([ADR 0005](docs/adr/0005-executors.md)). `build` is done: the default agent makes the change in a workspace, commits it to `factory/<project>-<number>` and opens a draft pull request. Checks, merge and verify follow; see [docs/components-plan.md](docs/components-plan.md).
+The steps that need a checkout are being given executors in the worker, which runs their code in the sandbox ([ADR 0005](docs/adr/0005-executors.md)). `build` is done: the default agent makes the change in a workspace, commits it to `factory/<project>-<number>` and opens a draft pull request. Checks are too: the repository's CI, and commands the project lists ([ADR 0049](docs/adr/0049-checks-run-on-their-own.md)). Merge and verify follow; see [docs/components-plan.md](docs/components-plan.md).
 
 ## The frontend
 

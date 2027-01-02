@@ -346,13 +346,15 @@ def add_mcp(
         For an agent's step with no deployed agent, which the job's ``note`` says. ``step`` must still be the job's
         step. ``text`` is saved as ``<step>.md`` for the later steps.
 
-        A step that waits for a person (``who``, ``ask``, or a type no worker runs yet, such as checks) is
-        refused: it is theirs to answer on the Jobs page. So is a step that opens sub jobs. Do not report a
-        step whose job is ``with_remote``.
+        A step that waits for a person (``who``, ``ask``, or a type no worker runs yet, such as merge) is
+        refused: it is theirs to answer on the Jobs page. So is a step that opens sub jobs, and a checks step, which
+        the platform ends. Do not report a step whose job is ``with_remote``.
         """
         job: Job = job_of(job_id)
         if job.step_type == "human" or job.status == "waiting":  # a human step, or one with `manual: true`
             raise ToolError(f'step "{job.step}" waits for a person ({job.status}): answer it on the Jobs page')
+        if job.step_type == "checks":  # whoever wrote the code must not be the one who says it passed
+            raise ToolError(f'step "{job.step}" is checked by the platform. To end it before, answer on the Jobs page')
         if job.step_type == JOBS_STEP:
             raise ToolError(f'step "{job.step}" ends with its sub jobs. To end it before them, answer on the Jobs page')
         with told():

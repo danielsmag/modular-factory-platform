@@ -10,9 +10,10 @@ The API and the worker both call these functions and save what they return, so b
 - A person who merged by hand reports ``MERGED`` at a human step. The job continues from the merge step's
   ``MERGED`` edge, as if that step had run, or finishes as ``done`` when the pipe has no merge step.
   A pipe with only human steps makes nothing to merge, so it does not take ``MERGED``.
-- A step done by a person (``by_a_person``) is one no worker runs: a human step, a step with ``manual: true``, or
-  a ``checks``, ``merge`` or ``verify`` step, which no worker runs yet. The job waits there, as at a human step, so
-  no worker claims it, and the person ends it with one of the step's own outcomes.
+- A step done by a person (``by_a_person``) is one no worker runs: a human step, a step with ``manual: true``, a
+  ``checks`` step that names nothing to check, or a ``merge`` or ``verify`` step, which no worker runs yet. The job
+  waits there, as at a human step, so no worker claims it, and the person ends it with one of the step's own outcomes.
+- A worker that cannot tell how its step ends gives the job to a person (``hand_over``), at the same step.
 - A pull request closed without merging ends the job (``pr_closed``): by the step's ``REJECT`` edge when it has
   one, else as ``rejected``.
 - A person may stop a job (``stop``): it is ``rejected`` at once, whatever edges its step has.
@@ -38,17 +39,25 @@ from mfactory_core.pipes.model import Edge, Pipeline, Step
 from mfactory_core.usage import TokenUsage
 
 MERGED_BY_HAND: Final = "MERGED"
-WORKER_STEP_TYPES: Final[frozenset[str]] = frozenset({"agent", "review", JOBS_STEP})
+WORKER_STEP_TYPES: Final[frozenset[str]] = frozenset({"agent", "review", "checks", JOBS_STEP})
 """The step types a worker runs. A step of any other type waits for a person until its executor lands."""
 
 
 def by_a_person(step: Step) -> bool:
     """True when no worker runs the step, so the job waits in it for a person to report how it ended.
 
-    That is a human step, a step with ``manual: true``, and a step whose type no worker runs yet. As each executor
-    lands (checks, merge, verify), its type joins ``WORKER_STEP_TYPES``.
+    That is a human step, a step with ``manual: true``, a ``checks`` step with neither ``ci: wait`` nor ``commands``,
+    and a step whose type no worker runs yet. As each executor lands (merge, verify), its type joins
+    ``WORKER_STEP_TYPES``.
     """
-    return step.type == "human" or step.options.get("manual") is True or step.type not in WORKER_STEP_TYPES
+    if step.type == "human" or step.options.get("manual") is True or step.type not in WORKER_STEP_TYPES:
+        return True
+    return step.type == "checks" and not waits_for_ci(step) and not step.options.get("commands")
+
+
+def waits_for_ci(step: Step) -> bool:
+    """True when the ``checks`` step takes the word of the repository's own CI."""
+    return step.options.get("ci") == "wait"
 
 
 def waits_for_author(step: Step) -> bool:
@@ -159,6 +168,14 @@ def escalate(job: Job, pipeline: Pipeline, reason: str, *, at: datetime | None =
     when: datetime = at or datetime.now(UTC)
     entry = HistoryEntry(step=job.step, outcome=None, to=pipeline.escalate_to, at=when, reason=reason)
     return _enter(replace(job, history=(*job.history, entry)), pipeline, pipeline.escalate_to, when)
+
+
+def hand_over(job: Job, why: str) -> Job:
+    """The job at the same step, now waiting for a person to end it: a worker cannot tell how it ends. ``why`` is the
+    job's note until it moves."""
+    if job.status != "running":
+        raise OutcomeError(f"job {job.key} is {job.status}: no worker has it")
+    return replace(job, status="waiting", note=why, attempts=0)
 
 
 def pr_closed(job: Job, pipeline: Pipeline, *, reason: str, by: str | None = None, at: datetime | None = None) -> Job:
