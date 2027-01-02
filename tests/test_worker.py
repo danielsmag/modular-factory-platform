@@ -994,6 +994,7 @@ def test_a_policy_attached_to_a_team_refuses_a_tool_call(tmp_path: Path) -> None
     (refused,) = traces.runs(held.id)
     notes = [e.data["text"] for e in traces.events(refused.id) if e.kind == "note"]
     assert "write_file refused by legal: Legal changes no file." in notes
+    assert [e.data["status"] for e in traces.events(refused.id) if e.kind == "tool"] == ["error"]
     assert jobs.rows[held.id].branch is None
     # The other job: the same call went through.
     assert jobs.rows[free.id].branch == "factory/MF-2"
