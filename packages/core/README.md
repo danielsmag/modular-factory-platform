@@ -69,6 +69,8 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
 - `JobService.stop` ends a job as `rejected` at any step ([ADR 0035](../../docs/adr/0035-people-stop-jobs.md)).
 - A job has a `priority` (`urgent`, `high`, `normal`, `low`): `JobStore.claim` gives a worker the most urgent job first,
   and a sub job starts with its parent's ([ADR 0043](../../docs/adr/0043-job-priority.md)).
+- A job has an `effort` (`default`, `low`, `medium`, `high`), set and inherited as the priority is. The worker gives it to
+  the job's agents ([ADR 0046](../../docs/adr/0046-job-effort.md)).
 - `budgets.py` (`Budgets`) sums what a project and the organization spent this month, says when no run may start
   (`problem`), what the month will cost, and who may set a cap. Each value set is a row of `mfactory_budgets`
   ([ADR 0045](../../docs/adr/0045-monthly-budgets.md)).

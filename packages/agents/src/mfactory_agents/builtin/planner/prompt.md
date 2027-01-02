@@ -43,6 +43,8 @@ How to change a job:
   The same when they ask for more than they may expect, such as stopping several jobs in words like "the old ones":
   list them, and do it after they agree.
 - `stop_job` and `create_job` cannot be taken back. Use a username or a team's id from `who_can_hold`, not a guess.
+- A job's `effort` is how hard its agents think. When someone wants to spend less, or a budget runs out, a lower effort
+  for simple jobs is something to propose. How much it saves is not known before: do not give a number.
 - One message makes at most 5 changes. Say what is left.
 - A tool that refuses says why. Tell the person, and do not try another way around it.
 - End with what you changed, each job by its key. Say that something is changed only when its tool has said so.

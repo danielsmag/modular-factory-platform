@@ -29,6 +29,9 @@ export type PullRef = { number: number; url: string };
 /** How urgent a job is, the most urgent first: workers take jobs in this order. */
 export const PRIORITIES = ["urgent", "high", "normal", "low"] as const;
 export type Priority = (typeof PRIORITIES)[number];
+/** How hard a job's agents think. "default" leaves it to each model. */
+export const EFFORTS = ["default", "low", "medium", "high"] as const;
+export type Effort = (typeof EFFORTS)[number];
 export type Job = {
   id: number;
   key: string;
@@ -58,6 +61,7 @@ export type Job = {
   assignee: string;
   assignee_name: string;
   priority: Priority;
+  effort: Effort;
   /** Who the job waits for, written as `assignee` is, `job:<id>`, or `jobs:` for its own sub jobs, "" for nobody.
    * Nothing moves it while it waits. */
   waiting_for: string;
@@ -209,7 +213,7 @@ export function choicesOf(found: { projects: Record<string, unknown>[] }): Proje
 export type ProposedDraft = { on: boolean; title: string; text: string; project: string; team: string };
 export const drafts = {
   /** The New job form. `open` shows it. */
-  job: { open: false, project: "", pipe: "", title: "", text: "", priority: "normal" as Priority },
+  job: { open: false, project: "", pipe: "", title: "", text: "", priority: "normal" as Priority, effort: "default" as Effort },
   /** The reply under a job: what is written with an outcome. */
   reply: { jobId: 0, text: "" },
   /** The proposed sub jobs as the approver leaves them, for one version of a job. */
@@ -218,8 +222,8 @@ export const drafts = {
   runPipe: { jobId: 0, pipe: "" },
   /** The "Wait for" form of a job, which `open` shows, and the note written when it goes on. */
   wait: { jobId: 0, open: false, to: "", reason: "", note: "" },
-  /** The "Add sub job" form of a job, which `open` shows. A `priority` of "" is the job's own. */
-  sub: { jobId: 0, open: false, title: "", text: "", to: "", pipe: "", priority: "" as Priority | "" },
+  /** The "Add sub job" form of a job, which `open` shows. A `priority` or an `effort` of "" is the job's own. */
+  sub: { jobId: 0, open: false, title: "", text: "", to: "", pipe: "", priority: "" as Priority | "", effort: "" as Effort | "" },
   /** The "Stop" form of a job, which `open` shows. */
   stop: { jobId: 0, open: false, reason: "" },
 };
@@ -236,11 +240,11 @@ export function dismiss(key: string): void {
 }
 
 /** Make a job. Resolves to its id, or null with the reason in `pendingOf("new")`. */
-export async function createJob(project: string, pipe: string, title: string, text: string, priority: Priority): Promise<number | null> {
+export async function createJob(project: string, pipe: string, title: string, text: string, priority: Priority, effort: Effort): Promise<number | null> {
   pending.set("new", { state: "sending" });
   slots.redraw();
   try {
-    const made = await request<JobDetail>("POST", `${API}/jobs`, { project, pipe: pipe || null, title, text, priority });
+    const made = await request<JobDetail>("POST", `${API}/jobs`, { project, pipe: pipe || null, title, text, priority, effort });
     pending.delete("new");
     refresh();
     return made.id;
@@ -305,6 +309,9 @@ export const assign = (id: number, to: string): Promise<boolean> =>
 export const prioritize = (id: number, priority: Priority): Promise<boolean> =>
   send(`priority:${id}`, "PUT", `${API}/jobs/${id}/priority`, { priority });
 
+export const setEffort = (id: number, effort: Effort): Promise<boolean> =>
+  send(`effort:${id}`, "PUT", `${API}/jobs/${id}/effort`, { effort });
+
 /** Make the job wait for a user, a team or another job. */
 export const wait = (id: number, to: string, reason: string): Promise<boolean> =>
   send(`wait:${id}`, "PUT", `${API}/jobs/${id}/waiting`, { ...waited(to), reason });
@@ -313,8 +320,8 @@ export const wait = (id: number, to: string, reason: string): Promise<boolean> =
 export const SUB_JOBS = "jobs:";
 
 /** Open a job this one waits for. With no pipe a person answers it once, and no agent runs. */
-export const openSubJob = (id: number, sub: { title: string; text: string; to: string; pipe: string; priority: Priority | "" }): Promise<boolean> =>
-  send(`sub:${id}`, "POST", `${API}/jobs/${id}/sub-jobs`, { title: sub.title, text: sub.text, pipe: sub.pipe || null, priority: sub.priority || null, ...holder(sub.to) });
+export const openSubJob = (id: number, sub: { title: string; text: string; to: string; pipe: string; priority: Priority | ""; effort: Effort | "" }): Promise<boolean> =>
+  send(`sub:${id}`, "POST", `${API}/jobs/${id}/sub-jobs`, { title: sub.title, text: sub.text, pipe: sub.pipe || null, priority: sub.priority || null, effort: sub.effort || null, ...holder(sub.to) });
 
 /** Let agents do a sub job: it starts over on a pipe of its project, "" for the default one. */
 export const runPipe = (id: number, pipe: string): Promise<boolean> =>

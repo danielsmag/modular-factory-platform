@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Final, Protocol
 
-from mfactory_agents import RunEvent, TextDelta, TextDone, TokensUsed, ToolEnded, ToolStarted
+from mfactory_agents import Noted, RunEvent, TextDelta, TextDone, TokensUsed, ToolEnded, ToolStarted
 from mfactory_core.jobs import (
     MAX_EVENTS,
     MAX_TEXT_CHARS,
@@ -118,6 +118,8 @@ class TraceWriter:
     def __call__(self, event: RunEvent) -> None:
         if self._finished:
             return
+        if isinstance(event, Noted):
+            return self.note(event.text)
         self._to_export(lambda export: export(event))
         try:
             self._handle(event)

@@ -15,6 +15,7 @@ from mfactory_core.jobs.model import (
     REMOTE_NOTE,
     RETRY_NOTE,
     SUB_JOBS,
+    Effort,
     Job,
     JobError,
     JobNotAllowedError,
@@ -140,14 +141,28 @@ class JobActions:
     # ---- the changes ----
 
     def create(
-        self, project: str, pipe: str | None, title: str, text: str, priority: Priority = "normal"
+        self,
+        project: str,
+        pipe: str | None,
+        title: str,
+        text: str,
+        priority: Priority = "normal",
+        effort: Effort = "default",
     ) -> Job:
         if not self._viewer.sees(project):
             raise ProjectNotFoundError(f'no project is named "{project}"')
         if not title.strip():
             raise JobError("a job needs a title")
-        made: Job = self._jobs.create(project, pipe, title, text, priority)
-        self._record(made.id, "create", project=project, pipe=made.pipe, title=made.title, priority=made.priority)
+        made: Job = self._jobs.create(project, pipe, title, text, priority, effort)
+        self._record(
+            made.id,
+            "create",
+            project=project,
+            pipe=made.pipe,
+            title=made.title,
+            priority=made.priority,
+            effort=made.effort,
+        )
         return made
 
     def assign(self, job_id: int, username: str = "", team: str = "") -> Job:
@@ -163,6 +178,13 @@ class JobActions:
         was: Priority = self.visible(job_id).priority
         changed: Job = self._jobs.prioritize(job_id, priority)
         self._record(job_id, "priority", priority=priority, was=was)
+        return changed
+
+    def set_effort(self, job_id: int, effort: Effort) -> Job:
+        """Say how hard the job's agents think. Anyone who sees it may."""
+        was: Effort = self.visible(job_id).effort
+        changed: Job = self._jobs.set_effort(job_id, effort)
+        self._record(job_id, "effort", effort=effort, was=was)
         return changed
 
     def wait(
@@ -203,13 +225,15 @@ class JobActions:
         username: str = "",
         team: str = "",
         priority: Priority | None = None,
+        effort: Effort | None = None,
     ) -> Job:
-        """Open a job this one waits for, with this one's priority when none is given. Returns the new job."""
+        """Open a job this one waits for, with this one's priority and effort when none is given. Returns the new
+        job."""
         parent: Job = self.visible(job_id)
         if username or team:
             self._signed_in()
         holder: str = self._holder(parent, username, team)
-        opened: Job = self._jobs.open_sub_job(job_id, pipe, title, text, holder, self._username, priority)
+        opened: Job = self._jobs.open_sub_job(job_id, pipe, title, text, holder, self._username, priority, effort)
         self._record(
             job_id,
             "sub_job",
@@ -218,6 +242,7 @@ class JobActions:
             pipe=opened.pipe,
             assignee=holder,
             priority=opened.priority,
+            effort=opened.effort,
         )
         return opened
 

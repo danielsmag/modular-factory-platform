@@ -15,10 +15,12 @@ from mfactory_core.jobs.engine import (
 )
 from mfactory_core.jobs.inputs import fenced, input_text, latest_files
 from mfactory_core.jobs.model import (
+    EFFORTS,
     JOBS_STEP,
     PRIORITIES,
     SUB_JOBS,
     Asked,
+    Effort,
     HistoryEntry,
     IssueRef,
     IssueSource,
@@ -79,6 +81,7 @@ __all__ = [
     "MAX_TEXT_CHARS",
     "MAX_TOOL_OUTPUT_CHARS",
     "MERGED_BY_HAND",
+    "EFFORTS",
     "JOBS_STEP",
     "PRIORITIES",
     "SUB_JOBS",
@@ -102,6 +105,7 @@ __all__ = [
     "JobStoreState",
     "OutcomeError",
     "Outgoing",
+    "Effort",
     "Priority",
     "PostgresActivityStore",
     "PostgresJobStore",

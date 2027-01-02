@@ -312,7 +312,7 @@ LangGraph. Running them is the `run` extra, `mfactory-agents[run]`, which `mfact
 | `loader.py` | `AgentLoader`: the defaults from package resources, the drafts from the home, `extends` merged |
 | `tools.py` | tool names and problems with `ast` (safe); importing the functions (runner only) |
 | `runner.py` | the `AgentRunner` protocol (a run takes tools of its own), `AgentResult` with its `usage`, `OUTCOME:` parsing |
-| `langgraph_runner.py` | `LangGraphRunner`: the only module that imports LangGraph. Checks the caps between steps |
+| `langgraph_runner.py` | `LangGraphRunner`: the only module that imports LangGraph. Checks the caps between steps, and sends a job's effort to a model known to take it (`TAKE_EFFORT` and LangChain's profiles) |
 | `project_guides.py` | a repository's own skills and rules, as text for an agent's input |
 | `project_plugins.py` | the plugins a repository holds |
 | `project_hooks.py` | a repository's own hooks, run around the workspace tools |

@@ -29,6 +29,7 @@ from mfactory_agents.model import (
 from mfactory_agents.runner import (
     AgentResult,
     AgentRunner,
+    Noted,
     RunEvent,
     RunListener,
     TextDelta,
@@ -65,6 +66,7 @@ __all__ = [
     "EvalRunner",
     "Expectation",
     "Judge",
+    "Noted",
     "RunEvent",
     "RunListener",
     "TextDelta",

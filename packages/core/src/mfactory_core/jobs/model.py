@@ -23,6 +23,10 @@ type Priority = Literal["urgent", "high", "normal", "low"]
 PRIORITIES: Final[tuple[Priority, ...]] = ("urgent", "high", "normal", "low")
 """The most urgent first."""
 
+type Effort = Literal["default", "low", "medium", "high"]
+"""How hard a job's agents think, and so what they spend. ``default`` leaves it to each model."""
+EFFORTS: Final[tuple[Effort, ...]] = ("default", "low", "medium", "high")
+
 JOB_HOLDER: Final = "job:"
 """``waiting_for`` of a job that waits for another job: this and that job's id. No username has a colon."""
 
@@ -208,6 +212,8 @@ class Job:
     """The parent's ``version`` at the ``jobs`` step that opened this one. None when a person opened it."""
     priority: Priority = "normal"
     """Set when the job is made and by ``JobStore.prioritize``, never by a move. A sub job starts with its parent's."""
+    effort: Effort = "default"
+    """Set as ``priority`` is, by ``JobStore.set_effort``. The next run of an agent uses it."""
     private_text: bool = False
     """An agent of this job read other systems and the repository is public, so what the agents write is not put on
     GitHub. Set by ``JobStore.keep_text_private``, never cleared."""

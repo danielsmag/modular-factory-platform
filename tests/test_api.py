@@ -801,12 +801,15 @@ def test_the_most_urgent_job_comes_first_and_a_sub_job_starts_as_urgent_as_its_p
     assert client.put("/api/v1/jobs/1/priority", json={"priority": "now"}).status_code == 422
     assert client.put("/api/v1/jobs/1/priority", json={"priority": "urgent"}).json()["priority"] == "urgent"
     assert client.put("/api/v1/jobs/2/priority", json={"priority": "normal"}).status_code == 200
+    assert client.put("/api/v1/jobs/1/effort", json={"effort": "max"}).status_code == 422
+    assert client.put("/api/v1/jobs/1/effort", json={"effort": "low"}).json()["effort"] == "low"
     shown = {job["id"]: job["priority"] for job in client.get("/api/v1/jobs").json()["jobs"]}
     assert shown == {1: "urgent", 2: "normal", 3: "high", 4: "low"}  # the sub jobs keep what they had
     assert [job["id"] for job in client.get("/api/v1/alerts").json()["jobs"]] == [3, 4]  # the others are agents' work
 
     assert client.post("/api/v1/jobs/4/outcome", json={"step": "answer", "outcome": "DONE"}).status_code == 200
     assert client.put("/api/v1/jobs/4/priority", json={"priority": "high"}).status_code == 409
+    assert client.put("/api/v1/jobs/4/effort", json={"effort": "high"}).status_code == 409
 
 
 def test_the_approver_changes_what_is_proposed_and_the_owner_runs_their_pipe(tmp_path: Path) -> None:

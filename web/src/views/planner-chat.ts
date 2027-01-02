@@ -104,6 +104,7 @@ const LOOKS: Record<string, string> = {
   create_job: "Started a job",
   assign_job: "Assigned a job",
   set_priority: "Changed the priority of a job",
+  set_effort: "Changed the effort of a job",
   make_job_wait: "Made a job wait",
   continue_job: "Continued a job",
   open_sub_job: "Opened a sub job",

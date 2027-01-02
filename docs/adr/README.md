@@ -83,6 +83,8 @@ it costs.
   and a Caddy service in the compose file, and the session cookie is `Secure` over https
 - [0045-monthly-budgets.md](0045-monthly-budgets.md): a project and the organization may have a monthly budget in dollars;
   once it is reached no agent starts, and admins are warned before
+- [0046-job-effort.md](0046-job-effort.md): a job says how hard its agents think, a sub job starts with its parent's, and
+  only a model known to take an effort is sent one
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

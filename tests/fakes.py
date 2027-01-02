@@ -14,6 +14,7 @@ from mfactory_core.jobs import (
     SUB_JOBS,
     Activity,
     Asked,
+    Effort,
     EventKind,
     Job,
     JobConflictError,
@@ -116,6 +117,9 @@ class MemoryJobStore:
     def prioritize(self, job_id: int, priority: Priority) -> None:
         self.rows[job_id] = replace(self.rows[job_id], priority=priority)
 
+    def set_effort(self, job_id: int, effort: Effort) -> None:
+        self.rows[job_id] = replace(self.rows[job_id], effort=effort)
+
     def wait(self, job_id: int, holder: str, reason: str, by: str, at: datetime) -> None:
         self.rows[job_id] = replace(
             self.rows[job_id], waiting_for=holder, waiting_reason=reason, waiting_by=by, waiting_since=at
@@ -166,6 +170,7 @@ class MemoryJobStore:
             working=False,
             assignee=kept.assignee,
             priority=kept.priority,
+            effort=kept.effort,
             private_text=kept.private_text,
             waiting_for=kept.waiting_for if job.open else "",
             waiting_reason=kept.waiting_reason if job.open else "",

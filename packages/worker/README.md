@@ -9,7 +9,8 @@ A job in PostgreSQL is waiting at a step. The worker:
    take the same one). The claim is a lease it renews while it works;
 2. finds the step's agent: the **latest deployment** of the agent named after the step (a `review` step runs
    `reviewer`), else the default agent of that name. A draft in the home is never used;
-3. runs it once with LangGraph, giving it the job's text and what the earlier steps wrote;
+3. runs it once with LangGraph, giving it the job's text and what the earlier steps wrote, at the job's `effort` when
+   the model takes one ([ADR 0046](../../docs/adr/0046-job-effort.md)). The trace says whether it did;
 4. saves its answer as `<step>.md`, and moves the job with the engine on the `OUTCOME:` the answer ends with. The
    tokens the run used are kept on the job's history entry.
 

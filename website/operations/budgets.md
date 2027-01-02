@@ -17,6 +17,8 @@ The page shows what was spent this month, and what the month will cost at the pa
 - Questions to an agent and to the planner are refused.
 - After you raise the budget, or when the next month begins, jobs go on by themselves within 5 minutes.
 
+To make a budget last longer, lower the [effort](/concepts/jobs#effort) of simple jobs.
+
 The organization's budget covers every project and the planner. When it is reached the planner cannot run, so raise it on the page.
 
 ## Warnings

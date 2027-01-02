@@ -8,9 +8,9 @@ import { ago, between, plural, tokensShort, when } from "../lib/format";
 import { mdPreview } from "../lib/markdown-view";
 import { layoutClass, noPanel } from "../lib/side-panel";
 import { drawTraces } from "../lib/trace-view";
-import { byPerson, byText, ended, failure, field, issueLink, jobLabel, notice, pill, priorityChip, PRIORITY_NAME, priorityOptions, prLink, STATUS, statusPill, tokenTotal, whoText } from "./job-common";
+import { byPerson, byText, EFFORT_HELP, EFFORT_NAME, effortOptions, ended, failure, field, issueLink, jobLabel, notice, pill, priorityChip, PRIORITY_NAME, priorityOptions, prLink, STATUS, statusPill, tokenTotal, whoText } from "./job-common";
 import * as data from "./job-data";
-import type { Graph, JobDetail, Priority, Slot } from "./job-data";
+import type { Effort, Graph, JobDetail, Priority, Slot } from "./job-data";
 import { filesSidebarOpen, setFilesSidebarOpen } from "./job-files";
 import { detailsHref, go, jobHref, jobKey, stepHref } from "./job-route";
 import type { Panel } from "./job-route";
@@ -105,6 +105,7 @@ function summaryLine(job: JobDetail, visits: Visit[]): HTMLElement {
     job.parent ? [" · part of ", job.parent.id === null ? el("span", { class: "mono", text: parentLabel(job) }) : el("a", { class: "mono", href: jobHref(job.parent.id), text: parentLabel(job) })] : null,
     " · pipe ", el("span", { class: "mono", text: job.pipe }),
     " · at ", el("span", { class: "mono", text: job.step }),
+    job.effort === "default" || open(job) ? null : ` · ${job.effort} effort`,
     " · ", job.finished_at ? `took ${between(job.created_at, job.finished_at)}` : ["running for ", liveSince(job.created_at)],
     ` · made ${ago(job.created_at)}`,
     spent ? ` · ${tokensShort(spent)} tokens` : null,
@@ -144,6 +145,16 @@ function prioritySelect(job: JobDetail): HTMLElement | null {
     disabled: data.pendingOf(`priority:${job.id}`)?.state === "sending",
     onchange: (ev: Event) => void data.prioritize(job.id, (ev.target as HTMLSelectElement).value as Priority),
   }, priorityOptions(job.priority, "Priority: "));
+}
+
+/** How hard its agents think, changed as the priority is. */
+function effortSelect(job: JobDetail): HTMLElement | null {
+  if (!open(job)) return null;
+  return el("select", {
+    class: "tbox-select", "aria-label": "Effort", title: `${EFFORT_HELP} It counts from the next run.`, "data-focus": "job-effort",
+    disabled: data.pendingOf(`effort:${job.id}`)?.state === "sending",
+    onchange: (ev: Event) => void data.setEffort(job.id, (ev.target as HTMLSelectElement).value as Effort),
+  }, effortOptions(job.effort, "Effort: "));
 }
 
 /** What is typed about one job's wait, kept across redraws. */
@@ -214,7 +225,7 @@ function waitForm(job: JobDetail, redraw: () => void): HTMLElement | null {
 
 function subDraft(job: JobDetail): typeof data.drafts.sub {
   const draft = data.drafts.sub;
-  if (draft.jobId !== job.id) Object.assign(draft, { jobId: job.id, open: false, title: "", text: "", to: "", pipe: "", priority: "" });
+  if (draft.jobId !== job.id) Object.assign(draft, { jobId: job.id, open: false, title: "", text: "", to: "", pipe: "", priority: "", effort: "" });
   return draft;
 }
 
@@ -241,7 +252,7 @@ function subJobForm(job: JobDetail, redraw: () => void): HTMLElement | null {
   const ready = (): boolean => !sending && draft.title.trim() !== "";
   const send = el("button", { type: "button", class: "btn primary", disabled: !ready(), "data-focus": "job-sub-send", text: "Open sub job", onclick: async () => {
     // Left open: a job that needs one team's answer often needs another's.
-    if (await data.openSubJob(job.id, draft)) Object.assign(draft, { title: "", text: "", to: "", pipe: "", priority: "" });
+    if (await data.openSubJob(job.id, draft)) Object.assign(draft, { title: "", text: "", to: "", pipe: "", priority: "", effort: "" });
     redraw();
   } });
   return el("div", { class: "panel conn-form sub-job-form" },
@@ -275,7 +286,14 @@ function subJobForm(job: JobDetail, redraw: () => void): HTMLElement | null {
           draft.priority = (ev.target as HTMLSelectElement).value as Priority | "";
         },
       }, el("option", { value: "", text: `As this job (${PRIORITY_NAME[job.priority]})`, selected: !draft.priority }),
-      priorityOptions(draft.priority)))),
+      priorityOptions(draft.priority))),
+      field("Effort", el("select", {
+        "data-focus": "job-sub-effort",
+        onchange: (ev: Event) => {
+          draft.effort = (ev.target as HTMLSelectElement).value as Effort | "";
+        },
+      }, el("option", { value: "", text: `As this job (${EFFORT_NAME[job.effort]})`, selected: !draft.effort }),
+      effortOptions(draft.effort)))),
     field("What is needed", el("textarea", {
       rows: 3, "data-focus": "job-sub-text",
       oninput: (ev: Event) => {
@@ -422,6 +440,7 @@ export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, 
         el("div", {}, el("div", { class: "pipe-title" }, el("h1", { text: job.title }), statusPill(job), priorityChip(job)), summaryLine(job, visits)),
         el("div", { class: "job-actions" },
           prioritySelect(job),
+          effortSelect(job),
           assigneeSelect(job),
           waitButton(job, redraw),
           subJobButton(job, redraw),
@@ -434,6 +453,7 @@ export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, 
             onclick: () => go(panel?.kind === "job" ? jobHref(job.id) : detailsHref(job.id), true) }))),
       failure(`assign:${job.id}`, "The job was not assigned"),
       failure(`priority:${job.id}`, "The priority was not changed"),
+      failure(`effort:${job.id}`, "The effort was not changed"),
       failure(`wait:${job.id}`, "The job's wait was not changed"),
       failure(`sub:${job.id}`, "The sub job was not opened"),
       failure(`stop:${job.id}`, "The job was not stopped"),

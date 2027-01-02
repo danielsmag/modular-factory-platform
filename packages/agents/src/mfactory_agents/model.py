@@ -99,6 +99,9 @@ class AgentSpec:
     """The most tokens (read and written, over every model call) one run may use. None: no cap."""
     a2a: str | None = None
     """The id of the ``a2a`` connection a remote agent is reached by. None: the platform runs the agent."""
+    effort: str | None = None
+    """How hard the model thinks, as ``low``. None: the model's own default. A run is given its job's: no part of what
+    is deployed, so ``content_hash`` leaves it out."""
 
     @property
     def provider(self) -> str:
