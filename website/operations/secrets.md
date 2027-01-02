@@ -16,7 +16,7 @@ The compose file reads `.env` in the home. Git ignores it.
 | `POSTGRES_PASSWORD` | database |
 
 ::: warning Fernet key
-Losing `MFACTORY_FERNET_KEY` loses saved connections. Changing it makes them unreadable. Keep a copy. Never run the install `.env` lines over an existing `.env`.
+Losing `MFACTORY_FERNET_KEY` loses saved connections. Changing it makes them unreadable. Keep a copy, with the [backup](/operations/backup) of the database. Never run the install `.env` lines over an existing `.env`.
 :::
 
 Make a key:

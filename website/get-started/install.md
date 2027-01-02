@@ -25,6 +25,8 @@ The first `up` writes the starter `platform.toml`, `projects/` and `.gitignore` 
 
 The page asks you to sign in. The user is `admin`. The first `up` writes its password to `.env` as `MFACTORY_ADMIN_PASSWORD`. `[auth] login = false` in `platform.toml` turns sign-in off.
 
+Only this machine can open the page. For a team, see [Access from other machines](/operations/remote-access).
+
 ## SDK and CLI
 
 Pipe and project files import `mfactory.sdk`, as DAG files import `airflow.sdk`. The image has it. Install it where your editor and tests run:

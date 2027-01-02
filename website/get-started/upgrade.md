@@ -7,15 +7,16 @@ Each release publishes the image, the sandbox image, `docker-compose.yaml`, `mfa
 In the home folder:
 
 1. Read the release notes. The database is upgraded at the start, and there is no way back without a backup.
-2. Download the newer release's compose file.
-3. Start it.
+2. [Back up](/operations/backup) the database, `.env` and `docker-compose.yaml`.
+3. Download the newer release's compose file.
+4. Start it.
 
 ```bash
 curl -LfO https://github.com/danielsmag/modular-factory-platform/releases/latest/download/docker-compose.yaml
 docker compose up -d
 ```
 
-`mfactory-init` brings the schema to the latest revision before the API starts.
+`mfactory-init` brings the schema to the latest revision before the API starts. To go back to the release before, [restore](/operations/backup#restore) the backup.
 
 ## CLI and SDK
 
@@ -43,5 +44,6 @@ mfactory-cli skills update
 
 ## Next
 
+- [Backup and restore](/operations/backup)
 - [Compose services](/operations/compose)
 - [Secrets](/operations/secrets)

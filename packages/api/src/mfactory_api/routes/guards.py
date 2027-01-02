@@ -2,7 +2,7 @@
 
 A write needs the header ``X-Requested-By: mfactory``. A page on another site cannot add a custom
 header without the browser asking this server first (CORS), and the server allows no other origin, so
-another site cannot make your browser write here. The API also answers only a local ``Host``.
+another site cannot make your browser write here. The API also answers only its allowed hosts.
 """
 
 from collections.abc import Callable

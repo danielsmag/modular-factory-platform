@@ -347,7 +347,11 @@ def test_with_users_every_page_of_data_needs_a_sign_in() -> None:
     assert client.get("/projects.json").status_code == 401
     assert client.get("/api/v1/health").status_code == 200
     assert client.post("/api/v1/auth/login", json={"username": "admin", "password": "no"}).status_code == 401
-    assert client.post("/api/v1/auth/login", json={"username": "Admin", "password": "s3cret"}).status_code == 200
+    signed_in = client.post("/api/v1/auth/login", json={"username": "Admin", "password": "s3cret"})
+    assert signed_in.status_code == 200 and "Secure" not in signed_in.headers["set-cookie"]
+    https = TestClient(container.app(), base_url="https://localhost", headers={"X-Requested-By": "mfactory"})
+    over_https = https.post("/api/v1/auth/login", json={"username": "admin", "password": "s3cret"})
+    assert "Secure" in over_https.headers["set-cookie"] and https.get("/projects.json").status_code == 200
     assert client.get("/api/v1/auth/me").json()["user"] == {
         "username": "admin",
         "name": "Administrator",

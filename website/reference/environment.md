@@ -14,6 +14,11 @@ Secrets and machine choices go in the home's `.env`. Git ignores it. The top of 
 | `ANTHROPIC_API_KEY` | default agents, unless a connection holds the key |
 | `OPENAI_API_KEY` | the same for a model from `openai` |
 | `MFACTORY_PORT` | the port on this machine (default 4747) |
+| `MFACTORY_DOMAIN` | the name other machines open the page by. See [Access from other machines](/operations/remote-access) |
+| `COMPOSE_PROFILES` | `https` serves `https://MFACTORY_DOMAIN` on ports 80 and 443 |
+| `MFACTORY_TLS` | its certificate: `internal` (default), `"/certs/tls.crt /certs/tls.key"`, or an email address for Let's Encrypt |
+| `MFACTORY_CERTS` | the folder on this machine that is `/certs` there |
+| `MFACTORY_BIND` | the address `MFACTORY_PORT` listens on, over plain http (default `127.0.0.1`) |
 | `MFACTORY_IMAGE` | another platform image |
 | `MFACTORY_SANDBOX_IMAGE` | another sandbox image |
 | `MFACTORY_WORKERS` | how many workers run, each with one job step at a time (default 2) |
@@ -33,7 +38,8 @@ These are set by the compose file, or when you run a service from a checkout.
 | `MFACTORY_DATABASE_URL` | unset. PostgreSQL |
 | `MFACTORY_API_HOST` | `127.0.0.1` |
 | `MFACTORY_API_PORT` | `4747` |
-| `MFACTORY_API_ALLOWED_HOSTS` | `127.0.0.1,localhost` |
+| `MFACTORY_API_ALLOWED_HOSTS` | `127.0.0.1,localhost`. The compose file adds `MFACTORY_DOMAIN` |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1`. The proxies whose `X-Forwarded-Proto` the API believes. The compose file sets `*` |
 | `MFACTORY_CONN_<ID>` | one connection as JSON, for the `env` store |
 
 `MFACTORY__SECTION__KEY` overrides `platform.toml`.
