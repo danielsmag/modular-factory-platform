@@ -103,15 +103,15 @@ The steps that need a checkout are being given executors in the worker, which ru
 
 ## The frontend
 
-`web/` is the dashboard, on React, TypeScript and Vite. Part of it was copied from another GPLv3 project; `NOTICE` says which.
+`web/` is the dashboard, on React, TypeScript and Vite.
 
 - `src/App.tsx`, `src/components/`: the page shell (sidebar, top bar, footer) as React components.
-- `src/legacy/dashboard.ts`: the views, still the original imperative renderer (`// @ts-nocheck`).
+- `src/legacy/dashboard.ts`: the router, the page's refresh and the Trackers board, as an imperative renderer (`// @ts-nocheck`).
   It is being replaced view by view with components; `App` mounts it once the shell is in the page.
 - `src/views/`: the views already written as typed modules, which `dashboard.ts` calls: Projects, Pipelines,
   Settings → Connections, and Agents and Evals (`agent-data.ts` reads `/api/v1/agents` and `/api/v1/evals`).
 - `src/lib/`: `dom.ts` (typed `el`/`svg` helpers), `markdown.ts`, `dag.ts`, `code.ts`, `api.ts`, `format.ts`.
-- `src/styles/dashboard.css`: the stylesheet, unchanged.
+- `src/styles/dashboard.css`: the stylesheet.
 
 The page needs a server that answers the dashboard's GET routes (`/projects.json`, `/queue.json`,
 `/planner.json`, `/projects/<p>/…`).

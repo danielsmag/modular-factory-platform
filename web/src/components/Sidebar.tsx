@@ -12,7 +12,7 @@ function SidebarView({ user }: { user: User | null }) {
       </a>
       <nav className="nav" aria-label="Views">
         <div className="nav-group">Work</div>
-        <a href="#/overview" data-view="overview" title="Job desk"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg><span className="nav-label">Job desk</span><span id="need-count" className="nav-count" hidden>0</span></a>
+        <a href="#/overview" data-view="overview" title="Job desk"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg><span className="nav-label">Job desk</span></a>
         <a href="#/jobs" data-view="jobs" title="Jobs"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg><span className="nav-label">Jobs</span></a>
         <a href="#/board" data-view="board" title="Trackers"><svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M10 10v9"/></svg><span className="nav-label">Trackers</span></a>
         <div className="nav-group">Setup</div>

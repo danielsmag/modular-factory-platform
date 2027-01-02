@@ -7,7 +7,7 @@
 ## Context
 
 The platform loads pipes and stores deployed agents, but nothing runs a pipe. D9 recommended porting
-modular-factory's engine as it is. Two things changed since then:
+the earlier engine as it is. Two things changed since then:
 
 - That engine is about 2,200 lines (`engine.py` and three mixins), and most of it is git worktrees,
   `gh`, issue trackers, job files on local disk with `fcntl` locks, and the host tool's loop. It never

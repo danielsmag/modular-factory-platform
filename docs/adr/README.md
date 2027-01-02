@@ -87,7 +87,3 @@ it costs.
   only a model known to take an effort is sent one
 - [0047-audit-log.md](0047-audit-log.md): who changed users, teams, desks, tokens and connections is logged, without
   secrets, for the organization's admin
-
-The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
-0007) are modular-factory's, in its
-[docs/adr/](https://github.com/danielsmag/modular-factory/tree/master/docs/adr).
