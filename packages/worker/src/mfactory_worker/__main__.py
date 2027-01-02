@@ -21,6 +21,7 @@ from mfactory_agents.policy_view import PolicyReport
 from mfactory_agents.store import AgentStore, agent_store_state
 from mfactory_connections import GitHubConnectionTokens, ModelKey, ModelKeys, SdkConnections, connections_state
 from mfactory_connections.a2a import SdkA2AClient
+from mfactory_core.budgets import Budgets, budget_store
 from mfactory_core.errors import FactoryError
 from mfactory_core.github import HttpGitHubClient
 from mfactory_core.home import PlatformSettings, find_home, load_platform_settings
@@ -128,6 +129,7 @@ def main() -> int:
     people: People | None = None if users is None else People(users)
     desks: Desks | None = None if users is None else Desks(users, lambda: source.project_teams() or {})
     asked_jobs = JobService(source, jobs)
+    budgets = Budgets(budget_store(os.environ), lambda: source.project_teams() or {})
     findings = Findings(finding_store(os.environ), asked_jobs, partial(JobActions, asked_jobs, people))
 
     def reads(viewer: Viewer) -> FactoryReads:
@@ -144,6 +146,7 @@ def main() -> int:
             report.listing,
             viewer,
             lambda viewer: [finding_row(seen) for seen in findings.seen_by(viewer)],
+            budgets,
         )
 
     def model_key(agent: AgentSpec) -> ModelKey | None:
@@ -174,6 +177,7 @@ def main() -> int:
                 policies=lambda: load_policies(home, settings.policies.mode),
                 project_team=lambda project: subscriptions.get(project).team,
                 remote_step=remote_step,
+                budgets=budgets,
             )
             answerer = Answerer(
                 name,
@@ -188,6 +192,7 @@ def main() -> int:
                 keys,
                 named.for_project,
                 PriceBook(settings.prices),
+                budgets=budgets,
             )
             threads = [threading.Thread(target=answerer.run_forever, args=(stop,), name="answers")]
             messages: PlannerStore | None = planner_store(os.environ) if settings.planner.enabled else None
@@ -213,6 +218,7 @@ def main() -> int:
                         asked,
                         PriceBook(settings.prices),
                         policies=lambda: load_policies(home, settings.policies.mode),
+                        budgets=budgets,
                     )
                     threads.append(
                         threading.Thread(target=planner.run_forever, args=(stop,), name=f"planner-{asked}")

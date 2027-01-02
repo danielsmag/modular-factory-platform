@@ -92,7 +92,7 @@ The token is `MFACTORY_SANDBOX_TOKEN` in `.env`.
 
 ## prices
 
-What a model costs, in dollars per million tokens, shown as a run's estimated cost.
+What a model costs, in dollars per million tokens, shown as a run's estimated cost. [Budgets](/operations/budgets) sum it, and a model with no price is left out of them.
 
 ```toml
 # [prices."openai:gpt-5"]

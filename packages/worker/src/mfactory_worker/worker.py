@@ -9,6 +9,9 @@ workspace and no sandbox for it. A failed run is retried after a back-off, and t
 Every tool call of a run is checked against the home's ``policies/`` (ADR 0027), which are read when the run starts. A
 policy file that cannot be read parks the step, so a broken file frees no agent.
 
+A step whose project, or the whole organization, has reached its monthly budget waits too (ADR 0045), and goes on once
+the budget is raised or a new month begins. An agent already at work ends its step.
+
 An agent that runs elsewhere (``a2a`` in its ``agent.yaml``) is asked through ``RemoteStep`` (``remote_step.py``),
 which never holds the worker: the job is given back while the agent works. Its answer is taken as any other's.
 
@@ -37,6 +40,7 @@ from mfactory_agents.runner import AgentResult, AgentTool, RunListener, parse_ou
 from mfactory_agents.snapshot import running_agent
 from mfactory_agents.store import AgentStore
 from mfactory_connections import ConnectionsError, ConnectionsState, ModelKeys, needs_key
+from mfactory_core.budgets import Budgets
 from mfactory_core.errors import FactoryError
 from mfactory_core.jobs import (
     JOBS_STEP,
@@ -169,6 +173,7 @@ class Worker:
     ``directory`` is whom an agent may propose sub jobs to; without it none is asked to. ``policies`` reads the home's
     policies for a run, and ``project_team`` is the team that owns a project; without them nothing is checked.
     ``remote_step`` asks the agents that run elsewhere; without it a step with such an agent waits.
+    ``budgets`` says when a project may start no more runs this month; without it nothing is capped.
     """
 
     def __init__(
@@ -194,6 +199,7 @@ class Worker:
         policies: Callable[[], PolicySet | None] | None = None,
         project_team: Callable[[str], str] | None = None,
         remote_step: RemoteStep | None = None,
+        budgets: Budgets | None = None,
     ) -> None:
         self._name = name
         self._jobs = jobs
@@ -213,6 +219,7 @@ class Worker:
         self._policies = policies
         self._project_team = project_team
         self._remote_step = remote_step
+        self._budgets = budgets
         self._snapshots = snapshots
         self._settings: WorkerSettings = settings or WorkerSettings()
         self._clock = clock
@@ -269,6 +276,9 @@ class Worker:
         problem: str | None = self._key_problem(job, agent) or self._workspace_problem(job, agent)
         if problem:
             return self._park(job, f"{agent_name} {problem}")
+        spent: str = self._budgets.problem(job.project) if self._budgets else ""
+        if spent:
+            return self._park(job, spent)
 
         try:
             checks: _Checks | None = self._checks(job, agent_name)

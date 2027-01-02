@@ -8,7 +8,7 @@
 # that change none.
 
 schema: 1
-description: Answers people's questions about their projects, jobs and runs, and changes jobs when they ask.
+description: Answers people's questions about their projects, jobs and runs, and changes jobs and budgets when they ask.
 model: anthropic:claude-sonnet-5-5
 prompt: prompt.md
 max_steps: 60

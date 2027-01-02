@@ -111,6 +111,9 @@ const LOOKS: Record<string, string> = {
   run_pipe: "Started agents on a sub job",
   stop_job: "Stopped a job",
   list_findings: "Listed what the planner found",
+  list_budgets: "Read the budgets",
+  set_budget: "Changed a budget",
+  remove_budget: "Removed a budget",
   list_scheduled_questions: "Listed the scheduled questions",
   schedule_question: "Scheduled a question",
   change_scheduled_question: "Changed a scheduled question",
@@ -211,7 +214,7 @@ export function startPlannerChat(): () => void {
   const button = el("button", { type: "submit", class: "btn primary", text: "Ask" });
   const form = el("form", { class: "pl-form", onsubmit: (ev: Event) => { ev.preventDefault(); void send(); } },
     problem, box,
-    el("div", { class: "pl-actions" }, el("span", { class: "muted", text: "It can change jobs as you. Every change is logged." }), button));
+    el("div", { class: "pl-actions" }, el("span", { class: "muted", text: "It can change jobs and budgets as you. Every change is logged." }), button));
   host.replaceChildren(grip,
     el("div", { class: "sp-head" },
       el("div", { class: "sp-title" }, el("h2", { class: "sp-name", text: "Planner" }), picker),
@@ -236,7 +239,7 @@ export function startPlannerChat(): () => void {
     if (talk.off) thread.replaceChildren(el("p", { class: "muted", text: `The planner cannot be asked: ${talk.off}.` }));
     else if (!talk.messages.length && talk.conversation === null) {
       thread.replaceChildren(
-        el("p", { class: "muted", text: "Ask about your jobs, projects, runs and costs, ask for a change to a job, or have a question answered each hour, day or week. Each answer spends model tokens." }),
+        el("p", { class: "muted", text: "Ask about your jobs, projects, runs and costs, ask for a change to a job or a budget, or have a question answered each hour, day or week. Each answer spends model tokens." }),
         el("div", { class: "pl-examples" }, EXAMPLES.map((text) => el("button", { type: "button", class: "btn", text, onclick: () => { box.value = text; controls(); box.focus(); } }))));
     } else thread.replaceChildren(...talk.messages.map(messageView));
     if (atEnd) thread.scrollTop = thread.scrollHeight;

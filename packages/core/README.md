@@ -69,6 +69,9 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
 - `JobService.stop` ends a job as `rejected` at any step ([ADR 0035](../../docs/adr/0035-people-stop-jobs.md)).
 - A job has a `priority` (`urgent`, `high`, `normal`, `low`): `JobStore.claim` gives a worker the most urgent job first,
   and a sub job starts with its parent's ([ADR 0043](../../docs/adr/0043-job-priority.md)).
+- `budgets.py` (`Budgets`) sums what a project and the organization spent this month, says when no run may start
+  (`problem`), what the month will cost, and who may set a cap. Each value set is a row of `mfactory_budgets`
+  ([ADR 0045](../../docs/adr/0045-monthly-budgets.md)).
 - A job keeps the pipe declaration it started with; `pipes.resolve.pipeline_from_declaration` builds it
   again.
 - `inputs.input_text` is what an agent at a step is given: the job's text and the earlier steps' files. A job
@@ -137,7 +140,8 @@ People ask the planner about what the platform has ([ADR 0036](../../docs/adr/00
 - `planner.asker` says who the planner answers as, and refuses a message with no active user behind it.
 - `planner/tools.py` (`PlannerTools`) is what the planner may call for one message: the reads, and the changes of
   `JobActions` as the person who asks, at most 5 ([ADR 0037](../../docs/adr/0037-the-planner-changes-jobs.md)). What a
-  tool gives is fenced as data, and what it refuses is told. `TOOLS` names them all, for the policies.
+  tool gives is fenced as data, and what it refuses is told. `TOOLS` names them all, for the policies. `set_budget` and
+  `remove_budget` change a budget, for an admin.
 - `planner/scans.py` (`Scans`) says when the planner compares the open jobs, and what it is given
   ([ADR 0038](../../docs/adr/0038-the-planner-compares-open-jobs.md)). `ScanTools` in `tools.py` is all it may call then.
 - `planner/findings.py` (`Findings`) keeps what it found (`mfactory_planner_findings`), shows a person those whose two

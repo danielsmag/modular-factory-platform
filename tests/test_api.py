@@ -9,6 +9,7 @@ import pytest
 from dependency_injector import providers
 from fakes import (
     MemoryActivityStore,
+    MemoryBudgetStore,
     MemoryFindingStore,
     MemoryJobStore,
     MemoryPlannerStore,
@@ -20,6 +21,7 @@ from fastapi.testclient import TestClient
 from mfactory_agents.store import AgentStoreState, Deployment
 from mfactory_api import Container, build_app
 from mfactory_core import DashboardSource, Projects, Queue
+from mfactory_core.budgets import Budgets
 from mfactory_core.home import init_home
 from mfactory_core.jobs import IssueRef, JobStoreState, Ticket
 from mfactory_core.pipes import Pipeline, PipeSet, load_pipes
@@ -465,6 +467,43 @@ def test_a_user_sees_and_answers_only_their_teams_jobs(tmp_path: Path) -> None:
         {"outcome": "REJECT", "step": moved["step"], "by": "user:admin", "by_name": "Administrator"},
     )
     assert rejected["status"] == "rejected"
+
+
+def test_an_admin_caps_what_a_project_spends_and_a_member_sees_only_theirs() -> None:
+    users = MemoryUserStore()
+    users.create("admin", "Administrator", hash_password("s3cret-pw"), org_admin=True)
+    dana, web = users.create("dana", "Dana", hash_password("s3cret-pw")), users.create_team("web", "Web")
+    assert dana is not None and web is not None
+    users.set_member(web.id, dana.id, admin=True)
+    container = Container(env={})
+    container.user_store.override(providers.Object(UserStoreState(users)))
+    source = TeamSource(Path())
+    container.source.override(providers.Object(source))
+    container.budgets.override(
+        providers.Object(Budgets(MemoryBudgetStore(shop="12.5", bank="30"), source.project_teams))
+    )
+
+    def signed_in(username: str) -> TestClient:
+        client = TestClient(container.app(), base_url="http://127.0.0.1", headers={"X-Requested-By": "mfactory"})
+        body: dict[str, str] = {"username": username, "password": "s3cret-pw"}
+        assert client.post("/api/v1/auth/login", json=body).status_code == 200
+        return client
+
+    admin, member = signed_in("admin"), signed_in("dana")
+    assert admin.put("/api/v1/budgets/projects/shop", json={"monthly_usd": 12.5}).status_code == 204
+    assert admin.put("/api/v1/budgets/organization", json={"monthly_usd": 100}).status_code == 204
+    assert admin.put("/api/v1/budgets/projects/shop", json={"monthly_usd": -1}).status_code == 400
+    assert admin.put("/api/v1/budgets/projects/none", json={"monthly_usd": 1}).status_code == 404
+    assert member.put("/api/v1/budgets/projects/shop", json={"monthly_usd": None}).status_code == 403
+
+    seen = admin.get("/api/v1/budgets").json()
+    assert seen["organization"]["spent_usd"] == 42.5
+    assert [(p["project"], p["monthly_usd"]) for p in seen["projects"]] == [("bank", None), ("shop", 12.5)]
+    theirs = member.get("/api/v1/budgets").json()
+    assert theirs["organization"] is None
+    assert [(p["project"], p["warning"], p["set_by"]) for p in theirs["projects"]] == [("shop", "reached", "admin")]
+    assert member.get("/api/v1/budgets/warnings").json() == {"budgets": []}  # only an admin can do something about it
+    assert "shop" in [b["project"] for b in admin.get("/api/v1/budgets/warnings").json()["budgets"]]
 
 
 def test_a_job_desk_opens_its_projects_to_who_is_on_it(tmp_path: Path) -> None:

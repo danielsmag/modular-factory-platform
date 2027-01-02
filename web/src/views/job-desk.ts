@@ -564,7 +564,7 @@ export function jobDesk(options: Options): HTMLElement[] {
   const people = desk && peopleOf === chosen?.key && listed?.state === "ready"
     ? [failure(`desk:${desk.id}`, "The desk was not changed"), peoplePanel(desk, listed.data.choices)]
     : [];
-  const page = (...kids: (HTMLElement | null)[]): HTMLElement[] => [el("div", { class: "desk" }, alertLines(options.problems, options.rerender), head, people, kids)];
+  const page = (...kids: (HTMLElement | null)[]): HTMLElement[] => [el("div", { class: "desk" }, alertLines(options.problems, options.user?.username ?? "", options.rerender), head, people, kids)];
   const note = (...kids: (Node | string)[]): HTMLElement => el("p", { class: "dim" }, ...kids);
   if (listed?.state === "failed") return page(el("p", { class: "error", text: `Could not load your desks: ${listed.message}` }));
   if (listed?.state === "loading") return page(note("Loading…"));

@@ -18,6 +18,7 @@ from mfactory_agents import AgentLoader, AgentResult, AgentRunner, AgentSpec, Ru
 from mfactory_agents.model import AgentError
 from mfactory_agents.store import AgentStore
 from mfactory_connections import ModelKeys, needs_key
+from mfactory_core.budgets import Budgets
 from mfactory_core.jobs import (
     MAX_TEXT_CHARS,
     Job,
@@ -77,6 +78,7 @@ class Answerer:
         project_key: Callable[[str, str], str | None],
         prices: PriceBook | None = None,
         poll_seconds: float = 2.0,
+        budgets: Budgets | None = None,
     ) -> None:
         self._name: str = name
         self._questions: QuestionStore = questions
@@ -91,6 +93,7 @@ class Answerer:
         self._project_key: Callable[[str, str], str | None] = project_key
         self._prices: PriceBook = prices or PriceBook()
         self._poll_seconds = poll_seconds
+        self._budgets: Budgets = budgets or Budgets(None)
 
     def run_forever(self, stop: threading.Event) -> None:
         poll(self.answer_one, stop, self._poll_seconds, "question")
@@ -111,6 +114,8 @@ class Answerer:
 
         try:
             job, run = self._about(question)
+            if spent := self._budgets.problem(job.project):
+                raise AgentError(spent)
             agent: AgentSpec = self._agent(job, run, secrets)
             model = agent.model
             result: AgentResult = self._runner.run(agent, self._message(job, run, question), listener=listener)

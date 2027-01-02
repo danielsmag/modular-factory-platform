@@ -39,6 +39,7 @@ from mfactory_agents.model import AgentError
 from mfactory_agents.policies import Decision, PolicySet, RunScope
 from mfactory_agents.store import AgentStore
 from mfactory_connections import ModelKeys, needs_key
+from mfactory_core.budgets import Budgets
 from mfactory_core.errors import FactoryError
 from mfactory_core.jobs import MAX_TEXT_CHARS, JobActions, JobService, clip
 from mfactory_core.planner import (
@@ -104,6 +105,7 @@ class Planner:
         policies: Callable[[], PolicySet | None] = lambda: None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         poll_seconds: float = 1.0,
+        budgets: Budgets | None = None,
     ) -> None:
         self._name: str = name
         self._messages: PlannerStore = messages
@@ -125,6 +127,7 @@ class Planner:
         self._prices: PriceBook = prices or PriceBook()
         self._clock: Callable[[], datetime] = clock
         self._poll_seconds: float = poll_seconds
+        self._budgets: Budgets = budgets or Budgets(None)
 
     def run_forever(self, stop: threading.Event) -> None:
         poll(self.answer_one, stop, self._poll_seconds, "planner message")
@@ -154,6 +157,8 @@ class Planner:
                 self._messages.progress(message.id, self._name, list(calls.values()))
 
         try:
+            if spent := self._budgets.problem():
+                raise AgentError(spent)
             scan: bool = message.source == "scan"
             # A scan has no author. Only the message's source says so: a chat with no author may not see everything.
             viewer: Viewer = Viewer() if scan else self._viewer_of(message.username)
@@ -211,6 +216,7 @@ class Planner:
             message.username,
             message.tz,
             check,
+            lambda project, usd: self._budgets.set_cap(viewer, project, usd, "planner"),
         )
         # Only what a person sends in the chat may change anything, so a new source starts with reading.
         return tools.all() if message.source == "chat" else tools.reading()
@@ -265,10 +271,21 @@ class Planner:
             )
         elif message.context:
             parts.append(f"The page they have open: {message.context}")
+        parts += self._warnings(viewer)
         earlier: str = self._earlier(message)
         if earlier:
             parts += ["# What was said before", earlier]
         return "\n\n".join([*parts, "# The message", message.question])
+
+    def _warnings(self, viewer: Viewer) -> list[str]:
+        """What to tell an admin about the budgets, whatever they ask."""
+        lines: list[str] = []
+        for budget in self._budgets.warnings(viewer):
+            whose: str = budget.project or "the organization"
+            sums: str = f"${budget.spent.usd:,.2f} of ${budget.cap.monthly_usd:,.2f} spent"
+            out: datetime | None = budget.runs_out_at
+            lines.append(f"- {whose}: {'reached' if out is None else f'expected to run out on {out:%d %B}'}, {sums}")
+        return ["\n".join(["Budgets to warn them about:", *lines])] if lines else []
 
     def _earlier(self, message: Message) -> str:
         """The turns before ``message`` that have an answer, oldest first, as many of the last as there is room for."""
