@@ -99,7 +99,7 @@ def test_connections_are_looked_up_in_order_and_secrets_never_shown() -> None:
     assert service.delete("github_default") == "memory"  # the first writable store that has it
     with pytest.raises(ReadOnlyStoreError, match="comes from Environment variables, which is read-only"):
         service.delete("github_default")
-    with pytest.raises(ConnectionsError, match="a jira connection needs email, token"):
+    with pytest.raises(ConnectionsError, match="the jira connection needs email, token"):
         Connection.from_record("x", {"conn_type": "jira", "values": {"url": "u"}})
 
     seen: list[tuple[str, Mapping[str, str]]] = []

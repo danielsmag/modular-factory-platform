@@ -135,6 +135,7 @@ async function save(): Promise<void> {
     } else {
       await call("PUT", "/" + encodeURIComponent(form.conn_id), { description: form.description, values });
     }
+    delete state.tested[form.conn_id.trim()]; // it was of the values before this save
     state.notice = `Saved ${form.conn_id.trim()} in ${form.store}.`;
     state.form = null;
     await load();
@@ -149,6 +150,7 @@ async function remove(conn: Conn): Promise<void> {
   if (!window.confirm(`Delete the connection ${conn.conn_id} from ${conn.store}?`)) return;
   try {
     await call("DELETE", "/" + encodeURIComponent(conn.conn_id) + "?store=" + encodeURIComponent(conn.store));
+    delete state.tested[conn.conn_id];
     state.notice = `Deleted ${conn.conn_id} from ${conn.store}.`;
   } catch (error) {
     state.notice = error instanceof Error ? error.message : String(error);
