@@ -11,7 +11,7 @@ state and no engine. This plan adds them in three PRs, pausing for review betwee
 
 Decisions made by the user (2026-12-12), recorded in [ADR 0001](adr/0001-jobs-engine.md):
 
-- **A new small engine** in `packages/core`, not a port of modular-factory's `engine.py`. It keeps only
+- **A new small engine** in `packages/core`, not a port of the earlier `engine.py`. It keeps only
   the old routing rules.
 - **A worker service** (`mfactory-worker`, in compose) runs deployed agents with LangGraph.
 - **Jobs are created by hand** (`POST /api/v1/jobs`). GitHub issues as a job source come later.
@@ -59,7 +59,7 @@ Decisions made by the user (2026-12-12), recorded in [ADR 0001](adr/0001-jobs-en
   changed since it was read: a person who answers from the page while the worker is running wins, and
   the worker drops its result.
 
-## Engine rules (kept from modular-factory, nothing else)
+## Engine rules (kept from the earlier engine, nothing else)
 
 - A switched-off step is passed by its `skip` edge, recorded in the history as skipped. Passing never
   counts toward `max`.

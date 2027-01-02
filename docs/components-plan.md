@@ -1,7 +1,7 @@
 # Components plan
 
-Status: Proposed | Baseline: modular-factory `master` @ `e4cd91b` (v0.53.0), written 2026-11-30 | Extends the
-[Hub implementation plan](https://github.com/danielsmag/modular-factory/blob/master/docs/hub/implementation-plan.md) (rev. 2). It does not replace it.
+Status: Proposed | Written 2026-11-30 | Extends the
+Hub implementation plan (rev. 2). It does not replace it.
 
 ## 1. Purpose
 
@@ -38,7 +38,7 @@ most:
 4. **Untrusted input is data** (Principle 4). Issue text, job files and model output reach every
    new surface as quoted data. Nothing reached through them gets authority.
 
-[ADR 0007](https://github.com/danielsmag/modular-factory/blob/master/docs/adr/0007-g1-decision-record.md) is accepted: **do not build the Hub yet.** So this
+The decision is: **do not build the Hub yet.** So this
 plan has two halves. Phase A works on Core and the walking skeleton, with no new service.
 Phase C (the Hub) starts only when a G1 trigger fires, and then only with the part that trigger
 needs.
@@ -69,15 +69,15 @@ State: **exists**, **partial**, **planned** (in the Hub plan), **new** (proposed
 | 1a | Pipes folder, YAML or Python | Pipes found in `factory/pipes/`, written as YAML or as Python that builds the same pipe | **exists** in this repository (v0.4.0, graph checks in v0.5.0) | A0 | D8 |
 | 2 | Contracts and rules | Typed hand-offs between steps; `requires` / `ensures` checks | **partial**: hard-coded in `engine.py` (`_intake_done`, `_require_clean`) | A1 | none |
 | 3 | Python steps | A step that calls a Python function and returns an outcome | **new** (`checks` runs shell commands, PASS/FAIL only) | A2 | none |
-| 4 | Shared job state | Job state that survives a human wait and moves between machines | **partial**: `factory-state` branch in the skeleton ([ADR 0006](https://github.com/danielsmag/modular-factory/blob/master/docs/adr/0006-build-vs-buy.md)) | A3 | none |
+| 4 | Shared job state | Job state that survives a human wait and moves between machines | **partial**: `factory-state` branch in the skeleton | A3 | none |
 | 5 | Developer handoff | `take` / `release`, holder shown, progress pushed | **new** | A3 | none |
-| 6 | Atomic job numbers | No two jobs get the same number | **gap** (ADR 0006, cost 5) | A3 | none |
+| 6 | Atomic job numbers | No two jobs get the same number | **gap** | A3 | none |
 | 7 | MCP server | Claude Code, Cursor and Codex call the factory as tools | **partial**: tools at the API's `/mcp` (`packages/mcp`): read tools, job tools and `report_outcome`; `take`, `release` and `answer` wait for login | A4 | D3 (decided) |
 | 8 | Claude Code plugin | Skill, agents, hooks and MCP in one install | **partial**: `sync` generates `.claude/` files | A5 | none |
 | 9 | Evals from the CLI | `mfactory eval`: datasets from job history, contract and decision scorers | **new** | A6 | none |
 | 10 | MLflow exporter | Optional backend for traces, eval runs and prompt versions | **new** | A6 | D2 |
 | 11 | Ask Claude panel, read-only | Questions about jobs in the dashboard | **new** | A7 | D6 |
-| 12 | Executors | Core or a driver starts agents itself, per step | **partial**: the sandbox service, workspaces and the `build` agent are in ([ADR 0005](adr/0005-executors.md)); approach B in the [S1 inventory](https://github.com/danielsmag/modular-factory/blob/master/docs/hub/s1-adapter-headless-inventory.md) | B1 | D7 |
+| 12 | Executors | Core or a driver starts agents itself, per step | **partial**: the sandbox service, workspaces and the `build` agent are in ([ADR 0005](adr/0005-executors.md)) | B1 | D7 |
 | 13 | Headless runner | Jobs run with no laptop on | **exists**: skeleton S2 on GitHub Actions | B | none |
 | 14 | Hub API | FastAPI, `/api/v1`, OIDC, roles | **planned** (Hub plan P1) | C1 | G1 trigger |
 | 15 | Database | PostgreSQL + SQLAlchemy + Alembic | **planned** (P1) | C1 | G1 trigger |
@@ -86,7 +86,7 @@ State: **exists**, **partial**, **planned** (in the Hub plan), **new** (proposed
 | 18 | Claims, leases, quotas | Atomic coordination with server-clock leases | **planned** (P4) | C4 | G1 trigger |
 | 19 | Remote MCP + office roles | Non-engineers use the factory from Claude, Slack or Teams | **new** | C5 | G1 trigger, D3 |
 | 20 | Webhooks / GitHub App | Events into the factory, bot identity | **partial**: Actions triggers in the skeleton; the platform can sign in as a GitHub App (`github_app` connection); a polling scheduler turns labelled issues into jobs | C6 | G1 trigger |
-| 21 | Workers, queue, sandbox | Durable headless execution with isolation | **planned** (P5) | C7 | ADR 0006 "not decided", D4 |
+| 21 | Workers, queue, sandbox | Durable headless execution with isolation | **planned** (P5) | C7 | D4 |
 | 22 | Notifications | "Spec waits for you", "job escalated" | **partial**: a job from an issue comments on it when it needs a person and when it ends, and the author answers there | C8 | G1 trigger |
 | 23 | Ask panel, confirmed actions | Claude proposes, a person confirms | **new** | C9 | D6 |
 | 24 | VS Code extension | Board and buttons in the editor | **new** | D | demand |
@@ -124,9 +124,9 @@ SQLAlchemy, the `mcp` SDK for HTTP) is a separate `hub/` package, as the Hub pla
 would need `docker compose exec`; the API is already running and already checks the host. Core
 does not import the SDK.
 
-**D4: Durable execution.** ADR 0006 leaves this open on purpose. *Recommendation:* keep it open.
+**D4: Durable execution.** This is left open on purpose. *Recommendation:* keep it open.
 When a measured need appears, compare Temporal, DBOS and Hatchet with a Postgres `SKIP LOCKED`
-queue, as ADR 0006 says. No Redis or Celery without a measured need.
+queue. No Redis or Celery without a measured need.
 *Applied (2026-12-12, [ADR 0001](adr/0001-jobs-engine.md)): the worker claims jobs from PostgreSQL with
 `FOR UPDATE SKIP LOCKED`.* Temporal, DBOS and Hatchet are still not needed.
 
@@ -176,11 +176,11 @@ them in the scheduler's process, where top-level code is slow, can do anything, 
    editing a pipe does not change jobs already running.
 
 **D9: The engine in this repository.** This repository loads pipes (A0) but nothing runs them:
-`engine.py`, job state and job files exist only in modular-factory, and A1, A2 and A3 change that
+`engine.py`, job state and job files exist only in the earlier engine, and A1, A2 and A3 change that
 engine. *Recommendation:* port the engine and job state as they are, into `packages/core` and
-`packages/store`, with modular-factory's characterization tests copied first so the port is proven
+`packages/store`, with its characterization tests copied first so the port is proven
 to behave the same. Porting is not rewriting: routing, `max` limits and human steps keep their
-behaviour. The alternative, calling modular-factory's engine from here, is faster now but leaves two
+behaviour. The alternative, calling the earlier engine from here, is faster now but leaves two
 codebases sharing one set of rules.
 *Decided (2026-12-12, [ADR 0001](adr/0001-jobs-engine.md)): a new small engine, not a port.* The old
 engine is mostly worktrees, `gh`, trackers and local job files, which the platform does not use. Its
@@ -197,7 +197,7 @@ network, and the existing tests pass without changed assertions.
 #### A0: Pipes folder, YAML or Python
 
 Shipped in v0.4.0 (pull request #7); the graph checks and the banner in v0.5.0 and v0.6.0 (#11, #15). In
-`packages/core/src/mfactory_core/pipes/`. Ports modular-factory's `pipelines.py`,
+`packages/core/src/mfactory_core/pipes/`. Ports the earlier `pipelines.py`,
 `jsonschema_lite.py`, `pipe.schema.json` and the built-in `default` pipe, without the 0.32.0 layout
 and the `factory.toml` steps that only old projects need.
 
@@ -226,7 +226,7 @@ and the `factory.toml` steps that only old projects need.
       `factory.local.toml`, then `MFACTORY_<SECTION>_<KEY>` environment variables. An unknown key or a
       wrong type is an error naming the file. `mfactory settings [show|get|set]` shows where each value
       comes from, and `set` edits one line and checks the file before writing.
-- [x] The graph checks from modular-factory's `graph.py`: an edge to a step that does not exist, a step
+- [x] The graph checks: an edge to a step that does not exist, a step
       nothing can reach, an `escalate_to` that is not an enabled human step, a `start` that names no
       step.
 - [x] The dashboard banner for broken pipe files.
@@ -264,18 +264,18 @@ and the `factory.toml` steps that only old projects need.
 
 #### A3: Shared state and developer handoff
 
-Builds on the `factory-state` branch carrier (ADR 0006).
+Builds on the `factory-state` branch carrier.
 
 - [ ] Make job numbers atomic across issues: allocate the number with a compare-and-swap push to
       the state branch, and retry on rejection.
 - [ ] Save state with compare-and-swap: a save names the state commit it read and fails if another
       save came first.
 - [ ] `mfactory take <job>` and `mfactory release <job>`. A take records the holder, machine and time
-      in the job history. A holder that stopped heartbeating shows as **stale**. Per ADR 0004 a stale
+      in the job history. A holder that stopped heartbeating shows as **stale**. A stale
       job is never transferred automatically: `take` on a stale job is an explicit, recorded act.
 - [ ] During a build, push work-in-progress commits and `progress.md` at safe points, so a takeover
       continues the build instead of starting it again. The skeleton showed a resume from a saved
-      build report works (ADR 0007, issue #12).
+      build report works.
 - [ ] Show the holder and staleness in `mfactory queue` and the dashboard.
 - Acceptance: two checkouts on two machines take turns on one job without losing work; two
   simultaneous takes produce one holder; two issues created together get different numbers.
@@ -333,7 +333,7 @@ Builds on the `factory-state` branch carrier (ADR 0006).
 
 ### Phase B: Walking skeleton follow-ups
 
-The open checks in ADR 0007 ("Accepted gaps") and the walking skeleton's "Still to do" come first.
+The accepted gaps and the walking skeleton's "Still to do" come first.
 This plan adds one item:
 
 - [ ] **B1: Executors** (D7), only for a measured reason. An `executor` key per agent step:
@@ -350,7 +350,7 @@ This plan adds one item:
 ### Phase C: Hub (only when a G1 trigger fires)
 
 C1 to C4 and C7 are the Hub plan's P1 to P5. They are not repeated here. Start with only the part the
-fired trigger needs (ADR 0007).
+fired trigger needs.
 
 - [ ] **C5: Remote MCP and office roles.** MCP over HTTP inside the Hub, behind OIDC. Tools filtered
       by role: viewers read; authors and maintainers `answer` where `who` allows; developers also
@@ -412,12 +412,12 @@ web/                   the web page
 1. Should contracts stay header lines in Markdown files, as today, or become JSON next to the file?
    Headers keep files readable; JSON makes typed hand-offs simpler.
 2. Do python steps run on the runner itself, or in the same sandbox as agents once C7 exists?
-3. How long a heartbeat gap makes a holder stale on the state branch, given no server clock (ADR 0004)?
+3. How long a heartbeat gap makes a holder stale on the state branch, given no server clock?
 4. Does the plugin replace `sync`'s generated files for Claude Code, or sit next to them?
 5. Which model and effort should the Ask panel default to, and who pays: one project key, or a key
    per developer?
 6. Should `factory/pipes/` allow subfolders, and should a pipe's name then include the folder?
-   It is flat for now, as in modular-factory.
+   It is flat for now.
 
 ## 10. Next tasks
 
