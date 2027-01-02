@@ -48,6 +48,8 @@ class ApiToken:
     name: str
     created_at: datetime
     last_used_at: datetime | None = None
+    expires_at: datetime | None = None
+    """When it stops working. None, which only tokens from before they had an end are: never."""
 
 
 @dataclass(frozen=True, slots=True)

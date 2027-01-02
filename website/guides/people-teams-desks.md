@@ -44,6 +44,10 @@ With sign-in off there are no users, and so no desks.
 
 Make a token on the Account page. Scripts send `Authorization: Bearer mfp_...`. A write also needs `X-Requested-By: mfactory`.
 
+Choose how long it works: 7, 30, 90 or 365 days. After that, requests with it get 401, and the list shows it as **Expired** until you remove it. A token cannot be renewed, so make a new one and put it in place of the old one. Nothing reminds you before the date.
+
+Tokens made before tokens had an expiry date keep working, and the list shows **Never**. Remove the ones you no longer use.
+
 ## Next
 
 - [Web UI](/guides/web-ui)

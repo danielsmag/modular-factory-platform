@@ -17,7 +17,7 @@ from mfactory_core.users.model import ApiToken, Desk, Member, Provider, Team, Us
 
 _URL_ENV: Final = "MFACTORY_DATABASE_URL"
 _USER: Final = "u.id, u.username, u.name, u.org_admin, u.active"
-_TOKEN: Final = "id, name, created_at, last_used_at"
+_TOKEN: Final = "id, name, created_at, last_used_at, expires_at"
 _DESKS: Final = """
     SELECT d.id, d.name, d.made_by,
         ARRAY(SELECT p.project FROM mfactory_desk_projects p WHERE p.desk_id = d.id ORDER BY p.project),
@@ -54,18 +54,18 @@ class UserStore(Protocol):
         """Sign the user out everywhere, but for the session ``keep`` names."""
         ...
 
-    def add_token(self, user_id: int, name: str, token_hash: str) -> ApiToken: ...
+    def add_token(self, user_id: int, name: str, token_hash: str, expires_at: datetime | None) -> ApiToken: ...
 
     def tokens(self, user_id: int) -> list[ApiToken]:
-        """The user's API tokens, the oldest first."""
+        """The user's API tokens, the oldest first, with those that have run out."""
         ...
 
     def drop_token(self, user_id: int, token_id: int) -> bool:
         """Remove the user's token. False when they have no such token."""
         ...
 
-    def token_user(self, token_hash: str) -> User | None:
-        """Whose API token it is, while the user is active. Notes that it was used."""
+    def token_user(self, token_hash: str, now: datetime) -> User | None:
+        """Whose API token it is, while it has not run out and the user is active. Notes that it was used."""
         ...
 
     def users(self) -> list[User]: ...
@@ -217,11 +217,14 @@ class PostgresUserStore:
                 "DELETE FROM mfactory_sessions WHERE user_id = %s AND token_hash IS DISTINCT FROM %s", (user_id, keep)
             )
 
-    def add_token(self, user_id: int, name: str, token_hash: str) -> ApiToken:
+    def add_token(self, user_id: int, name: str, token_hash: str, expires_at: datetime | None) -> ApiToken:
         with self._db() as db:
             row = db.execute(
-                f"INSERT INTO mfactory_api_tokens (user_id, name, token_hash) VALUES (%s, %s, %s) RETURNING {_TOKEN}",
-                (user_id, name, token_hash),
+                f"""
+                INSERT INTO mfactory_api_tokens (user_id, name, token_hash, expires_at) VALUES (%s, %s, %s, %s)
+                RETURNING {_TOKEN}
+                """,
+                (user_id, name, token_hash, expires_at),
             ).fetchone()
         assert row is not None  # INSERT ... RETURNING gives a row
         return ApiToken(*row)
@@ -238,15 +241,16 @@ class PostgresUserStore:
             done = db.execute("DELETE FROM mfactory_api_tokens WHERE user_id = %s AND id = %s", (user_id, token_id))
         return done.rowcount > 0
 
-    def token_user(self, token_hash: str) -> User | None:
+    def token_user(self, token_hash: str, now: datetime) -> User | None:
         with self._db() as db:
             row = db.execute(
                 f"""
                 UPDATE mfactory_api_tokens t SET last_used_at = now() FROM mfactory_users u
-                WHERE t.token_hash = %s AND u.id = t.user_id AND u.active
+                WHERE t.token_hash = %s AND (t.expires_at IS NULL OR t.expires_at > %s)
+                    AND u.id = t.user_id AND u.active
                 RETURNING {_USER}
                 """,
-                (token_hash,),
+                (token_hash, now),
             ).fetchone()
         return User(*row) if row else None
 

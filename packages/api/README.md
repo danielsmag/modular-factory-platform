@@ -49,7 +49,9 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | `POST /mcp` | the MCP tools over streamable HTTP; see `packages/mcp/README.md` |
 
 With sign-in on, a script sends an API token, made on the Account page, as `Authorization: Bearer <token>`, in place of
-the session cookie. A write needs `X-Requested-By: mfactory` as well. A token cannot make or remove tokens.
+the session cookie. A write needs `X-Requested-By: mfactory` as well. A token cannot make or remove tokens. It works
+for 1 to 365 days, as chosen when it is made (`expires_in_days`, 90 by default), and then gets 401
+([ADR 0048](../../docs/adr/0048-api-tokens-expire.md)). One from before tokens had an end goes on working.
 
 Like the dashboard's own server, it answers only a `Host` of `127.0.0.1` or `localhost`, unless
 `MFACTORY_API_ALLOWED_HOSTS` names others. Over https the session cookie is `Secure` ([ADR 0044](../../docs/adr/0044-https-for-other-machines.md)).

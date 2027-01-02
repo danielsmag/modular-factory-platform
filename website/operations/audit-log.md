@@ -8,7 +8,7 @@ The audit log says who changed people, access and connections, and when. Open **
 | --- | --- |
 | `user.add`, `user.change`, `user.password` | a user: their name, admin role, whether they can sign in, and that the password changed |
 | `account.change` | a user's GitHub, Jira or Slack account |
-| `token.add`, `token.remove` | a user's API token, by its name |
+| `token.add`, `token.remove` | a user's API token, by its name, and the day a new one expires |
 | `team.add`, `team.change`, `team.remove` | a team |
 | `team.member.add`, `team.member.change`, `team.member.remove` | a team's member, as `team/username` |
 | `desk.add`, `desk.change`, `desk.remove` | a job desk: its projects, teams and people |

@@ -5,6 +5,7 @@ import re
 import secrets
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from mfactory_core.errors import FactoryError
@@ -25,6 +26,8 @@ from mfactory_core.users.store import UserStore
 
 MIN_PASSWORD: Final = 8
 MAX_TOKEN_NAME: Final = 100
+MAX_TOKEN_DAYS: Final = 365
+DEFAULT_TOKEN_DAYS: Final = 90
 TOKEN_PREFIX: Final = "mfp_"
 """Starts every API token, so one that leaks can be recognised."""
 _NAME: Final = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
@@ -197,14 +200,17 @@ class People:
         """A user's own API tokens."""
         return self._store.tokens(by.id)
 
-    def add_token(self, by: User, name: str) -> tuple[ApiToken, str]:
-        """A new API token of the user's, and its secret, which is shown this once."""
+    def add_token(self, by: User, name: str, days: int = DEFAULT_TOKEN_DAYS) -> tuple[ApiToken, str]:
+        """A new API token of the user's, which works for ``days``, and its secret, which is shown this once."""
         name = name.strip()
         if not 0 < len(name) <= MAX_TOKEN_NAME:
             raise PeopleError(f"a token needs a name of 1 to {MAX_TOKEN_NAME} characters")
+        if not 0 < days <= MAX_TOKEN_DAYS:
+            raise PeopleError(f"a token works for 1 to {MAX_TOKEN_DAYS} days")
         secret: str = TOKEN_PREFIX + secrets.token_urlsafe(32)
-        made: ApiToken = self._store.add_token(by.id, name, token_digest(secret))
-        self._audit.record(by, "token.add", by.username, {"token": made.name})
+        ends: datetime = datetime.now(UTC) + timedelta(days=days)
+        made: ApiToken = self._store.add_token(by.id, name, token_digest(secret), ends)
+        self._audit.record(by, "token.add", by.username, {"token": made.name, "expires": ends.date().isoformat()})
         return made, secret
 
     def remove_token(self, by: User, token_id: int) -> None:

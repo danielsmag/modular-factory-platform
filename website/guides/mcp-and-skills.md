@@ -4,7 +4,7 @@ The API serves MCP tools at `/mcp` over streamable HTTP. The running platform is
 
 ## Add the server
 
-With sign-in on, every request needs an API token, made on the page under your name, API tokens, and shown once.
+With sign-in on, every request needs an API token, made on the page under your name, API tokens, and shown once. It [expires](/guides/people-teams-desks#api-tokens) after a year at most: if the tools start to answer 401, make a new one.
 
 ```bash
 claude mcp add --transport http mfactory http://127.0.0.1:4747/mcp --header "Authorization: Bearer mfp_..."

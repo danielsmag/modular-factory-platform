@@ -10,7 +10,8 @@ claude mcp add --transport http mfactory http://127.0.0.1:4747/mcp
 Cursor and Codex take the same URL as an HTTP MCP server.
 
 With sign-in on (`[auth] login`), every request needs an API token of yours, made on the page under Settings,
-Account and shown once. The tools answer with what you see: another team's projects and jobs are not there.
+Account and shown once. The tools answer with what you see: another team's projects and jobs are not there. A token
+runs out, after a year at most: a client that starts to get 401 needs a new one.
 
 ```bash
 claude mcp add --transport http mfactory http://127.0.0.1:4747/mcp --header "Authorization: Bearer mfp_..."
