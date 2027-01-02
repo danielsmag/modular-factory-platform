@@ -13,7 +13,43 @@ The worker is its only client, and the one service on both networks. The model l
 - A command out of time is killed with its whole process group
 - The container: read-only root, capabilities dropped but the ones it needs, memory, CPU and process limits
 
-It is a Unix-user boundary, not a VM. The network is open, since installing packages needs it.
+It is a Unix-user boundary, not a VM.
+
+## Network access
+
+The sandbox has no route to the internet. Its only way out is `mfactory-egress`, an HTTPS proxy that allows these registries:
+
+- PyPI: `pypi.org`, `files.pythonhosted.org`
+- npm and Yarn: `registry.npmjs.org`, `registry.yarnpkg.com`
+
+A build that downloads from anywhere else fails until you allow the host. That includes GitHub releases, `git+https` dependencies and browsers for tests. Add hosts in `.env`, with commas between them, then run `docker compose up -d`:
+
+```bash
+MFACTORY_SANDBOX_EXTRA_HOSTS=github.com,*.example.com
+```
+
+`example.com` is that host only, `*.example.com` is every host below it, and `*` is every public host.
+
+To see what was refused:
+
+```bash
+docker compose logs mfactory-egress
+```
+
+Only HTTPS on port 443 works, and only to public addresses. Plain `http`, `ssh` and a registry on a private network do not.
+
+::: warning What this does not stop
+The proxy sees which host a command reaches, not what it sends. Code in the sandbox can still send data to a host you allow, so keep the list short.
+:::
+
+## Memory and CPUs
+
+All builds and checks share the sandbox's limits. Change them in `.env`:
+
+```bash
+MFACTORY_SANDBOX_MEMORY=12g    # default 6g
+MFACTORY_SANDBOX_CPUS=8        # default 4
+```
 
 ## Image
 
