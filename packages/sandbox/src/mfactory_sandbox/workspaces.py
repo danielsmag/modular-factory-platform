@@ -112,7 +112,13 @@ class Workspaces:
     """The workspaces under ``root``. ``isolate`` says each gets a Unix user of its own: on when running as root."""
 
     def __init__(
-        self, root: Path, *, isolate: bool, limits: Limits | None = None, clock: Callable[[], float] = time.time
+        self,
+        root: Path,
+        *,
+        isolate: bool,
+        limits: Limits | None = None,
+        clock: Callable[[], float] = time.time,
+        proxy: str | None = None,
     ) -> None:
         if isolate and shutil.which("prlimit") is None:
             raise SandboxError("prlimit (util-linux) is not installed: commands could not be limited")
@@ -120,6 +126,7 @@ class Workspaces:
         self._isolate = isolate
         self._limits: Limits = limits or Limits()
         self._clock = clock
+        self._proxy_env: dict[str, str] = {} if proxy is None else _proxy_env(proxy)
         self._registering = threading.Lock()
 
     # ---- making and removing ----
@@ -250,6 +257,7 @@ class Workspaces:
                 "PATH": PATH_ENV,
                 "LANG": "C.UTF-8",
                 "CI": "true",
+                **self._proxy_env,
             },
             "stdin": subprocess.DEVNULL,
             "stdout": subprocess.PIPE,
@@ -543,6 +551,12 @@ def _kill_everything_of(uid: int) -> None:
         check=False,
         timeout=10,
     )
+
+
+def _proxy_env(url: str) -> dict[str, str]:
+    """What makes pip, npm, git, curl and Node use the proxy, but not for a server a test starts on this machine."""
+    names: dict[str, str] = {"HTTP_PROXY": url, "HTTPS_PROXY": url, "NO_PROXY": "localhost,127.0.0.1,::1"}
+    return {**names, **{name.lower(): value for name, value in names.items()}, "NODE_USE_ENV_PROXY": "1"}
 
 
 def _drain(process: subprocess.Popen[bytes], tail: _Tail) -> None:

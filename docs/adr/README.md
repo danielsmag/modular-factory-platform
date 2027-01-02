@@ -59,6 +59,8 @@ it costs.
   again, without tools, to answer
 - [0033-agentcore-agents.md](0033-agentcore-agents.md): a remote agent can be on Amazon Bedrock AgentCore, signed in to
   with AWS credentials, with a session for each run
+- [0034-sandbox-egress.md](0034-sandbox-egress.md): the sandbox reaches only the package registries and the hosts a home
+  adds, through a proxy
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

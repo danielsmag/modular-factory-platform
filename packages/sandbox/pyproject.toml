@@ -15,6 +15,8 @@ dependencies = []
 [project.scripts]
 # The compose file's mfactory-sandbox service.
 mfactory-sandbox = "mfactory_sandbox.__main__:main"
+# The compose file's mfactory-egress service, which runs in the platform's image.
+mfactory-egress = "mfactory_sandbox.egress:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mfactory_sandbox"]

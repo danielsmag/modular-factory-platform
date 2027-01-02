@@ -2,8 +2,9 @@
 # The mfactory image, as apache/airflow is Airflow's: the API, its MCP tools, the web page it serves, core,
 # connections, the agents, the worker that runs them (with LangGraph, which only the worker, the scheduler and mfactory-cli
 # import), the scheduler that turns GitHub issues into jobs, and the SDK that pipe and project files import.
-# deploy/docker-compose.yaml runs it four ways: `mfactory-init` once, then `mfactory-api`, `mfactory-worker` and
-# `mfactory-scheduler`. The release workflow pushes it to ghcr.io/danielsmag/mfactory:<version>.
+# deploy/docker-compose.yaml runs it five ways: `mfactory-init` once, then `mfactory-api`, `mfactory-worker`,
+# `mfactory-scheduler` and `mfactory-egress` (the sandbox's proxy, from packages/sandbox).
+# The release workflow pushes it to ghcr.io/danielsmag/mfactory:<version>.
 # mfactory-cli is not in it: developers install that with pip (packages/cli/README.md).
 #
 #   docker build -t mfactory:dev .        (from the repository root: the packages are a uv workspace)
@@ -25,7 +26,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 # Every member: uv reads them all to install one from a frozen workspace lock.
 COPY packages packages
-RUN uv sync --frozen --no-dev --no-editable --package mfactory-api --package mfactory-worker --package mfactory-scheduler --extra aws
+RUN uv sync --frozen --no-dev --no-editable --package mfactory-api --package mfactory-worker --package mfactory-scheduler --package mfactory-sandbox --extra aws
 
 # ---- run ----
 FROM python:3.15-slim
