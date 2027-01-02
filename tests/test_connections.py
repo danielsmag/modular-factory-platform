@@ -145,6 +145,10 @@ def test_a_model_key_comes_from_the_agent_then_the_project_then_the_default_then
     service.delete("anthropic_default")
     assert key(None, None) == "from-env"
 
+    assert "add a connection named openai_default" in keys.advice("openai")
+    broken = ModelKeys(ConnectionsState(None, "the postgres store needs MFACTORY_FERNET_KEY"), {})
+    assert broken.find("openai") is None and "needs MFACTORY_FERNET_KEY" in broken.advice("openai")
+
 
 def test_a_github_app_gets_one_installation_token_per_owner_and_asks_again_near_expiry() -> None:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)

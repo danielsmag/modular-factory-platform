@@ -17,7 +17,7 @@ from typing import Any, Final
 from mfactory_agents import AgentLoader, AgentResult, AgentRunner, AgentSpec, RunEvent, TokensUsed, running_agent
 from mfactory_agents.model import AgentError
 from mfactory_agents.store import AgentStore
-from mfactory_connections import ModelKeys, advice, needs_key
+from mfactory_connections import ModelKeys, needs_key
 from mfactory_core.jobs import (
     MAX_TEXT_CHARS,
     Job,
@@ -166,7 +166,7 @@ class Answerer:
         if found is not None:
             secrets.append(found.api_key)
         elif needs_key(agent.provider):
-            raise AgentError(f"{agent.name} needs a key for {agent.provider}: {advice(agent.provider)}")
+            raise AgentError(f"{agent.name} needs a key for {agent.provider}: {self._keys.advice(agent.provider)}")
         return agent
 
     def _message(self, job: Job, run: Run, question: Question) -> str:
