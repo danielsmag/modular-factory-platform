@@ -1,6 +1,6 @@
 """What one person may see of the projects and jobs, asked by the page's routes and the MCP tools."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -39,6 +39,13 @@ class Viewer:
         if self.access is None:
             return []
         return [self.access.user.username, *(team_holder(slug) for slug in self.access.teams)]
+
+    def holders_on(self, desk_teams: Collection[str]) -> list[str]:
+        """The teams of a desk whose jobs the viewer sees there, whatever the jobs' projects: those they are in, or all
+        of them for the organization's admin. Being on a desk with a team does not open that team's jobs."""
+        if self.access is None:
+            return []
+        return [team_holder(slug) for slug in desk_teams if self.access.in_team(slug)]
 
     def holds(self, job: "Job") -> bool:
         """Whether the job is with the viewer or a team of theirs: assigned to them, or waiting for them."""

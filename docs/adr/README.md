@@ -75,6 +75,8 @@ it costs.
   reads there, in conversations apart from the page's chat
 - [0041-policies-enforce-in-a-new-home.md](0041-policies-enforce-in-a-new-home.md): a new home enforces its policies, and one
   policy can be tried with `mode: log` in its file
+- [0042-desks-show-their-teams-jobs.md](0042-desks-show-their-teams-jobs.md): a desk also shows the jobs of other projects
+  that are with one of its teams, to who is in that team
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

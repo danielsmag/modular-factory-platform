@@ -4,11 +4,11 @@ A new job runs the project's pipe as it is now, read through the dashboard sourc
 use the pipe the job started with. Every move goes through ``mfactory_core.jobs.engine``, as the worker's and the
 MCP tools' do; ``JobService`` is what they share. Who may make a change is ``JobActions``' to say, which also logs it.
 
-``GET /jobs?desk=<id>`` is only the jobs of that job desk's projects (see ``desks.py``), and ``?assignee=me`` only
-those who asks holds (assigned to them or a team of theirs, or waiting for one), on every desk or off them. A job
-they hold is theirs to see whatever its project, and it alone of that project. Each row names its pipe as it was by
-``pipe_digest``, and ``pipes`` gives the steps of each, which is what the desk's view by steps draws its columns
-from.
+``GET /jobs?desk=<id>`` is only the jobs of that job desk's projects (see ``desks.py``), with those of any project that
+are with a team of the desk, for who is in that team. ``?assignee=me`` is only those who asks holds (assigned to them
+or a team of theirs, or waiting for one), on every desk or off them. A job they hold is theirs to see whatever its
+project, and it alone of that project. Each row names its pipe as it was by ``pipe_digest``, and ``pipes`` gives the
+steps of each, which is what the desk's view by steps draws its columns from.
 
 ``PUT /jobs/{id}/assignee`` assigns a job to a user or a team, or to nobody. ``PUT /jobs/{id}/waiting`` makes it
 wait for one, with a reason, or for another job that who asks sees, and ``POST /jobs/{id}/continue`` ends the wait.
@@ -65,7 +65,7 @@ from mfactory_core.jobs import (
 )
 from mfactory_core.jobs.proposals import MAX_PROPOSED, MAX_TITLE, Proposal
 from mfactory_core.pipes.model import PipeError, PipeNotFoundError
-from mfactory_core.users import Desks, Team, User, UserStoreError, Viewer, team_holder
+from mfactory_core.users import Desk, Desks, Team, User, UserStoreError, Viewer, team_holder
 
 
 class NewJob(BaseModel):
@@ -270,13 +270,13 @@ def jobs_router(
         except REFUSED as e:
             raise refused(e) from None
 
-    def on_desk(desk_id: int, viewer: Viewer) -> list[str]:
-        """The projects of a desk the user sees, those of them they see."""
+    def on_desk(desk_id: int, viewer: Viewer) -> tuple[list[str], list[str]]:
+        """Whose jobs a desk the user sees shows them: its projects, and its teams as holders of a job."""
         if desks is None or viewer.user is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"there is no desk {desk_id}")
         with answered():
-            projects = desks.get(viewer.user, desk_id).desk.projects
-        return [project for project in projects if viewer.sees(project)]
+            desk: Desk = desks.get(viewer.user, desk_id).desk
+        return [project for project in desk.projects if viewer.sees(project)], viewer.holders_on(desk.teams)
 
     @router.post("/jobs", status_code=status.HTTP_201_CREATED, dependencies=write)
     def create_job(body: NewJob, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
@@ -296,14 +296,13 @@ def jobs_router(
         viewer: Viewer = Depends(viewers.of),
     ) -> dict[str, Any]:
         response.headers["Cache-Control"] = "no-store"
-        only: list[str] | None = viewer.projects() if desk is None else on_desk(desk, viewer)
+        # A job the viewer holds shows with those of the projects they see. On a desk, only one that is with its teams.
+        only, also = (viewer.projects(), viewer.holders()) if desk is None else on_desk(desk, viewer)
         held_by: list[str] | None = None if assignee is None else [assignee]
         if assignee == "me":
             if viewer.user is None:
                 raise HTTPException(status.HTTP_409_CONFLICT, "nothing is assigned: sign-in is off")
             held_by = viewer.holders()
-        # A job the viewer holds shows with those of the projects they see, but not on a desk of other projects.
-        also: list[str] = viewer.holders() if desk is None else []
         if jobs.error is not None:
             return {"jobs": [], "pipes": {}, "error": jobs.error}
         try:
