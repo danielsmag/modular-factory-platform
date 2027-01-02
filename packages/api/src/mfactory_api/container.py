@@ -34,6 +34,7 @@ from mfactory_api.routes.desks import desks_router
 from mfactory_api.routes.guards import require_admin_to_write, require_user
 from mfactory_api.routes.jobs import jobs_router
 from mfactory_api.routes.people import people_router
+from mfactory_api.routes.planner import planner_router
 from mfactory_api.routes.policies import policies_router
 from mfactory_api.routes.trackers import trackers_router
 from mfactory_api.routes.v1 import v1_router
@@ -54,8 +55,10 @@ from mfactory_core.home import AuthSettings, GitHubSettings, load_platform_setti
 from mfactory_core.home_source import build_home_source, github_tokens
 from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs import JobActions, JobService, JobStoreState, job_store_state
+from mfactory_core.planner import PlannerService, planner_store
 from mfactory_core.projects import build_project_loader
 from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
+from mfactory_core.reads import FactoryReads
 from mfactory_core.redact import Redactor, env_secrets
 from mfactory_core.trackers import TrackerFeeds
 from mfactory_core.users import Auth, Desks, People, User, UserStoreState, Viewer, user_store_state
@@ -116,9 +119,21 @@ def policy_problems(report: abc.Callable[[], PolicyReport]) -> abc.Callable[[], 
     return lambda: report().broken()
 
 
-def policy_listing(report: abc.Callable[[], PolicyReport]) -> abc.Callable[[], dict[str, Any]]:
-    """The policies, for the MCP tool."""
-    return lambda: report().listing()
+def reads_for(
+    source: DashboardSource,
+    jobs: JobService,
+    desks: Desks | None,
+    connections: ConnectionsState,
+    policies: abc.Callable[[], PolicyReport],
+) -> abc.Callable[[Viewer], FactoryReads]:
+    """Called with who asks, it gives what they read, for the MCP tools."""
+    return partial(FactoryReads, source, jobs, desks, connections.rows, lambda: policies().listing())
+
+
+def planner_for(settings: Settings, env: Mapping[str, str], redact: Redactor) -> PlannerService:
+    """What people ask the planner. A worker answers it."""
+    enabled: bool = load_platform_settings(settings.home, env).planner.enabled if settings.home else True
+    return PlannerService(planner_store(env), enabled=enabled, redact=redact)
 
 
 def auth_for(settings: Settings, env: Mapping[str, str], users: UserStoreState) -> Auth | None:
@@ -215,8 +230,9 @@ class Container(containers.DeclarativeContainer):
         dashboard_router, source=source, viewers=viewers, problems=providers.Singleton(policy_problems, report=policies)
     )
     policies_routes: Singleton[APIRouter] = providers.Singleton(policies_router, report=policies)
+    redact: Singleton[Redactor] = providers.Singleton(redactor_for, env=env)
     jobs: Singleton[JobService] = providers.Singleton(
-        JobService, source=source, state=job_store, redact=providers.Singleton(redactor_for, env=env)
+        JobService, source=source, state=job_store, redact=redact
     )
     job_actions = providers.Singleton(partial, JobActions, jobs, people)
     """Called with who asks and the way in, it gives what they may change."""
@@ -225,19 +241,25 @@ class Container(containers.DeclarativeContainer):
         jobs_router, jobs=jobs, viewers=viewers, actions=job_actions, hub=trace_hub, desks=desks
     )
 
+    planner: Singleton[PlannerService] = providers.Singleton(
+        planner_for, settings=settings, env=env, redact=redact
+    )
+    planner_routes: Singleton[APIRouter] = providers.Singleton(planner_router, planner=planner, viewers=viewers)
+
+    reads = providers.Singleton(
+        reads_for, source=source, jobs=jobs, desks=desks, connections=connections, policies=policies
+    )
     mcp = providers.Singleton(
         partial,
         add_mcp,
-        source=source,
-        connections=connections,
         jobs=jobs,
+        reads=reads,
         actions=job_actions,
         allowed_hosts=settings.provided.allowed_hosts,
         version=version,
         viewer_of=providers.Singleton(viewer_of, auth=auth, viewers=viewers),
         desks=desks,
         user_of=providers.Singleton(token_user_of, auth=auth),
-        policies=providers.Singleton(policy_listing, report=policies),
     )
 
     app: Singleton[FastAPI] = providers.Singleton(
@@ -245,7 +267,7 @@ class Container(containers.DeclarativeContainer):
         settings=settings,
         public=providers.List(v1, auth_routes),
         routers=providers.List(
-            dashboard, trackers_routes, jobs_routes, people_routes, desks_routes
+            dashboard, trackers_routes, jobs_routes, people_routes, desks_routes, planner_routes
         ),
         shared=providers.List(connections_routes, agents_routes, policies_routes),
         admin_to_write=providers.Object(require_admin_to_write),

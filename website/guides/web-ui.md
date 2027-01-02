@@ -14,6 +14,17 @@ Sign in with the user `admin` and `MFACTORY_ADMIN_PASSWORD` from `.env`. `[auth]
 
 On a job you can answer a human step, assign it, make it wait, continue, and stop it. A stopped job ends as rejected, with your reason in its history and on its issue, and cannot be started again. A coding tool may not answer a step that waits for a person.
 
+## Planner panel
+
+**Planner** in the top bar opens a chat beside any page. Ask it about your projects, jobs, runs and costs, such as "what happened to MF-55". It knows which page you have open, so "why does this job wait?" works on a job's page.
+
+- It sees only what you may see, and changes nothing.
+- While it works, the panel shows what it looks up. A job's key in an answer links to the job.
+- Your conversations are yours alone. With sign-in off, everyone shares them.
+- Each answer spends model tokens, shown under it. It needs a running worker and a model key, as the other agents do.
+
+To change its prompt or model, make `agents/planner/` in the home with `extends: planner`, and deploy it. Tools and connections added there are not used.
+
 ## Setup
 
 | Page | What it is |

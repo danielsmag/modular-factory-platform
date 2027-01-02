@@ -81,6 +81,10 @@ class People:
     def access(self, user: User) -> Access:
         return Access(user, self._store.memberships(user.id), self._store.desk_projects(user.id))
 
+    def active(self, username: str) -> User | None:
+        """The user with that username, or None when there is none or they were switched off."""
+        return next((user for user in self._store.users() if user.username == username and user.active), None)
+
     def who_sees(self, team: str, project: str, holding: Collection[str] = ()) -> list[User]:
         """The active users a job of ``project``, of ``team``, may be assigned to: those who see it, and the members
         of the ``holding`` teams, which the job is with."""

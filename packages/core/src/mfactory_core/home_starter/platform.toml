@@ -84,3 +84,6 @@ mode = "log"
 #                        # The run stays, with its tokens and cost. The scheduler does it once a day.
 # otlp_content = false   # the optional OTLP export carries names, timings, tokens and cost; true adds the text and the tools'
 #                        # input and output, redacted
+
+[planner]
+# enabled = true         # the Planner panel: people ask an agent about their jobs and projects, and it spends model tokens

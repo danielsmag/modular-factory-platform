@@ -56,6 +56,15 @@ reads the record and explains it. The answer is not a file of the job and no ste
 kept on the question, not on the job. A question is tried once: one that fails, or that a stopped worker held for 10
 minutes, is `failed` with the reason.
 
+## The planner
+
+People ask the `planner` agent about their projects and jobs in the page's Planner panel
+([ADR 0036](../../docs/adr/0036-the-planner.md); kept in `mfactory_planner_messages`). The worker answers on a third
+thread (`planner.py`). It looks up what the person who asked may see at that moment, and gives the agent the tools of
+`mfactory_core.reads` for that person: they read, and change nothing. Each tool call is kept on the message as it is made,
+for the page to show. A message is tried once: one that fails, or that a stopped worker held for 15 minutes, is `failed`
+with the reason. `[planner] enabled = false` starts no thread.
+
 ## An agent that uses other systems
 
 For an agent with `connections` in its `agent.yaml`, the worker opens each one's MCP server for the run

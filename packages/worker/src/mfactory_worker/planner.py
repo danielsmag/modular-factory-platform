@@ -1,0 +1,204 @@
+"""Answers what people ask the planner.
+
+``Planner`` takes a message, builds what its author sees, and runs the ``planner`` agent with tools that read the
+platform as that person. The rights are looked up when the message is answered, so someone who lost a project a
+moment ago gets nothing of it. The agent reads only: no tool it has changes anything.
+
+It works on a thread of its own, beside the worker's loop and ``Answerer``, so a chat does not wait for a long build.
+"""
+
+import logging
+import threading
+from collections.abc import Callable, Mapping
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Final
+
+from mfactory_agents import (
+    AgentLoader,
+    AgentResult,
+    AgentRunner,
+    AgentSpec,
+    RunEvent,
+    TokensUsed,
+    ToolEnded,
+    ToolStarted,
+    running_agent,
+)
+from mfactory_agents.model import AgentError
+from mfactory_agents.store import AgentStore
+from mfactory_connections import ModelKeys, advice, needs_key
+from mfactory_core.errors import FactoryError
+from mfactory_core.jobs import MAX_TEXT_CHARS, clip
+from mfactory_core.planner import Message, PlannerCall, PlannerStore, reading_tools
+from mfactory_core.pricing import PriceBook
+from mfactory_core.reads import FactoryReads
+from mfactory_core.redact import Redactor, env_secrets
+from mfactory_core.usage import TokenUsage
+from mfactory_core.users import Viewer
+from mfactory_worker.polling import poll
+
+log = logging.getLogger("mfactory.worker")
+
+AGENT: Final = "planner"
+MAX_MINUTES: Final = 10
+"""The longest an answer may take, whatever the agent allows: less than the time after which a message is given up."""
+MAX_ARG_CHARS: Final = 200
+"""The most of one argument of a tool call that the page is shown."""
+MAX_EARLIER_CHARS: Final = 30_000
+"""The most of the conversation so far that the planner is given again. The oldest is left out first."""
+
+
+class Planner:
+    """Takes its collaborators as ``Answerer`` does, and like it needs a ``runner`` and ``snapshots`` of its own.
+
+    ``viewer_of`` gives what the author of a message sees, by username, and raises a FactoryError for someone who may
+    not ask. ``reads`` gives what a viewer reads.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        messages: PlannerStore,
+        viewer_of: Callable[[str], Viewer],
+        reads: Callable[[Viewer], FactoryReads],
+        deployments: AgentStore,
+        loader: AgentLoader,
+        runner: AgentRunner,
+        env: Mapping[str, str],
+        snapshots: Path,
+        keys: ModelKeys,
+        prices: PriceBook | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        poll_seconds: float = 1.0,
+    ) -> None:
+        self._name: str = name
+        self._messages: PlannerStore = messages
+        self._viewer_of: Callable[[str], Viewer] = viewer_of
+        self._reads: Callable[[Viewer], FactoryReads] = reads
+        self._deployments: AgentStore = deployments
+        self._loader: AgentLoader = loader
+        self._runner: AgentRunner = runner
+        self._env: Mapping[str, str] = env
+        self._snapshots: Path = snapshots
+        self._keys: ModelKeys = keys
+        self._prices: PriceBook = prices or PriceBook()
+        self._clock: Callable[[], datetime] = clock
+        self._poll_seconds: float = poll_seconds
+
+    def run_forever(self, stop: threading.Event) -> None:
+        poll(self.answer_one, stop, self._poll_seconds, "planner message")
+
+    def answer_one(self) -> bool:
+        """Take one message and answer it. False when none was waiting."""
+        message: Message | None = self._messages.claim(self._name)
+        if message is None:
+            return False
+        secrets: list[str] = env_secrets(self._env)
+        used = TokenUsage()
+        calls: dict[str, PlannerCall] = {}
+        model, answer, error = "", "", ""
+
+        def listener(event: RunEvent) -> None:
+            nonlocal used
+            if isinstance(event, TokensUsed):  # a run that fails half way has cost something too
+                used = event.usage
+            elif isinstance(event, ToolStarted):
+                calls[event.call_id] = PlannerCall(event.name, _shown(event.args, Redactor(secrets)))
+                self._messages.progress(message.id, self._name, list(calls.values()))
+            elif isinstance(event, ToolEnded) and event.call_id in calls:
+                failed: bool = event.error or event.output.startswith("Error: ")
+                calls[event.call_id] = replace(calls[event.call_id], status="error" if failed else "ok")
+                self._messages.progress(message.id, self._name, list(calls.values()))
+
+        try:
+            viewer: Viewer = self._viewer_of(message.username)
+            agent: AgentSpec = self._agent(secrets)
+            model = agent.model
+            result: AgentResult = self._runner.run(
+                agent, self._text(message, viewer), tools=reading_tools(self._reads(viewer)), listener=listener
+            )
+            used = result.usage if result.usage.total else used
+            answer = result.text.strip()
+            error = "" if answer else "the planner gave no answer"
+        except Exception as e:  # a model or the network can raise anything: this message failed, not the worker
+            error = str(e) if isinstance(e, FactoryError) else f"{type(e).__name__}: {e}"
+        redact = Redactor(secrets)
+        kept: bool = self._messages.finish(
+            message.id,
+            self._name,
+            answer=clip(redact(answer), MAX_TEXT_CHARS),
+            error=redact(error),
+            model=model,
+            usage=used if used.total else None,
+            cost=self._prices.cost(model, used) if used.total else None,
+        )
+        if not kept:
+            log.warning("planner message %s: it was given up meanwhile, so the answer is dropped", message.id)
+        elif error:
+            log.warning("planner message %s: %s", message.id, redact(error))
+        else:
+            log.info("planner message %s: answered with %s, %d tokens", message.id, model, used.total)
+        return True
+
+    def _agent(self, secrets: list[str]) -> AgentSpec:
+        """The planner as deployed, else the default. The key it uses is added to ``secrets``.
+
+        Its own tools and connections are left out: they would not know who asks, so they could show someone what
+        they may not see.
+        """
+        agent: AgentSpec | None = running_agent(AGENT, self._deployments, self._loader, self._snapshots)
+        if agent is None:
+            raise AgentError(f'there is no agent "{AGENT}"')
+        if agent.a2a is not None:
+            raise AgentError("the planner cannot run elsewhere: give it a model, and no a2a connection")
+        agent = replace(
+            agent,
+            tools=(),
+            connections={},
+            workspace="none",
+            outcomes=(),
+            timeout_minutes=min(agent.timeout_minutes or MAX_MINUTES, MAX_MINUTES),
+        )
+        found = self._keys.find(agent.provider, agent.key)
+        if found is not None:
+            secrets.append(found.api_key)
+        elif needs_key(agent.provider):
+            raise AgentError(f"the planner needs a key for {agent.provider}: {advice(agent.provider)}")
+        return agent
+
+    def _text(self, message: Message, viewer: Viewer) -> str:
+        now: str = f"{self._clock():%A %Y-%m-%d %H:%M} UTC"
+        if viewer.access is None:
+            who: str = "You are talking to someone who is not signed in: this platform has no sign-in."
+        else:
+            user = viewer.access.user
+            teams: str = ", ".join(sorted(viewer.access.teams)) or "none"
+            who = f"You are talking to {user.name} (username {user.username}, teams: {teams})."
+        parts: list[str] = [f"{who} It is {now}."]
+        if message.context:
+            parts.append(f"The page they have open: {message.context}")
+        earlier: str = self._earlier(message)
+        if earlier:
+            parts += ["# What was said before", earlier]
+        return "\n\n".join([*parts, "# The message", message.question])
+
+    def _earlier(self, message: Message) -> str:
+        """The turns before ``message`` that have an answer, oldest first, as many of the last as there is room for."""
+        kept: list[str] = []
+        room: int = MAX_EARLIER_CHARS
+        for turn in reversed(self._messages.conversation(message.conversation)):
+            if turn.id >= message.id or not turn.answer:
+                continue
+            text: str = f"They asked: {turn.question}\n\nYou answered: {turn.answer}"
+            if len(text) > room:
+                break
+            kept.append(text)
+            room -= len(text)
+        return "\n\n".join(reversed(kept))
+
+
+def _shown(args: Mapping[str, Any], redact: Redactor) -> dict[str, Any]:
+    """A call's arguments for the page: short, and with no secret."""
+    return {name: clip(redact(str(value)), MAX_ARG_CHARS) for name, value in args.items() if value is not None}

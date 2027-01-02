@@ -26,7 +26,7 @@ from mfactory_core.users.people import (
     UserChange,
 )
 from mfactory_core.users.store import PostgresUserStore, UserStore, UserStoreState, user_store_state
-from mfactory_core.users.viewer import Viewer
+from mfactory_core.users.viewer import Viewer, viewer_of
 
 __all__ = [
     "PROVIDERS",
@@ -61,4 +61,5 @@ __all__ = [
     "team_holder",
     "user_store_state",
     "verify_password",
+    "viewer_of",
 ]

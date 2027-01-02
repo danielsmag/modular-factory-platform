@@ -26,6 +26,7 @@ from mfactory_core.jobs import (
 from mfactory_core.jobs.activity import Action
 from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
 from mfactory_core.jobs.sub_jobs import ends_wait, results
+from mfactory_core.planner import Conversation, Message, PlannerCall
 from mfactory_core.usage import TokenUsage
 from mfactory_core.users import ApiToken, Desk, Member, Team, User
 
@@ -393,6 +394,40 @@ class MemoryQuestionStore:
         ended = datetime.now(UTC)
         status = "failed" if error else "answered"
         self.rows[question_id] = replace(self.rows[question_id], status=status, error=error, ended_at=ended, **kept)
+        return True
+
+
+class MemoryPlannerStore:
+    """PlannerStore in memory."""
+
+    def __init__(self) -> None:
+        self.rows: dict[int, Message] = {}
+
+    def ask(self, username: str, question: str, context: str = "", conversation: int | None = None) -> Message:
+        new: int = len(self.rows) + 1
+        self.rows[new] = Message(new, conversation or new, username, context, question, datetime.now(UTC))
+        return self.rows[new]
+
+    def conversation(self, conversation: int) -> list[Message]:
+        return [m for m in self.rows.values() if m.conversation == conversation]
+
+    def conversations(self, username: str) -> list[Conversation]:
+        firsts = [m for m in self.rows.values() if m.username == username and m.id == m.conversation]
+        return [Conversation(m.id, m.question, m.asked_at) for m in reversed(firsts)]
+
+    def claim(self, worker: str) -> Message | None:
+        found = next((m for m in self.rows.values() if m.status == "waiting"), None)
+        if found is None:
+            return None
+        self.rows[found.id] = replace(found, status="working", worker=worker)
+        return self.rows[found.id]
+
+    def progress(self, message_id: int, worker: str, calls: Sequence[PlannerCall]) -> None:
+        self.rows[message_id] = replace(self.rows[message_id], calls=tuple(calls))
+
+    def finish(self, message_id: int, worker: str, *, error: str = "", **kept: Any) -> bool:
+        status = "failed" if error else "answered"
+        self.rows[message_id] = replace(self.rows[message_id], status=status, error=error, **kept)
         return True
 
 

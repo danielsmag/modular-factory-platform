@@ -35,6 +35,20 @@ class ConnectionsState:
     service: Connections | None
     error: str | None = None
 
+    def rows(self) -> list[dict[str, str]]:
+        """The saved connections without their values. Raises ConnectionsError when they cannot be read."""
+        if self.service is None:
+            raise ConnectionsError(self.error or "connections are not set up")
+        return [
+            {
+                "conn_id": item.connection.conn_id,
+                "conn_type": item.connection.conn_type,
+                "store": item.store,
+                "description": item.connection.description,
+            }
+            for item in self.service.list()
+        ]
+
 
 class Connections:
     def __init__(self, stores: Mapping[str, ConnectionStore], default: str) -> None:
