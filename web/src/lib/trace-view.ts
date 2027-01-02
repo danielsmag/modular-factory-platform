@@ -450,7 +450,7 @@ export class TraceView {
     const note = this.stream.state === "polling" ? " (polling)" : this.stream.state === "connecting" ? " (connecting…)" : "";
     const since = (stamp: string, kind: string): HTMLElement => el("span", { "data-age": stamp, "data-age-kind": kind, text: kind === "ago" ? ago(stamp) : between(stamp, null) });
     let kids: (Node | string)[];
-    if (run.status === "running") kids = [el("i", { class: "pulse", "aria-hidden": "true" }), el("strong", { text: "Live" }), note, " · ", since(run.started_at, "clock")];
+    if (run.status === "running") kids = [el("i", { class: "live-dot", "aria-hidden": "true" }), el("strong", { text: "Live" }), note, " · ", since(run.started_at, "clock")];
     else {
       const how = { succeeded: "Succeeded", failed: "Failed", dropped: "Result dropped" }[run.status];
       kids = [el("strong", { class: run.status === "succeeded" ? "good" : "bad", text: how }), ` · ${between(run.started_at, run.ended_at)}`];

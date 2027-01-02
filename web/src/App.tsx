@@ -16,7 +16,6 @@ function ShellView({ user }: { user: User | null }) {
           <Topbar user={user} />
           <main className="page" id="view" aria-live="off" />
           <footer>
-            <span id="foot-left" />
             <span id="foot-right" />
           </footer>
         </div>
