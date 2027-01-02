@@ -44,6 +44,7 @@ The API answers only a `Host` of `127.0.0.1` or `localhost` unless `MFACTORY_API
 | `POST /api/v1/planner/findings/{id}/decision` | hold the job, stop it, or turn the finding down |
 | `GET /api/v1/policies` | the home's policies |
 | `GET /api/v1/budgets`, `PUT …/organization`, `PUT …/projects/{project}` | what was spent this month, and the monthly cap |
+| `GET /api/v1/audit` | who changed users, teams, desks, tokens and connections |
 | `POST /mcp` | MCP tools |
 
 The dashboard also reads `/projects.json` and `/queue.json`.

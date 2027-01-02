@@ -1,6 +1,18 @@
 """The platform's organization, users and sign-ins."""
 
 from mfactory_core.users.access import Access
+from mfactory_core.users.audit import (
+    AuditAction,
+    AuditEntry,
+    AuditError,
+    AuditLog,
+    AuditNotAllowedError,
+    AuditPage,
+    AuditStore,
+    AuditVia,
+    PostgresAuditStore,
+    audit_log,
+)
 from mfactory_core.users.auth import Auth, SignInError, TooManyTriesError
 from mfactory_core.users.desks import DeskChoices, DeskContent, Desks, DeskSeen
 from mfactory_core.users.model import (
@@ -32,6 +44,14 @@ __all__ = [
     "PROVIDERS",
     "Access",
     "ApiToken",
+    "AuditAction",
+    "AuditEntry",
+    "AuditError",
+    "AuditLog",
+    "AuditNotAllowedError",
+    "AuditPage",
+    "AuditStore",
+    "AuditVia",
     "Desk",
     "DeskChoices",
     "DeskContent",
@@ -42,6 +62,7 @@ __all__ = [
     "NotAllowedError",
     "People",
     "PeopleError",
+    "PostgresAuditStore",
     "PostgresUserStore",
     "Profile",
     "SignInError",
@@ -56,6 +77,7 @@ __all__ = [
     "UserStoreError",
     "UserStoreState",
     "Viewer",
+    "audit_log",
     "hash_password",
     "holder_team",
     "team_holder",

@@ -3,12 +3,13 @@
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import pytest
 from dependency_injector import providers
 from fakes import (
     MemoryActivityStore,
+    MemoryAuditStore,
     MemoryBudgetStore,
     MemoryFindingStore,
     MemoryJobStore,
@@ -20,6 +21,7 @@ from fastapi.testclient import TestClient
 
 from mfactory_agents.store import AgentStoreState, Deployment
 from mfactory_api import Container, build_app
+from mfactory_connections import Connection, Connections, ConnectionsState, ConnectionStore, StoreContext
 from mfactory_core import DashboardSource, Projects, Queue
 from mfactory_core.budgets import Budgets
 from mfactory_core.home import init_home
@@ -27,7 +29,7 @@ from mfactory_core.jobs import IssueRef, JobStoreState, Ticket
 from mfactory_core.pipes import Pipeline, PipeSet, load_pipes
 from mfactory_core.planner import Findings, PlannerError, PlannerService, Scans, Schedule, Tasks
 from mfactory_core.redact import Redactor
-from mfactory_core.users import UserStoreState, hash_password
+from mfactory_core.users import AuditLog, UserStoreState, hash_password
 
 
 class FakeSource:
@@ -156,36 +158,32 @@ def test_a_bad_setting_is_shown_on_the_project_and_the_pipes_still_load(tmp_path
 # ---- /api/v1/connections ---------------------------------------------------
 
 
+class MemoryConnections(ConnectionStore):  # no `kind`, so it is not registered
+    label = "Memory"
+
+    def __init__(self) -> None:
+        self.records: dict[str, dict[str, Any]] = {}
+
+    @classmethod
+    def from_context(cls, context: StoreContext) -> Self:
+        return cls()
+
+    def get(self, conn_id: str) -> Connection | None:
+        r = self.records.get(conn_id)
+        return None if r is None else Connection.from_record(conn_id, r)
+
+    def list(self) -> list[Connection]:
+        return [Connection.from_record(k, r) for k, r in sorted(self.records.items())]
+
+    def save(self, connection: Connection) -> None:
+        self.records[connection.conn_id] = connection.to_record()
+
+    def delete(self, conn_id: str) -> bool:
+        return self.records.pop(conn_id, None) is not None
+
+
 def test_connections_can_be_managed_and_secrets_never_come_back() -> None:
-    from typing import Self
-
-    from mfactory_api.routes.connections import ConnectionsState
-    from mfactory_connections import Connection, Connections, ConnectionStore, StoreContext
-
-    class Memory(ConnectionStore):  # no `kind`, so it is not registered
-        label = "Memory"
-
-        def __init__(self) -> None:
-            self.records: dict[str, dict[str, Any]] = {}
-
-        @classmethod
-        def from_context(cls, context: StoreContext) -> Self:
-            return cls()
-
-        def get(self, conn_id: str) -> Connection | None:
-            r = self.records.get(conn_id)
-            return None if r is None else Connection.from_record(conn_id, r)
-
-        def list(self) -> list[Connection]:
-            return [Connection.from_record(k, r) for k, r in sorted(self.records.items())]
-
-        def save(self, connection: Connection) -> None:
-            self.records[connection.conn_id] = connection.to_record()
-
-        def delete(self, conn_id: str) -> bool:
-            return self.records.pop(conn_id, None) is not None
-
-    memory = Memory()
+    memory = MemoryConnections()
     container = Container(env={})
     container.connections.override(providers.Object(ConnectionsState(Connections({"memory": memory}, "memory"))))
     client = TestClient(container.app(), base_url="http://127.0.0.1")
@@ -504,6 +502,65 @@ def test_an_admin_caps_what_a_project_spends_and_a_member_sees_only_theirs() -> 
     assert [(p["project"], p["warning"], p["set_by"]) for p in theirs["projects"]] == [("shop", "reached", "admin")]
     assert member.get("/api/v1/budgets/warnings").json() == {"budgets": []}  # only an admin can do something about it
     assert "shop" in [b["project"] for b in admin.get("/api/v1/budgets/warnings").json()["budgets"]]
+
+
+def test_the_audit_log_says_who_changed_people_and_connections_and_no_secret(tmp_path: Path) -> None:
+    users = MemoryUserStore()
+    users.create("admin", "Administrator", hash_password("s3cret-pw"), org_admin=True)
+    container = Container(env={})
+    container.user_store.override(providers.Object(UserStoreState(users)))
+    container.source.override(providers.Object(TeamSource(tmp_path)))
+    container.audit.override(providers.Object(AuditLog(MemoryAuditStore())))
+    connections = Connections({"memory": MemoryConnections()}, "memory")
+    container.connections.override(providers.Object(ConnectionsState(connections)))
+
+    def signed_in(username: str) -> TestClient:
+        client = TestClient(container.app(), base_url="http://127.0.0.1", headers={"X-Requested-By": "mfactory"})
+        body: dict[str, str] = {"username": username, "password": "s3cret-pw"}
+        assert client.post("/api/v1/auth/login", json=body).status_code == 200
+        return client
+
+    admin = signed_in("admin")
+    for name in ("dana", "noa"):
+        admin.post("/api/v1/users", json={"username": name, "password": "s3cret-pw"})
+    admin.post("/api/v1/teams", json={"slug": "web"})
+    admin.put("/api/v1/teams/web/members/dana", json={"admin": True})
+    dana = signed_in("dana")
+    dana.put("/api/v1/teams/web/members/noa", json={})
+    dana.post("/api/v1/account/tokens", json={"name": "laptop"})
+    dana.post("/api/v1/desks", json={"name": "Shop", "projects": ["shop"], "users": ["noa"]})
+    edit = {"name": "noa", "org_admin": True, "password": "0ther-pw", "accounts": {"github": "@Noa", "jira": ""}}
+    for _ in range(2):  # the second time only the password is new: the form sends every field
+        assert admin.patch("/api/v1/users/noa", json=edit).status_code == 200
+    jira = {"url": "https://a.atlassian.net", "email": "a@b.c", "token": "t0ken"}
+    admin.post("/api/v1/connections", json={"conn_id": "jira_main", "conn_type": "jira", "values": jira})
+    for token in ("n3w", "***"):  # the second changes nothing
+        admin.put("/api/v1/connections/jira_main", json={"values": {"token": token}})
+    admin.delete("/api/v1/connections/jira_main")
+    admin.delete("/api/v1/teams/web")
+    assert dana.delete("/api/v1/teams/web").status_code == 403  # refused, so nothing changed
+
+    assert dana.get("/api/v1/audit").status_code == 403
+    answer = admin.get("/api/v1/audit")
+    rows = [(e["username"], e["action"], e["target"], e["detail"]) for e in reversed(answer.json()["entries"])]
+    assert rows == [
+        ("admin", "user.add", "dana", {"name": "dana", "org_admin": False}),
+        ("admin", "user.add", "noa", {"name": "noa", "org_admin": False}),
+        ("admin", "team.add", "web", {"name": "web"}),
+        ("admin", "team.member.add", "web/dana", {"admin": True}),
+        ("dana", "team.member.add", "web/noa", {"admin": False}),
+        ("dana", "token.add", "dana", {"token": "laptop"}),
+        ("dana", "desk.add", "Shop", {"projects": ["shop"], "teams": [], "users": ["noa"]}),
+        ("admin", "account.change", "noa", {"github": {"from": "", "to": "noa"}}),
+        ("admin", "user.change", "noa", {"org_admin": {"from": False, "to": True}}),
+        ("admin", "user.password", "noa", {}),
+        ("admin", "user.password", "noa", {}),
+        ("admin", "connection.add", "jira_main", {"type": "jira", "store": "memory"}),
+        ("admin", "connection.change", "jira_main", {"changed": ["token"], "store": "memory"}),
+        ("admin", "connection.remove", "jira_main", {"store": "memory"}),
+        ("admin", "team.remove", "web", {"name": "web", "members": ["dana", "noa"]}),
+    ]
+    assert not any(secret in answer.text for secret in ("t0ken", "n3w", "s3cret-pw", "0ther-pw", "mfp_"))
 
 
 def test_a_job_desk_opens_its_projects_to_who_is_on_it(tmp_path: Path) -> None:

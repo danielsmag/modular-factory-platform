@@ -160,6 +160,11 @@ class Connection(ABC):
         kept: dict[str, str] = {k: v for k, v in values.items() if v != MASK}
         return type(self)(self.conn_id, self._values | kept, description=self.description)
 
+    def changed_from(self, old: Connection) -> list[str]:
+        """The names of what is not as in ``old``, for the audit log. Never the values: some are secret."""
+        names: list[str] = [f.name for f in self.fields if self._values[f.name] != old._values.get(f.name)]
+        return [*names, *(["description"] if self.description != old.description else [])]
+
     def test(self, http: HttpGet) -> TestResult:
         """Check the credentials work. A type without a check says so."""
         return TestResult(False, f"a {self.conn_type} connection has no test")

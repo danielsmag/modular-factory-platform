@@ -40,6 +40,7 @@ function SidebarView({ user }: { user: User | null }) {
               {user && <a href="#/config/teams" data-view="config" data-page="teams">Teams</a>}
               {user && <a href="#/config/desks" data-view="config" data-page="desks">Job desks</a>}
               <a href="#/config/budgets" data-view="config" data-page="budgets">Budgets</a>
+              {(!user || user.org_admin) && <a href="#/config/audit" data-view="config" data-page="audit">Audit log</a>}
             </div>
           </div>
         </div>

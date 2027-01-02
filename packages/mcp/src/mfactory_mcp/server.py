@@ -326,7 +326,7 @@ def add_mcp(
             raise ToolError("there are no desks: sign-in is off")
         content = DeskContent(name, tuple(projects or ()), tuple(teams or ()), tuple(users or ()))
         with told():
-            return desk_row(desks.create(user, content), manage=True)
+            return desk_row(desks.create(user, content, "mcp"), manage=True)
 
     @server.tool(annotations=WRITES)
     def create_job(project: str, title: str, text: str = "", pipe: str | None = None) -> dict[str, Any]:
