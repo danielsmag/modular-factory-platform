@@ -78,9 +78,11 @@
   --vp-sidebar-bg-color: var(--side);
   --vp-local-nav-bg-color: var(--top);
 
-  --vp-code-bg: var(--field);
-  --vp-code-block-bg: var(--field);
-  --vp-code-color: var(--code);
+  --vp-code-bg: var(--panel-2);
+  --vp-code-block-bg: #0d1117;
+  --vp-code-block-color: #e6edf3;
+  --vp-code-color: #9cdcfe;
+  --vp-code-lang-color: var(--muted);
   --vp-code-link-color: var(--code);
   --vp-code-link-hover-color: #b7dcff;
   --vp-code-copy-code-bg: var(--btn);
@@ -209,14 +211,24 @@ body {
   color: var(--accent);
 }
 
+.vp-doc :not(pre) > code {
+  color: #9cdcfe;
+  background: var(--panel-2);
+}
+
 .vp-doc div[class*="language-"],
 .vp-doc [class*="language-"] code {
-  background: var(--field);
+  background: #0d1117;
+  color: #e6edf3;
 }
 
 .vp-doc div[class*="language-"] {
   border: 1px solid var(--panel-line);
   border-radius: var(--radius);
+}
+
+.vp-doc div[class*="language-"] span {
+  color: var(--shiki-dark, inherit);
 }
 
 .vp-doc table {

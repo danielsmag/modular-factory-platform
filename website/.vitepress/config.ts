@@ -7,7 +7,7 @@ export default defineConfig({
   description: "Agent pipelines on GitHub repositories, run as Airflow runs DAGs.",
   lang: "en-US",
   base: "/modular-factory-platform/",
-  appearance: false,
+  appearance: "force-dark",
   cleanUrls: true,
   lastUpdated: true,
   srcExclude: ["README.md"],
