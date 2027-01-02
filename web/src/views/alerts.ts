@@ -2,14 +2,14 @@
 // something, with what they can do about it. Nothing shows when there is nothing to do.
 //
 // The jobs come from GET /api/v1/alerts, which says what each needs of this reader. Beside them stand the planner's open
-// findings (planner.ts) and the problems of the projects.
+// findings (planner.ts), the answers to scheduled questions that are not read yet, and the problems of the projects.
 import { el } from "../lib/dom";
 import { plural } from "../lib/format";
 import { jobLabel, stopped } from "./job-common";
 import * as data from "./job-data";
 import type { JobAlert } from "./job-data";
 import { jobHref } from "./job-route";
-import { findingAlerts } from "./planner";
+import { findingAlerts, scheduledAlerts } from "./planner";
 
 /** One line. `tag` is a word or two that say what kind of thing it is. */
 export type Alert = { tag: string; bad?: boolean; text: (Node | string)[]; actions: HTMLElement | null };
@@ -58,7 +58,7 @@ export function alertLines(problems: HTMLElement[], rerender: () => void): HTMLE
   const alerts: Alert[] = [
     ...(slot.state === "failed" ? [{ tag: "Alerts", bad: true, text: [`Could not load the jobs that need you: ${slot.message}`], actions: null }] : []),
     ...problems.map((problem) => ({ tag: "Project", bad: true, text: [problem], actions: el("a", { class: "btn", href: "#/projects", text: "See projects" }) })),
-    ...of("wait"), ...findingAlerts(), ...of("stuck"), ...of("answer"),
+    ...of("wait"), ...scheduledAlerts(), ...findingAlerts(), ...of("stuck"), ...of("answer"),
   ];
   if (!alerts.length) return null;
   const toggle = alerts.length > SHOWN

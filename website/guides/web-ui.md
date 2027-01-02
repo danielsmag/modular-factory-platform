@@ -22,6 +22,7 @@ The top of the job desk, which is the home page, lists what needs you, one line 
 - **Needs an answer**: the job is at a step you may answer, such as an approval.
 - **Stuck**: the job goes on only when somebody sees to the cause, such as a missing model key, or a job it waited for that failed.
 - **Duplicate** and **Dependency**: what [the planner found](#what-the-planner-finds).
+- **Scheduled**: an answer to one of your [scheduled questions](#scheduled-questions) that you have not read.
 - **Project**: a project whose pipes cannot be read.
 
 A job assigned to someone else is theirs, and not in your list. A line goes away when the thing is done. With nothing to do there is no list.
@@ -65,6 +66,24 @@ It changes nothing by itself: a decision is yours, needs the same rights as on t
 
 A scan starts at most every 30 minutes, and only when a job is new or has moved. It spends model tokens: change `scan_minutes` in [platform.toml](/reference/platform-toml#planner), or set it to 0 for no scans.
 
+## Scheduled questions
+
+The planner can answer a question of yours each hour, day or week, such as "which of my jobs failed since yesterday, and why?". Write it in the chat, in your own words:
+
+- "Every morning at 9, tell me which of my jobs failed."
+- "Ask that on Mondays instead."
+- "Pause the one about costs."
+- "What do you have scheduled for me?"
+
+The planner says back what it scheduled, and when. Good to know:
+
+- The answer is an alert on your home page until you have read it. The last one stays on the **Planner** page.
+- The planner only reads for it, and sees what you see at that time. It can propose a change, and you ask for it in the chat.
+- Your scheduled questions are yours alone. The time is in the time zone of your browser.
+- The **Planner** page lists them, and can pause or delete one.
+
+Each answer spends model tokens. You can have 20: change `max_tasks` in [platform.toml](/reference/platform-toml#planner), or set it to 0 for none.
+
 ## Setup
 
 | Page | What it is |
@@ -74,7 +93,7 @@ A scan starts at most every 30 minutes, and only when a job is new or has moved.
 | Agents | Defaults and drafts, status, prompt, tools |
 | Evals | Eval runs posted by the CLI |
 | Policies | The home's policies and what looks wrong |
-| Planner | What the planner found in the open jobs, and what was decided |
+| Planner | Your scheduled questions, and what the planner found in the open jobs |
 
 ## Settings
 

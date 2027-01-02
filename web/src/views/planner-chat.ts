@@ -29,7 +29,7 @@ const POLL_MS = 1000;
 const RETRY_MS = 4000;
 const MAX_CHARS = 4000;
 const TITLE_CHARS = 60;
-const EXAMPLES = ["Which of my jobs wait for someone?", "Are any of my jobs duplicates?", "What failed this week, and why?", "What do my open jobs cost so far?"];
+const EXAMPLES = ["Which of my jobs wait for someone?", "Are any of my jobs duplicates?", "What failed this week, and why?", "What do my open jobs cost so far?", "Every morning at 9, tell me which of my jobs failed"];
 
 const talk = {
   conversation: null as number | null,
@@ -83,6 +83,9 @@ function pageContext(): string {
   return parts.length ? `the page ${parts.join(" / ")}`.slice(0, 300) : "";
 }
 
+/** The browser's time zone, such as `Europe/Paris`: when "at 9" is. */
+const timeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+
 const LOOKS: Record<string, string> = {
   list_projects: "Listed the projects",
   list_pipes: "Listed the pipes",
@@ -107,6 +110,10 @@ const LOOKS: Record<string, string> = {
   run_pipe: "Started agents on a sub job",
   stop_job: "Stopped a job",
   list_findings: "Listed what the planner found",
+  list_scheduled_questions: "Listed the scheduled questions",
+  schedule_question: "Scheduled a question",
+  change_scheduled_question: "Changed a scheduled question",
+  delete_scheduled_question: "Deleted a scheduled question",
 };
 /** The arguments that name a job. A model may give its id without the key's prefix. */
 const JOB_ARGS = ["job_id", "other_job", "duplicate_of"];
@@ -120,7 +127,8 @@ function callRow(call: Call): HTMLElement {
   const label = LOOKS[call.tool] ?? call.tool;
   const note = call.status === "running" ? "…" : failed && !call.change ? " (not found or not allowed)" : "";
   return linkJobs(el("li", { class: `pl-call${failed ? " missed" : ""}` },
-    el("span", { text: failed && call.change ? `Not done: ${label.toLowerCase()}` : label }), args ? el("code", { text: args }) : null, note));
+    el("span", { text: failed && call.change ? `Not done: ${label.toLowerCase()}` : label }), args ? el("code", { text: args }) : null, note,
+    call.status === "ok" && ["schedule_question", "change_scheduled_question"].includes(call.tool) ? el("a", { class: "pl-see", href: "#/planner", text: "See it" }) : null));
 }
 
 /** Makes each MF-57 in rendered text a link to its job. Only text nodes change, so nothing becomes markup. */
@@ -136,6 +144,13 @@ function linkJobs(root: HTMLElement): HTMLElement {
     node.replaceWith(...parts.map((part, at) => at % 2 ? el("a", { href: `#/jobs/${part.slice(3)}`, text: part }) : part));
   }
   return root;
+}
+
+/** What the planner answered, as markdown. It may repeat a link that somebody put in an issue, so each says where it goes. */
+export function answerView(text: string): HTMLElement {
+  const answer = linkJobs(mdPreview(text, { extra: "sp-md", resolveHref: (href) => href.startsWith("#/") ? href : null }));
+  for (const link of answer.querySelectorAll<HTMLAnchorElement>("a[target]")) link.title = link.href;
+  return answer;
 }
 
 function messageView(m: Message): HTMLElement {
@@ -154,11 +169,7 @@ function messageView(m: Message): HTMLElement {
   if (m.status === "waiting") answer = el("p", { class: "muted", text: "Waiting for a worker…" });
   else if (m.status === "working") answer = el("p", { class: "muted", text: m.calls.length ? "Working on it…" : "Thinking…" });
   else if (m.status === "failed") answer = el("p", { class: "pl-error", text: `No answer: ${m.error}` });
-  else {
-    answer = linkJobs(mdPreview(m.answer, { extra: "sp-md", resolveHref: (href) => href.startsWith("#/") ? href : null }));
-    // The planner may repeat a link that somebody put in an issue: say where it goes.
-    for (const link of answer.querySelectorAll<HTMLAnchorElement>("a[target]")) link.title = link.href;
-  }
+  else answer = answerView(m.answer);
   const spent = [
     m.tokens === null ? "" : `${m.tokens.toLocaleString()} tokens`,
     m.cost_usd === null ? "" : `about $${m.cost_usd.toFixed(3)}`,
@@ -188,7 +199,7 @@ export function startPlannerChat(): () => void {
   const thread = el("div", { class: "sp-body pl-thread", role: "log", "aria-label": "Conversation with the planner" });
   const problem = el("p", { class: "pl-error", role: "alert" });
   const box = el("textarea", {
-    rows: 3, maxlength: MAX_CHARS, placeholder: "Ask about your jobs, or ask for a change", "aria-label": "Message to the planner",
+    rows: 3, maxlength: MAX_CHARS, placeholder: "Ask, change a job, or schedule: every Monday at 9, tell me…", "aria-label": "Message to the planner",
     oninput: () => controls(),
     onkeydown: (ev: KeyboardEvent) => {
       if (ev.key !== "Enter" || ev.shiftKey || ev.isComposing) return;
@@ -224,7 +235,7 @@ export function startPlannerChat(): () => void {
     if (talk.off) thread.replaceChildren(el("p", { class: "muted", text: `The planner cannot be asked: ${talk.off}.` }));
     else if (!talk.messages.length && talk.conversation === null) {
       thread.replaceChildren(
-        el("p", { class: "muted", text: "Ask about your jobs, projects, runs and costs, or ask for a change to a job. Each answer spends model tokens." }),
+        el("p", { class: "muted", text: "Ask about your jobs, projects, runs and costs, ask for a change to a job, or have a question answered each hour, day or week. Each answer spends model tokens." }),
         el("div", { class: "pl-examples" }, EXAMPLES.map((text) => el("button", { type: "button", class: "btn", text, onclick: () => { box.value = text; controls(); box.focus(); } }))));
     } else thread.replaceChildren(...talk.messages.map(messageView));
     if (atEnd) thread.scrollTop = thread.scrollHeight;
@@ -284,7 +295,7 @@ export function startPlannerChat(): () => void {
     controls();
     try {
       const made = await ask<Message>("/messages", {
-        method: "POST", headers: WRITE_HEADERS, body: JSON.stringify({ question, conversation: talk.conversation, context: pageContext() }),
+        method: "POST", headers: WRITE_HEADERS, body: JSON.stringify({ question, conversation: talk.conversation, context: pageContext(), tz: timeZone() }),
       });
       talk.sending = false;
       if (shown === shownCount) {

@@ -87,6 +87,7 @@ mode = "log"   # a new home starts so; change to "enforce" after you read the tr
 [planner]
 # enabled = true      # false turns the planner off, the panel and the scans
 # scan_minutes = 30   # how long after one comparison of the open jobs the next may start; 0 never compares them
+# max_tasks = 20      # how many scheduled questions one user may have; 0 turns them off
 ```
 
 ## prices

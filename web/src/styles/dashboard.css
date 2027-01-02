@@ -1050,6 +1050,11 @@ button.chip:hover { border-color: var(--accent); }
 .alert-text p { margin: 0; }
 .alert-line .pf-actions { margin-top: 0; }
 .pf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+/* An open answer is long: what stands beside it stays at its first line. */
+.alert-line:has(.pt-answer) { align-items: flex-start; }
+.jobs.pt-tasks > tbody > tr > td { vertical-align: top; }
+.pt-answer { max-width: 90ch; margin-top: 8px; overflow-wrap: anywhere; }
+.pt-answer .md-preview p { margin: 0 0 10px; }
 .pf-evidence { margin: 4px 0 0; padding-left: 18px; color: var(--text-2); }
 
 /* Settings tabs and the Connections page */
@@ -1442,6 +1447,7 @@ button.sh-head:hover { background: var(--panel-2); }
 .pl-changes { padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--radius); }
 .pl-call code { margin-left: 6px; color: var(--code); font: 12px/18px var(--mono); }
 .pl-call.missed, .planner-panel .muted { color: var(--muted); }
+.pl-see { margin-left: 8px; }
 .pl-spent { font-size: var(--fs-meta); }
 .pl-error { margin: 0; color: var(--bad); }
 .pl-examples { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }

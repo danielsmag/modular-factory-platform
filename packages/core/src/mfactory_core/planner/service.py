@@ -12,6 +12,7 @@ from mfactory_core.planner.messages import (
     PlannerStore,
     PlannerStoreError,
 )
+from mfactory_core.planner.tasks import known_zone
 from mfactory_core.redact import Redactor
 from mfactory_core.users import People, User, Viewer, viewer_of
 
@@ -51,8 +52,11 @@ class PlannerService:
             raise PlannerStoreError(self.error or "")
         return self._store
 
-    def ask(self, username: str, question: str, context: str = "", conversation: int | None = None) -> Message:
-        """Keep a message for a worker to answer. With ``conversation`` it goes on with that one of the user's."""
+    def ask(
+        self, username: str, question: str, context: str = "", conversation: int | None = None, tz: str = ""
+    ) -> Message:
+        """Keep a message for a worker to answer. With ``conversation`` it goes on with that one of the user's. ``tz``
+        is their time zone; one that does not exist is left out."""
         store: PlannerStore = self._ready()
         text: str = question.strip()
         if not text:
@@ -61,7 +65,8 @@ class PlannerService:
             raise PlannerError(f"a message has at most {MAX_MESSAGE_CHARS} characters, and this one has {len(text)}")
         if conversation is not None:
             self.conversation(username, conversation)
-        return store.ask(username, self._redact(text), context.strip()[:MAX_CONTEXT_CHARS], conversation)
+        zone: str = tz if tz and known_zone(tz) else ""
+        return store.ask(username, self._redact(text), context.strip()[:MAX_CONTEXT_CHARS], conversation, zone)
 
     def conversation(self, username: str, conversation: int) -> list[Message]:
         """The messages of one of the user's conversations, oldest first."""

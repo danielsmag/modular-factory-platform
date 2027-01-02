@@ -1,4 +1,5 @@
-"""What people ask the planner, and what it answered. A scan of the open jobs is a message too, from nobody.
+"""What people ask the planner, and what it answered. A scan of the open jobs is a message too, from nobody, and so is
+each time a scheduled question is asked (``tasks.py``).
 
 A message is a row a worker takes, as a question to a job's agent is (``jobs/questions.py``): the API runs no agents,
 and an answer survives a page that was closed. It is tried once, because asking again costs again: one whose worker
@@ -29,8 +30,9 @@ GIVEN_UP_MINUTES: Final = 15
 """A message a worker took longer ago than this, and did not end, is failed. Longer than the agent's own timeout."""
 GIVEN_UP: Final = "the worker stopped before it answered"
 
-type MessageSource = Literal["chat", "scan"]
-"""Who a message is from: a person in the chat, or the scheduler, which asks for a scan of the open jobs."""
+type MessageSource = Literal["chat", "scan", "task"]
+"""Where a message is from: a person in the chat, or the scheduler, which asks for a scan of the open jobs and asks a
+person's scheduled question (``task``)."""
 
 type MessageStatus = Literal["waiting", "working", "answered", "failed"]
 """``waiting``: no worker took it yet. The last two are end states."""
@@ -67,7 +69,7 @@ class Message:
     username: str
     """Who asked, "" with sign-in off. The planner sees what they see."""
     context: str
-    """The page they were on, such as ``#/jobs/55``. "" for none."""
+    """The page they were on, such as ``job MF-55``, "" for none. Of a scheduled question, when it is asked."""
     question: str
     asked_at: datetime
     status: MessageStatus = "waiting"
@@ -83,6 +85,12 @@ class Message:
     """The estimated cost in dollars of ``usage``. None: no price is known."""
     source: MessageSource = "chat"
     """It decides what the planner may do for it, so nothing a person sends sets it."""
+    task_id: int | None = None
+    """The scheduled question it asks, when ``source`` is ``task``."""
+    tz: str = ""
+    """The time zone of who asked. "" when it is not known."""
+    read_at: datetime | None = None
+    """When its owner read the answer. Kept only for a scheduled question."""
 
     @property
     def open(self) -> bool:
@@ -101,7 +109,9 @@ class Conversation:
 
 
 class PlannerStore(Protocol):
-    def ask(self, username: str, question: str, context: str = "", conversation: int | None = None) -> Message:
+    def ask(
+        self, username: str, question: str, context: str = "", conversation: int | None = None, tz: str = ""
+    ) -> Message:
         """Keep a message as ``waiting``. Without ``conversation`` it begins one. Raises PlannerError when the
         conversation has a message without an answer."""
         ...
@@ -146,17 +156,37 @@ class PlannerStore(Protocol):
         ...
 
 
-_COLUMNS: Final = (
+MESSAGE_COLUMNS: Final = (
     "id, conversation, username, context, question, asked_at, status, worker, started_at, ended_at, answer, error, "
-    "calls, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, source"
+    "calls, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, source, "
+    "task_id, tz, read_at"
 )
 
 
-def _message(row: Sequence[Any]) -> Message:
-    *head, calls, model, read, written, cached, stored, cost, source = row
+def message_of(row: Sequence[Any]) -> Message:
+    *head, calls, model, read, written, cached, stored, cost, source, task_id, tz, read_at = row
     usage: TokenUsage | None = None if read is None else TokenUsage(read, written or 0, cached or 0, stored or 0)
     made = tuple(PlannerCall(**call) for call in calls)
-    return Message(*head, calls=made, model=model, usage=usage, cost=cost, source=source)
+    return Message(
+        *head,
+        calls=made,
+        model=model,
+        usage=usage,
+        cost=cost,
+        source=source,
+        task_id=task_id,
+        tz=tz,
+        read_at=read_at,
+    )
+
+
+def give_up(db: psycopg.Connection[Any]) -> None:
+    """Fail what a stopped worker left. Done on reads too, for when no worker is left to do it."""
+    db.execute(
+        f"""UPDATE {MESSAGES_TABLE} SET status = 'failed', error = %s, ended_at = now()
+        WHERE status = 'working' AND started_at < now() - make_interval(mins => %s)""",
+        (GIVEN_UP, GIVEN_UP_MINUTES),
+    )
 
 
 class PlannerDatabase:
@@ -185,36 +215,29 @@ class PlannerDatabase:
 
 
 class PostgresPlannerStore(PlannerDatabase):
-    @staticmethod
-    def _give_up(db: psycopg.Connection[Any]) -> None:
-        """Fail what a stopped worker left. Done on reads too, for when no worker is left to do it."""
-        db.execute(
-            f"""UPDATE {MESSAGES_TABLE} SET status = 'failed', error = %s, ended_at = now()
-            WHERE status = 'working' AND started_at < now() - make_interval(mins => %s)""",
-            (GIVEN_UP, GIVEN_UP_MINUTES),
-        )
-
-    def ask(self, username: str, question: str, context: str = "", conversation: int | None = None) -> Message:
+    def ask(
+        self, username: str, question: str, context: str = "", conversation: int | None = None, tz: str = ""
+    ) -> Message:
         try:
             with self._db() as db:
                 row = db.execute(
                     f"""WITH new AS (SELECT nextval(pg_get_serial_sequence('{MESSAGES_TABLE}', 'id')) AS id)
-                    INSERT INTO {MESSAGES_TABLE} (id, conversation, username, context, question)
-                    SELECT id, COALESCE(%s::bigint, id), %s, %s, %s FROM new RETURNING {_COLUMNS}""",
-                    (conversation, username, context, question),
+                    INSERT INTO {MESSAGES_TABLE} (id, conversation, username, context, question, tz)
+                    SELECT id, COALESCE(%s::bigint, id), %s, %s, %s, %s FROM new RETURNING {MESSAGE_COLUMNS}""",
+                    (conversation, username, context, question, tz),
                 ).fetchone()
         except UniqueViolation:
             raise PlannerError("the planner has not answered your last message yet") from None
         assert row is not None  # INSERT ... RETURNING gives a row
-        return _message(row)
+        return message_of(row)
 
     def conversation(self, conversation: int) -> list[Message]:
         with self._db() as db:
-            self._give_up(db)
+            give_up(db)
             rows = db.execute(
-                f"SELECT {_COLUMNS} FROM {MESSAGES_TABLE} WHERE conversation = %s ORDER BY id", (conversation,)
+                f"SELECT {MESSAGE_COLUMNS} FROM {MESSAGES_TABLE} WHERE conversation = %s ORDER BY id", (conversation,)
             ).fetchall()
-        return [_message(row) for row in rows]
+        return [message_of(row) for row in rows]
 
     def conversations(self, username: str) -> list[Conversation]:
         with self._db() as db:
@@ -232,31 +255,31 @@ class PostgresPlannerStore(PlannerDatabase):
             row = db.execute(
                 f"""WITH new AS (SELECT nextval(pg_get_serial_sequence('{MESSAGES_TABLE}', 'id')) AS id)
                 INSERT INTO {MESSAGES_TABLE} (id, conversation, question, source)
-                SELECT id, id, '', 'scan' FROM new RETURNING {_COLUMNS}"""
+                SELECT id, id, '', 'scan' FROM new RETURNING {MESSAGE_COLUMNS}"""
             ).fetchone()
         assert row is not None  # INSERT ... RETURNING gives a row
-        return _message(row)
+        return message_of(row)
 
     def last_scan(self, *, answered: bool = False) -> Message | None:
         only: str = "AND status = 'answered'" if answered else ""
         with self._db() as db:
-            self._give_up(db)
+            give_up(db)
             row = db.execute(
-                f"SELECT {_COLUMNS} FROM {MESSAGES_TABLE} WHERE source = 'scan' {only} ORDER BY id DESC LIMIT 1"
+                f"SELECT {MESSAGE_COLUMNS} FROM {MESSAGES_TABLE} WHERE source = 'scan' {only} ORDER BY id DESC LIMIT 1"
             ).fetchone()
-        return None if row is None else _message(row)
+        return None if row is None else message_of(row)
 
     def claim(self, worker: str, source: MessageSource) -> Message | None:
         with self._db() as db:
-            self._give_up(db)
+            give_up(db)
             row = db.execute(
                 f"""UPDATE {MESSAGES_TABLE} SET status = 'working', worker = %s, started_at = now()
                 WHERE id = (SELECT id FROM {MESSAGES_TABLE} WHERE status = 'waiting' AND source = %s
                     ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1)
-                RETURNING {_COLUMNS}""",
+                RETURNING {MESSAGE_COLUMNS}""",
                 (worker, source),
             ).fetchone()
-        return None if row is None else _message(row)
+        return None if row is None else message_of(row)
 
     def progress(self, message_id: int, worker: str, calls: Sequence[PlannerCall]) -> None:
         with self._db() as db:

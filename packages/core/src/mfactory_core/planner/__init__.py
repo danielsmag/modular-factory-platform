@@ -25,6 +25,16 @@ from mfactory_core.planner.messages import (
 )
 from mfactory_core.planner.scans import Scans, ScanState
 from mfactory_core.planner.service import PlannerService, asker
+from mfactory_core.planner.tasks import (
+    Every,
+    Schedule,
+    SeenTask,
+    Task,
+    Tasks,
+    TaskStore,
+    task_row,
+    task_store,
+)
 from mfactory_core.planner.tools import AGENT, MAX_CHANGES, TOOLS, PlannerTools, ScanTools, Target
 
 __all__ = [
@@ -34,6 +44,7 @@ __all__ = [
     "TOOLS",
     "Conversation",
     "Decision",
+    "Every",
     "Finding",
     "FindingStatus",
     "FindingStore",
@@ -52,9 +63,16 @@ __all__ = [
     "ScanState",
     "ScanTools",
     "Scans",
+    "Schedule",
+    "SeenTask",
     "Target",
+    "Task",
+    "TaskStore",
+    "Tasks",
     "asker",
     "finding_row",
     "finding_store",
     "planner_store",
+    "task_row",
+    "task_store",
 ]

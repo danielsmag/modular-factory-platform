@@ -71,6 +71,10 @@ The scheduler also asks it to compare the open jobs ([ADR 0038](../../docs/adr/0
 Such a scan has a thread of its own, so a chat does not wait for it. It sees every job, and its tools only read jobs and
 report findings. A failed scan is asked for again when the next one is due.
 
+People's scheduled questions have a thread of their own too
+([ADR 0039](../../docs/adr/0039-scheduled-questions-to-the-planner.md)). One is answered as its owner, with the tools
+that only read.
+
 ## An agent that uses other systems
 
 For an agent with `connections` in its `agent.yaml`, the worker opens each one's MCP server for the run

@@ -8,6 +8,9 @@ every call, a change's with the job it is about, so a team's policy holds for th
 A scan (``mfactory_core.planner.scans``) has nobody behind it. It sees every job, so its tools change none: they read
 jobs and report findings, which people then decide about.
 
+A scheduled question (``mfactory_core.planner.tasks``) is answered as its owner, with the tools that only read: they are
+not there to ask for a change or to agree to one.
+
 Each source of messages has a thread and a ``Planner`` of its own, beside the worker's loop and ``Answerer``, so a chat
 waits for neither a long build nor a scan.
 """
@@ -19,6 +22,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 from mfactory_agents import (
     AgentLoader,
@@ -49,6 +53,7 @@ from mfactory_core.planner import (
     Scans,
     ScanTools,
     Target,
+    Tasks,
 )
 from mfactory_core.pricing import PriceBook
 from mfactory_core.reads import FactoryReads
@@ -73,7 +78,8 @@ class Planner:
     ``viewer_of`` gives what the author of a message sees, by username, and raises a FactoryError for someone who may
     not ask. ``reads`` gives what a viewer reads, and ``actions`` what they may change for the message with that id.
     ``policies`` reads the home's policies; a file that cannot be read fails the message, as it parks a job's step.
-    ``scans`` and ``findings`` are what a scan is given, and where it reports.
+    ``scans`` and ``findings`` are what a scan is given, and where it reports. ``tasks`` are the scheduled questions,
+    which a person may also make and delete in the chat.
     """
 
     def __init__(
@@ -92,6 +98,7 @@ class Planner:
         keys: ModelKeys,
         scans: Scans,
         findings: Findings,
+        tasks: Tasks,
         source: MessageSource = "chat",
         prices: PriceBook | None = None,
         policies: Callable[[], PolicySet | None] = lambda: None,
@@ -113,6 +120,7 @@ class Planner:
         self._keys: ModelKeys = keys
         self._scans: Scans = scans
         self._findings: Findings = findings
+        self._tasks: Tasks = tasks
         self._source: MessageSource = source
         self._prices: PriceBook = prices or PriceBook()
         self._clock: Callable[[], datetime] = clock
@@ -195,7 +203,17 @@ class Planner:
 
         if message.source == "scan":
             return ScanTools(self._reads(viewer), self._findings, check, redact).all()
-        return PlannerTools(self._reads(viewer), self._actions(viewer, message.id), self._jobs, check).all()
+        tools = PlannerTools(
+            self._reads(viewer),
+            self._actions(viewer, message.id),
+            self._jobs,
+            self._tasks,
+            message.username,
+            message.tz,
+            check,
+        )
+        # Only what a person sends in the chat may change anything, so a new source starts with reading.
+        return tools.all() if message.source == "chat" else tools.reading()
 
     def _agent(self, secrets: list[str]) -> AgentSpec:
         """The planner as deployed, else the default. The key it uses is added to ``secrets``.
@@ -231,8 +249,16 @@ class Planner:
             user = viewer.access.user
             teams: str = ", ".join(sorted(viewer.access.teams)) or "none"
             who = f"You are talking to {user.name} (username {user.username}, teams: {teams})."
+        if message.tz:
+            now += f", {self._clock().astimezone(ZoneInfo(message.tz)):%A %H:%M} for them ({message.tz})"
         parts: list[str] = [f"{who} It is {now}."]
-        if message.context:
+        if message.source == "task":
+            parts.append(
+                "They are not there now. This is a question of theirs that is asked on a schedule "
+                f"({message.context}), and they read the answer later on their home page. You can only read, so do not "
+                "ask anything back, and propose a change in words."
+            )
+        elif message.context:
             parts.append(f"The page they have open: {message.context}")
         earlier: str = self._earlier(message)
         if earlier:

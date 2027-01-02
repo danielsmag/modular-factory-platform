@@ -7,7 +7,14 @@ from typing import Any
 
 import pytest
 from dependency_injector import providers
-from fakes import MemoryActivityStore, MemoryFindingStore, MemoryJobStore, MemoryPlannerStore, MemoryUserStore
+from fakes import (
+    MemoryActivityStore,
+    MemoryFindingStore,
+    MemoryJobStore,
+    MemoryPlannerStore,
+    MemoryTaskStore,
+    MemoryUserStore,
+)
 from fastapi.testclient import TestClient
 
 from mfactory_agents.store import AgentStoreState, Deployment
@@ -16,7 +23,7 @@ from mfactory_core import DashboardSource, Projects, Queue
 from mfactory_core.home import init_home
 from mfactory_core.jobs import IssueRef, JobStoreState, Ticket
 from mfactory_core.pipes import Pipeline, PipeSet, load_pipes
-from mfactory_core.planner import Findings, PlannerError, PlannerService, Scans
+from mfactory_core.planner import Findings, PlannerError, PlannerService, Scans, Schedule, Tasks
 from mfactory_core.redact import Redactor
 from mfactory_core.users import UserStoreState, hash_password
 
@@ -613,6 +620,8 @@ def test_a_finding_shows_to_who_sees_both_jobs_and_a_decision_is_theirs(tmp_path
     container.scans.override(providers.Object(Scans(messages, container.jobs(), 30)))
     findings = Findings(MemoryFindingStore(), container.jobs(), container.job_actions())
     container.findings.override(providers.Object(findings))
+    tasks = Tasks(MemoryTaskStore(messages), container.people())
+    container.tasks.override(providers.Object(tasks))
 
     def signed_in(username: str) -> TestClient:
         client = TestClient(container.app(), base_url="http://127.0.0.1", headers={"X-Requested-By": "mfactory"})
@@ -653,6 +662,15 @@ def test_a_finding_shows_to_who_sees_both_jobs_and_a_decision_is_theirs(tmp_path
     ]
     left = dana.get("/planner.json").json()
     assert (left["open"], {f["status"] for f in left["findings"]}) == (0, {"stopped", "held"})
+
+    tasks.add("dana", "What waits for me?", Schedule("day", "08:30", tz="Europe/Paris"))
+    (task,) = dana.get("/planner.json").json()["tasks"]
+    assert (task["when"], task["enabled"], task["last"]) == ("every day at 08:30 (Europe/Paris)", True, None)
+    path: str = f"/api/v1/planner/tasks/{task['id']}"
+    assert omer.get("/planner.json").json()["tasks"] == [] and omer.delete(path).status_code == 404
+    assert dana.patch(path, json={"enabled": False}).status_code == 204
+    assert dana.get("/planner.json").json()["tasks"][0]["next_due"] is None
+    assert dana.delete(path).status_code == 204 and dana.get("/planner.json").json()["tasks"] == []
 
 
 def test_a_job_that_waits_for_another_job_goes_on_when_that_one_is_done(tmp_path: Path) -> None:

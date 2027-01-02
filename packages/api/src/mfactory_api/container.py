@@ -55,7 +55,16 @@ from mfactory_core.home import AuthSettings, GitHubSettings, PlannerSettings, lo
 from mfactory_core.home_source import build_home_source, github_tokens
 from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs import JobActions, JobService, JobStoreState, job_store_state
-from mfactory_core.planner import Findings, PlannerService, Scans, finding_row, finding_store, planner_store
+from mfactory_core.planner import (
+    Findings,
+    PlannerService,
+    Scans,
+    Tasks,
+    finding_row,
+    finding_store,
+    planner_store,
+    task_store,
+)
 from mfactory_core.projects import build_project_loader
 from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
 from mfactory_core.reads import FactoryReads
@@ -154,6 +163,12 @@ def scans_for(settings: Settings, env: Mapping[str, str], jobs: JobService) -> S
     messages = planner_store(env)
     planner = load_platform_settings(settings.home, env).planner if settings.home else PlannerSettings()
     return None if messages is None else Scans(messages, jobs, planner.scan_minutes)
+
+
+def tasks_for(settings: Settings, env: Mapping[str, str], people: People | None, redact: Redactor) -> Tasks:
+    """The questions people have the planner answer on a schedule. The scheduler asks them."""
+    planner = load_platform_settings(settings.home, env).planner if settings.home else PlannerSettings()
+    return Tasks(task_store(env), people, planner.max_tasks, redact)
 
 
 def auth_for(settings: Settings, env: Mapping[str, str], users: UserStoreState) -> Auth | None:
@@ -268,8 +283,11 @@ class Container(containers.DeclarativeContainer):
         Findings, store=providers.Singleton(finding_store, env=env), jobs=jobs, actions=job_actions
     )
     scans: Singleton[Scans | None] = providers.Singleton(scans_for, settings=settings, env=env, jobs=jobs)
+    tasks: Singleton[Tasks] = providers.Singleton(
+        tasks_for, settings=settings, env=env, people=people, redact=redact
+    )
     planner_routes: Singleton[APIRouter] = providers.Singleton(
-        planner_router, planner=planner, findings=findings, scans=scans, viewers=viewers
+        planner_router, planner=planner, findings=findings, scans=scans, tasks=tasks, viewers=viewers
     )
 
     reads = providers.Singleton(

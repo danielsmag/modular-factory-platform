@@ -89,3 +89,4 @@ mode = "log"
 # enabled = true         # the Planner panel: people ask an agent about their jobs, and it changes jobs for them; it spends model tokens
 # scan_minutes = 30      # it compares the open jobs this long after the last time, when one is new or has moved, and the
 #                        # home page shows duplicates and dependencies; that spends model tokens too; 0 never does
+# max_tasks = 20         # how many questions one user may have it answer each hour, day or week; 0 is none
