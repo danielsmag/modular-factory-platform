@@ -46,7 +46,8 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 With sign-in on, a script sends an API token, made on the Account page, as `Authorization: Bearer <token>`, in place of
 the session cookie. A write needs `X-Requested-By: mfactory` as well. A token cannot make or remove tokens.
 
-Like the dashboard's own server, it answers only a `Host` of `127.0.0.1` or `localhost`.
+Like the dashboard's own server, it answers only a `Host` of `127.0.0.1` or `localhost`, unless
+`MFACTORY_API_ALLOWED_HOSTS` names others. Over https the session cookie is `Secure` ([ADR 0044](../../docs/adr/0044-https-for-other-machines.md)).
 
 ```bash
 uv sync --all-packages        # from the repository root
@@ -58,6 +59,7 @@ uv run mfactory-api                      # http://127.0.0.1:4747
 | `MFACTORY_API_HOST` | `127.0.0.1` |
 | `MFACTORY_API_PORT` | `4747` |
 | `MFACTORY_API_ALLOWED_HOSTS` | `127.0.0.1,localhost` (comma-separated) |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` (uvicorn's). The proxies whose `X-Forwarded-Proto` is believed |
 | `MFACTORY_DATABASE_URL` | unset. The platform database (PostgreSQL): deployments and eval runs are kept there. Without it, the agent routes still list agents and answer 503 to a deploy |
 | `MFACTORY_HOME` | unset. A home repository: the dashboard shows every project it follows, read from GitHub (wins over `MFACTORY_API_REPO`) |
 | `MFACTORY_API_REPO` | unset: an empty workspace. A repository path: the dashboard shows that project, its settings and its pipes |

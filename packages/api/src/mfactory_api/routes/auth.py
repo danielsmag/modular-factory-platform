@@ -1,7 +1,9 @@
 """``/api/v1/auth``: sign in, sign out, and who is signed in.
 
 The session is a cookie the page cannot read (``HttpOnly``) and the browser sends only from this site
-(``SameSite=Strict``). It is not ``Secure``: the platform is reached over http on this machine.
+(``SameSite=Strict``). It is ``Secure`` when the page is read over https. On this machine the page is also read over
+http, where the browser would not send such a cookie back. A proxy that ends the https says so in ``X-Forwarded-Proto``,
+which uvicorn believes only from the addresses in ``FORWARDED_ALLOW_IPS``.
 """
 
 from typing import Any
@@ -20,6 +22,10 @@ class SignIn(BaseModel):
 
 def _user(user: User) -> dict[str, Any]:
     return {"username": user.username, "name": user.name, "org_admin": user.org_admin}
+
+
+def _https(request: Request) -> bool:
+    return request.url.scheme == "https"
 
 
 def auth_router(auth: Auth | None) -> APIRouter:
@@ -46,7 +52,12 @@ def auth_router(auth: Auth | None) -> APIRouter:
         except UserStoreError as e:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e)) from None
         response.set_cookie(
-            session_cookie(request), token, max_age=auth.session_seconds, httponly=True, samesite="strict"
+            session_cookie(request),
+            token,
+            max_age=auth.session_seconds,
+            httponly=True,
+            samesite="strict",
+            secure=_https(request),
         )
         return {"login": True, "user": _user(user)}
 
@@ -59,6 +70,6 @@ def auth_router(auth: Auth | None) -> APIRouter:
                 auth.sign_out(token)
             except UserStoreError as e:
                 raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e)) from None
-        response.delete_cookie(name, httponly=True, samesite="strict")
+        response.delete_cookie(name, httponly=True, samesite="strict", secure=_https(request))
 
     return router

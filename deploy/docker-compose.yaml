@@ -25,6 +25,15 @@
 #                          shown on the job. OPENAI_API_KEY is the same for a model from openai
 #   OTEL_EXPORTER_OTLP_*   send each run's trace to an OTLP backend too: see the worker service below (off by default)
 #   MFACTORY_PORT          the port on this machine (default 4747)
+#   MFACTORY_DOMAIN        the name other machines open the page by, such as mfactory.example.com. By itself it only
+#                          lets the API answer to that name: for https, set the next two as well
+#   COMPOSE_PROFILES       https also starts mfactory-https, which serves https://MFACTORY_DOMAIN on ports 80 and 443
+#   MFACTORY_TLS           its certificate: internal (the default) makes one, which browsers do not know;
+#                          "/certs/tls.crt /certs/tls.key" are your files in MFACTORY_CERTS; an email address gets one
+#                          from Let's Encrypt, for a name the internet can reach
+#   MFACTORY_CERTS         the folder on this machine with those files. Keep it outside this one
+#   MFACTORY_BIND          the address MFACTORY_PORT listens on (default 127.0.0.1). It is plain http: change it only
+#                          for an https proxy of your own on another machine
 #   MFACTORY_IMAGE         another image, such as one built from a checkout: docker build -t mfactory:dev .
 #   MFACTORY_SANDBOX_IMAGE another sandbox image: make sandbox-image, or one built FROM the release's with more tools
 #   MFACTORY_WORKERS       how many agents run at once: one worker runs one step at a time (default 2)
@@ -42,7 +51,7 @@ x-mfactory-env: &mfactory-env
   MFACTORY_GITHUB_TOKEN: ${MFACTORY_GITHUB_TOKEN:-}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-  MFACTORY_API_ALLOWED_HOSTS: 127.0.0.1,localhost
+  MFACTORY_API_ALLOWED_HOSTS: 127.0.0.1,localhost,${MFACTORY_DOMAIN:-}
 
 x-mfactory-common: &mfactory-common
   image: ${MFACTORY_IMAGE:-ghcr.io/danielsmag/mfactory:@VERSION@}
@@ -83,13 +92,45 @@ services:
   mfactory-api:
     <<: *mfactory-common
     command: mfactory-api
+    environment:
+      <<: *mfactory-env
+      # Believe X-Forwarded-Proto from any proxy: over https the session cookie is then marked Secure.
+      # Nothing is allowed by it, so a caller that makes it up gains nothing.
+      FORWARDED_ALLOW_IPS: "*"
     ports:
-      - "127.0.0.1:${MFACTORY_PORT:-4747}:4747"
+      - "${MFACTORY_BIND:-127.0.0.1}:${MFACTORY_PORT:-4747}:4747"
     depends_on:
       postgres:
         condition: service_healthy
       mfactory-init:
         condition: service_completed_successfully
+    restart: unless-stopped
+
+  mfactory-https:
+    # The way in from other machines: https://MFACTORY_DOMAIN, passed on to the API. It runs only with
+    # COMPOSE_PROFILES=https in .env. Its settings are the Caddyfile at the end of this file.
+    image: caddy:2.11-alpine
+    profiles: [https]
+    environment:
+      MFACTORY_DOMAIN: ${MFACTORY_DOMAIN:-localhost}
+      MFACTORY_TLS: ${MFACTORY_TLS:-internal}
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    ports:
+      - "80:80"                         # sends the browser on to https
+      - "443:443"
+    volumes:
+      - https-data:/data                # the certificates it made or got
+      - ${MFACTORY_CERTS:-https-certs}:/certs:ro
+    tmpfs:
+      - /config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE, DAC_OVERRIDE]   # the two ports, and a key file that only its owner may read
+    security_opt: ["no-new-privileges:true"]
+    networks: [platform]
+    depends_on:
+      - mfactory-api
     restart: unless-stopped
 
   mfactory-worker:
@@ -191,3 +232,18 @@ networks:
 volumes:
   postgres-data:
   workspaces:
+  https-data:
+  https-certs:                          # empty: stands in for MFACTORY_CERTS when that is not set
+
+configs:
+  caddyfile:
+    # $$ is a $ here: Caddy fills these in from the service's environment.
+    content: |
+      {
+        admin off
+        skip_install_trust
+      }
+      {$$MFACTORY_DOMAIN} {
+        tls {$$MFACTORY_TLS}
+        reverse_proxy mfactory-api:4747
+      }

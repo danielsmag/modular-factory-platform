@@ -79,6 +79,8 @@ it costs.
   that are with one of its teams, to who is in that team
 - [0043-job-priority.md](0043-job-priority.md): a job is urgent, high, normal or low; workers take the most urgent first,
   and a sub job starts with its parent's
+- [0044-https-for-other-machines.md](0044-https-for-other-machines.md): a home opens the page to other machines with a name
+  and a Caddy service in the compose file, and the session cookie is `Secure` over https
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its
