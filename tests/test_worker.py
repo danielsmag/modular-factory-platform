@@ -1326,6 +1326,11 @@ def test_the_planner_changes_nothing_its_asker_may_not_change(tmp_path: Path) ->
     assert "you may not answer the release step" in found.answer
     assert chat.jobs.rows == before and chat.log.of_job(1) == chat.log.of_job(2) == []
 
+    chat.asking.ask("dana", "Stop MF-1", source="mcp")  # through a coding tool there is nothing to change one with
+    chat.runner.calls = ()
+    assert chat.planner.answer_one() is False and chat.answering("mcp").answer_one() is True
+    assert chat.runner.tools == list(READ_TOOLS)
+
 
 def test_a_scheduled_question_is_asked_when_due_and_answered_with_reads_only(tmp_path: Path) -> None:
     wanted: dict[str, object] = {"question": "Which of my jobs failed?", "every": "week", "weekday": "friday"}

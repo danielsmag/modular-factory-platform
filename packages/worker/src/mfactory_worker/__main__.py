@@ -192,7 +192,7 @@ def main() -> int:
             threads = [threading.Thread(target=answerer.run_forever, args=(stop,), name="answers")]
             messages: PlannerStore | None = planner_store(os.environ) if settings.planner.enabled else None
             if messages is not None:
-                sources: tuple[MessageSource, ...] = ("chat", "scan", "task")
+                sources: tuple[MessageSource, ...] = ("chat", "mcp", "scan", "task")
                 for asked in sources:
                     planner = Planner(
                         name,

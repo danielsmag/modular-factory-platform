@@ -130,7 +130,8 @@ People ask the planner about what the platform has ([ADR 0036](../../docs/adr/00
   and policies, each only as far as they may see it. The MCP tools and the planner both answer with it. A method's
   docstring is the description a model reads.
 - `planner/messages.py` keeps the messages and answers (`mfactory_planner_messages`), with one open message a
-  conversation. `PlannerService` is what the page's routes call: a conversation is only its owner's.
+  conversation. `PlannerService` is what the page's routes and the MCP tools call: a conversation is only its owner's,
+  and goes on only where it began. A message's `source` decides which tools the planner gets for it.
 - `planner.asker` says who the planner answers as, and refuses a message with no active user behind it.
 - `planner/tools.py` (`PlannerTools`) is what the planner may call for one message: the reads, and the changes of
   `JobActions` as the person who asks, at most 5 ([ADR 0037](../../docs/adr/0037-the-planner-changes-jobs.md)). What a

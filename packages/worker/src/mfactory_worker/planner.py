@@ -258,6 +258,11 @@ class Planner:
                 f"({message.context}), and they read the answer later on their home page. You can only read, so do not "
                 "ask anything back, and propose a change in words."
             )
+        elif message.source == "mcp":
+            parts.append(
+                "They ask through a coding tool, where you can only read. When they want a change to a job or a "
+                "scheduled question, say what they can write to you in the Planner chat on the platform's page."
+            )
         elif message.context:
             parts.append(f"The page they have open: {message.context}")
         earlier: str = self._earlier(message)

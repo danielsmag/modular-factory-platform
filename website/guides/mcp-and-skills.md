@@ -42,7 +42,7 @@ A new home has them already: `mfactory-init` writes them when it makes one.
 
 ## Write tools
 
-Four tools write: `ask_agent`, `create_desk`, `create_job`, `report_outcome`. Each spends tokens or changes the platform, so a client should call them only when you ask.
+Five tools write: `ask_agent`, `ask_planner`, `create_desk`, `create_job`, `report_outcome`. Each spends tokens or changes the platform, so a client should call them only when you ask.
 
 `report_outcome` refuses a step that waits for a person. A person answers it on the Jobs page. The job records a tool's outcome as `mcp:<you>`, not as your own approval.
 

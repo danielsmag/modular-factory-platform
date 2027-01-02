@@ -418,11 +418,21 @@ class MemoryPlannerStore:
         self.rows: dict[int, Message] = {}
 
     def ask(
-        self, username: str, question: str, context: str = "", conversation: int | None = None, tz: str = ""
+        self,
+        username: str,
+        question: str,
+        context: str = "",
+        conversation: int | None = None,
+        tz: str = "",
+        source: MessageSource = "chat",
     ) -> Message:
         new: int = len(self.rows) + 1
         self.rows[new] = Message(new, conversation or new, username, context, question, datetime.now(UTC), tz=tz)
+        self.rows[new] = replace(self.rows[new], source=source)
         return self.rows[new]
+
+    def message(self, message_id: int) -> Message | None:
+        return self.rows.get(message_id)
 
     def conversation(self, conversation: int) -> list[Message]:
         return [m for m in self.rows.values() if m.conversation == conversation]

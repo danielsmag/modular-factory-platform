@@ -13,7 +13,8 @@ If there are no mfactory tools, follow "Check the connection" in the `mfactory-a
 ## Find
 
 Before starting anything, call `list_jobs` for the project. When an open job covers the same work, show it and ask
-whether to start another.
+whether to start another. `list_findings` has the duplicates and dependencies the platform found: people decide about
+them on its home page.
 
 ## Start
 
