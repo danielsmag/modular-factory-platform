@@ -16,6 +16,10 @@ Secrets and machine choices go in the home's `.env`. Git ignores it. The top of 
 | `MFACTORY_PORT` | the port on this machine (default 4747) |
 | `MFACTORY_IMAGE` | another platform image |
 | `MFACTORY_SANDBOX_IMAGE` | another sandbox image |
+| `MFACTORY_WORKERS` | how many workers run, each with one job step at a time (default 2) |
+| `MFACTORY_SANDBOX_MEMORY` | the memory all builds and checks share (default `6g`) |
+| `MFACTORY_SANDBOX_CPUS` | the CPUs all builds and checks share (default 4) |
+| `MFACTORY_SANDBOX_EXTRA_HOSTS` | hosts the sandbox may reach besides the package registries, with commas between them. See [Network access](/operations/sandbox#network-access) |
 | `POSTGRES_PASSWORD` | the database password (default `mfactory`; only these containers reach it) |
 | `OTEL_EXPORTER_OTLP_*` | optional traces to an OTLP backend |
 

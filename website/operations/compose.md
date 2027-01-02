@@ -9,17 +9,20 @@
 | `mfactory-api` | The API and the web page on `127.0.0.1:${MFACTORY_PORT:-4747}` |
 | `mfactory-worker` | Runs the deployed agent of each job step, and `build` in the sandbox |
 | `mfactory-sandbox` | Where a build or a check runs a repository's code |
+| `mfactory-egress` | The sandbox's only way to the internet: a proxy to the hosts you allow |
 | `mfactory-scheduler` | Turns labelled issues and tickets into jobs |
 
 `docker compose down` stops everything. The database stays in its volume.
 
 ## Scale the worker
 
-One job at a time per process. For more:
+Each worker runs one job step at a time. Two run by default. For more, set the number in `.env`, then run `docker compose up -d`:
 
 ```bash
-docker compose up -d --scale mfactory-worker=2
+MFACTORY_WORKERS=3
 ```
+
+Every build and check shares the one sandbox. With more workers, give it [more memory and CPUs](/operations/sandbox#memory-and-cpus).
 
 One scheduler copy does the work. A second waits for the first to stop.
 
