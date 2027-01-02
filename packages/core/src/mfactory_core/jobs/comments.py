@@ -27,6 +27,7 @@ from typing import Final
 from mfactory_core.jobs.engine import outcomes, waits_for_author, waits_for_maintainer
 from mfactory_core.jobs.inputs import latest_files, without_proposal
 from mfactory_core.jobs.model import (
+    STOP,
     HistoryEntry,
     IssueRef,
     IssueSource,
@@ -54,6 +55,7 @@ _ON_THE_PAGE: Final = (
 )
 _MENTION: Final = re.compile(r"@(?=[A-Za-z0-9])")
 _ADDRESSED: Final = re.compile(r"/mfactory(?![\w/-])[\s:,]*", re.IGNORECASE)
+_DECIDED: Final[dict[str, str]] = {"APPROVE": "Approved", "REJECT": "Rejected", STOP: "Stopped"}
 _ENDED: Final[dict[str, str]] = {"done": "is done", "rejected": "was rejected", "failed": "failed"}
 _MARKER: Final = re.compile(r"<!-- mfactory (?:job \d+ v\d+ [0-9a-f]+|read \d+|which-project|not-a-user) -->")
 _READ: Final = re.compile(r"<!-- mfactory read (\d+) -->")
@@ -180,8 +182,8 @@ def _is_private(job: Job, issue: IssueRef) -> bool:
 
 
 def _decided(entry: HistoryEntry) -> str:
-    """Who approved or rejected, in words. Their name is theirs to choose, so it mentions nobody."""
-    word: str = "Approved" if entry.outcome == "APPROVE" else "Rejected"
+    """Who approved, rejected or stopped the job, in words. Their name is theirs to choose, so it mentions nobody."""
+    word: str = _DECIDED[entry.outcome or ""]
     return f"{word} by {inert(entry.by_name or (entry.by or '').partition(':')[2])} at {entry.step}."
 
 

@@ -1,11 +1,9 @@
 """What the signed-in user may see and do, for the routes that show projects and jobs."""
 
-from collections.abc import Collection
-
 from fastapi import HTTPException, Request, status
 
 from mfactory_core import DashboardSource
-from mfactory_core.users import People, Team, User, UserStoreError, Viewer
+from mfactory_core.users import People, User, UserStoreError, Viewer
 
 
 class Viewers:
@@ -26,18 +24,6 @@ class Viewers:
             return Viewer(teams=self._source.project_teams())  # nothing is hidden: the teams are only shown
         access = self._people.access(user)
         return Viewer(access, self._people.profile(user).accounts, self._source.project_teams())
-
-    def assignable(self, project: str, holding: Collection[str] = ()) -> list[User]:
-        """The users a job of ``project``, which the ``holding`` teams have, may be assigned to. Empty with sign-in
-        off. Raises UserStoreError."""
-        if self._people is None:
-            return []
-        team: str = (self._source.project_teams() or {}).get(project, "")
-        return self._people.who_sees(team, project, holding)
-
-    def assignable_teams(self) -> list[Team]:
-        """The teams a job may be assigned to. Empty with sign-in off. Raises UserStoreError."""
-        return [] if self._people is None else self._people.all_teams()
 
     def project_teams(self) -> dict[str, str]:
         """The team that owns each project, "" for none."""

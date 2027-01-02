@@ -37,7 +37,18 @@ from mfactory_connections import ConnectionsError, ConnectionsState
 from mfactory_core import DashboardSource
 from mfactory_core.dashboard import ProjectError
 from mfactory_core.errors import FactoryError
-from mfactory_core.jobs import JOBS_STEP, Job, JobError, JobService, Question, TraceEvent, clip, outcomes
+from mfactory_core.jobs import (
+    JOBS_STEP,
+    Job,
+    JobActions,
+    JobError,
+    JobService,
+    Question,
+    TraceEvent,
+    Via,
+    clip,
+    outcomes,
+)
 from mfactory_core.jobs.model import (
     job_id_of,
     job_key,
@@ -98,6 +109,7 @@ def add_mcp(
     source: DashboardSource,
     connections: ConnectionsState,
     jobs: JobService,
+    actions: Callable[[Viewer, Via], JobActions],
     allowed_hosts: Sequence[str],
     version: str = "",
     viewer_of: Callable[[User], Viewer] | None = None,
@@ -107,9 +119,9 @@ def add_mcp(
 ) -> FastMCP:
     """Serve the tools at ``/mcp`` on the API's app. The collaborators are parameters, so a test passes fakes.
 
-    ``user_of`` says whose an API token is, and then every request needs one. ``viewer_of`` says what that user
-    sees. Both None: sign-in is off, and every tool answers with everything. ``desks`` is None then too: there is
-    nobody to put on a desk.
+    ``actions`` gives what a viewer may change of the jobs. ``user_of`` says whose an API token is, and then every
+    request needs one. ``viewer_of`` says what that user sees. Both None: sign-in is off, and every tool answers with
+    everything. ``desks`` is None then too: there is nobody to put on a desk.
     """
     _protect(allowed_hosts)
     auth: ApiTokens | None = ApiTokens(user_of) if user_of is not None else None
@@ -457,11 +469,9 @@ def add_mcp(
         its default pipe when not given. Each call makes a new job, so do not repeat one that worked.
         """
         name: str = str(project_row(project)["name"])  # refuses a project the user does not see
-        if not title.strip():
-            raise ToolError("a job needs a title")
         try:
-            return jobs.summary(jobs.create(name, pipe, title, text))
-        except (JobError, ProjectError, PipeError) as e:
+            return jobs.summary(actions(viewer(), "mcp").create(name, pipe, title, text))
+        except (JobError, ProjectError, PipeError, UserStoreError) as e:
             raise ToolError(str(e)) from e
 
     @server.tool(annotations=WRITES)
@@ -476,16 +486,14 @@ def add_mcp(
         step whose job is ``with_remote``.
         """
         job: Job = job_of(job_id)
-        user: User | None = viewer().user
-        by: str = f"mcp:{user.username}" if user else "mcp"  # not "user:": a tool's answer is no person's decision
         if job.step_type == "human" or job.status == "waiting":  # a human step, or one with `manual: true`
             raise ToolError(f'step "{job.step}" waits for a person ({job.status}): answer it on the Jobs page')
         if job.step_type == JOBS_STEP:
             raise ToolError(f'step "{job.step}" ends with its sub jobs. To end it before them, answer on the Jobs page')
         try:
-            moved: Job = jobs.report(job.id, step, outcome, text, by, user.name if user else "")
+            moved: Job = actions(viewer(), "mcp").report(job.id, step, outcome, text)
             return jobs.summary(moved) | {"outcomes": outcomes(moved, jobs.pipeline(moved))}
-        except (JobError, PipeError) as e:
+        except (JobError, PipeError, UserStoreError) as e:
             raise ToolError(str(e)) from e
 
     return server

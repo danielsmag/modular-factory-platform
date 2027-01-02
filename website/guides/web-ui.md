@@ -12,7 +12,7 @@ Sign in with the user `admin` and `MFACTORY_ADMIN_PASSWORD` from `.env`. `[auth]
 | Jobs | The list, New job, and one job: steps, files, history, live trace |
 | Trackers | GitHub issues and Jira tickets |
 
-On a job you can answer a human step, assign it, make it wait, and continue. A coding tool may not answer a step that waits for a person.
+On a job you can answer a human step, assign it, make it wait, continue, and stop it. A stopped job ends as rejected, with your reason in its history and on its issue, and cannot be started again. A coding tool may not answer a step that waits for a person.
 
 ## Setup
 

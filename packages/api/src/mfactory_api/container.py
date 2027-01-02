@@ -53,7 +53,7 @@ from mfactory_core.github import GitHubIssueFeed, HttpGitHubClient
 from mfactory_core.home import AuthSettings, GitHubSettings, load_platform_settings
 from mfactory_core.home_source import build_home_source, github_tokens
 from mfactory_core.init import DATABASE_ENV
-from mfactory_core.jobs import JobService, JobStoreState, job_store_state
+from mfactory_core.jobs import JobActions, JobService, JobStoreState, job_store_state
 from mfactory_core.projects import build_project_loader
 from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
 from mfactory_core.redact import Redactor, env_secrets
@@ -218,9 +218,11 @@ class Container(containers.DeclarativeContainer):
     jobs: Singleton[JobService] = providers.Singleton(
         JobService, source=source, state=job_store, redact=providers.Singleton(redactor_for, env=env)
     )
+    job_actions = providers.Singleton(partial, JobActions, jobs, people)
+    """Called with who asks and the way in, it gives what they may change."""
     trace_hub: Singleton[TraceHub] = providers.Singleton(trace_hub_for, env=env)
     jobs_routes: Singleton[APIRouter] = providers.Singleton(
-        jobs_router, jobs=jobs, hub=trace_hub, viewers=viewers, desks=desks
+        jobs_router, jobs=jobs, viewers=viewers, actions=job_actions, hub=trace_hub, desks=desks
     )
 
     mcp = providers.Singleton(
@@ -229,6 +231,7 @@ class Container(containers.DeclarativeContainer):
         source=source,
         connections=connections,
         jobs=jobs,
+        actions=job_actions,
         allowed_hosts=settings.provided.allowed_hosts,
         version=version,
         viewer_of=providers.Singleton(viewer_of, auth=auth, viewers=viewers),

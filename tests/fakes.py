@@ -9,6 +9,7 @@ from typing import Any
 from mfactory_core.jobs import (
     ABANDONED,
     SUB_JOBS,
+    Activity,
     Asked,
     EventKind,
     Job,
@@ -20,7 +21,9 @@ from mfactory_core.jobs import (
     RunClosedError,
     RunStatus,
     TraceEvent,
+    Via,
 )
+from mfactory_core.jobs.activity import Action
 from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
 from mfactory_core.jobs.sub_jobs import ends_wait, results
 from mfactory_core.usage import TokenUsage
@@ -391,6 +394,20 @@ class MemoryQuestionStore:
         status = "failed" if error else "answered"
         self.rows[question_id] = replace(self.rows[question_id], status=status, error=error, ended_at=ended, **kept)
         return True
+
+
+class MemoryActivityStore:
+    """An ``ActivityStore`` in a list."""
+
+    def __init__(self) -> None:
+        self._kept: list[Activity] = []
+
+    def add(self, job_id: int, username: str, via: Via, action: Action, detail: Mapping[str, Any]) -> None:
+        made = Activity(len(self._kept) + 1, job_id, datetime.now(UTC), username, via, action, dict(detail))
+        self._kept.append(made)
+
+    def of_job(self, job_id: int) -> list[Activity]:
+        return [each for each in self._kept if each.job_id == job_id]
 
 
 class MemoryUserStore:

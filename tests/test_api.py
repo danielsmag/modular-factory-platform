@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from dependency_injector import providers
-from fakes import MemoryJobStore, MemoryUserStore
+from fakes import MemoryActivityStore, MemoryJobStore, MemoryUserStore
 from fastapi.testclient import TestClient
 
 from mfactory_agents.store import AgentStoreState, Deployment
@@ -557,6 +557,44 @@ def test_a_job_that_waits_for_a_team_is_paused_and_theirs_until_it_goes_on(tmp_p
     assert ops.get("/api/v1/jobs/1").status_code == 404
     assert "done, TTL 300" in author.get("/api/v1/jobs/1/files/waiting.md").text
     assert author.post("/api/v1/jobs/1/outcome", json=answer).status_code == 200
+
+
+def test_a_person_stops_a_job_and_the_log_says_who(tmp_path: Path) -> None:
+    users = MemoryUserStore()
+    for username in ("dana", "omer"):
+        user = users.create(username, username.title(), hash_password("s3cret-pw"))
+        team = users.create_team({"dana": "web", "omer": "pay"}[username], "")
+        assert user is not None and team is not None
+        users.set_member(team.id, user.id, admin=False)
+    log = MemoryActivityStore()
+    container = Container(env={})
+    container.user_store.override(providers.Object(UserStoreState(users)))
+    container.job_store.override(providers.Object(JobStoreState(MemoryJobStore(), activity=log)))
+    container.source.override(providers.Object(TeamSource(tmp_path)))
+
+    def signed_in(username: str) -> TestClient:
+        client = TestClient(container.app(), base_url="http://127.0.0.1", headers={"X-Requested-By": "mfactory"})
+        body: dict[str, str] = {"username": username, "password": "s3cret-pw"}
+        assert client.post("/api/v1/auth/login", json=body).status_code == 200
+        return client
+
+    dana, omer = signed_in("dana"), signed_in("omer")
+    for title in ("Retry uploads", "Retry the upload"):
+        assert dana.post("/api/v1/jobs", json={"project": "shop", "title": title}).status_code == 201
+    assert dana.put("/api/v1/jobs/2/waiting", json={"job": 1}).status_code == 200
+
+    assert omer.post("/api/v1/jobs/2/stop", json={"reason": "no"}).status_code == 404
+    assert dana.post("/api/v1/jobs/2/stop", json={}).status_code == 409  # it needs a reason
+    stopped = dana.post("/api/v1/jobs/2/stop", json={"duplicate_of": 1}).json()
+    assert (stopped["status"], stopped["waiting_for"], stopped["may_stop"]) == ("rejected", "", False)
+    assert stopped["history"][-1] | {"at": ""} == {
+        "step": "intake", "outcome": "STOP", "to": "rejected", "at": "", "reason": "duplicate of MF-1",
+        "by": "user:dana", "by_name": "Dana", "skipped": False, "usage": None,
+    }
+    assert dana.post("/api/v1/jobs/2/stop", json={"reason": "again"}).status_code == 409
+    assert [(a.username, a.via, a.action) for a in log.of_job(2)] == [
+        ("dana", "page", "create"), ("dana", "page", "wait"), ("dana", "page", "stop"),
+    ]
 
 
 def test_a_job_that_waits_for_another_job_goes_on_when_that_one_is_done(tmp_path: Path) -> None:

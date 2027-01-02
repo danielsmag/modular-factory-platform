@@ -15,6 +15,7 @@ The API and the worker both call these functions and save what they return, so b
   no worker claims it, and the person ends it with one of the step's own outcomes.
 - A pull request closed without merging ends the job (``pr_closed``): by the step's ``REJECT`` edge when it has
   one, else as ``rejected``.
+- A person may stop a job (``stop``): it is ``rejected`` at once, whatever edges its step has.
 """
 
 from dataclasses import replace
@@ -24,6 +25,7 @@ from typing import Final
 from mfactory_core.jobs.model import (
     END_STEP_TYPE,
     JOBS_STEP,
+    STOP,
     HistoryEntry,
     IssueRef,
     Job,
@@ -171,6 +173,20 @@ def pr_closed(job: Job, pipeline: Pipeline, *, reason: str, by: str | None = Non
     if "REJECT" in pipeline.steps[job.step].on:
         return move(job, pipeline, "REJECT", reason=reason, by=by, at=when)
     entry = HistoryEntry(step=job.step, outcome="REJECT", to="rejected", at=when, reason=reason, by=by)
+    return _enter(replace(job, history=(*job.history, entry)), pipeline, "rejected", when)
+
+
+def stop(
+    job: Job, pipeline: Pipeline, *, reason: str, by: str | None = None, by_name: str = "", at: datetime | None = None
+) -> Job:
+    """The job ended by a person, as ``rejected``, at whatever step it is in.
+
+    Raises OutcomeError when it has finished.
+    """
+    if not job.open:
+        raise OutcomeError(f"job {job.key} has finished ({job.status})")
+    when: datetime = at or datetime.now(UTC)
+    entry = HistoryEntry(step=job.step, outcome=STOP, to="rejected", at=when, reason=reason, by=by, by_name=by_name)
     return _enter(replace(job, history=(*job.history, entry)), pipeline, "rejected", when)
 
 
