@@ -61,6 +61,8 @@ it costs.
   with AWS credentials, with a session for each run
 - [0034-sandbox-egress.md](0034-sandbox-egress.md): the sandbox reaches only the package registries and the hosts a home
   adds, through a proxy
+- [0035-people-stop-jobs.md](0035-people-stop-jobs.md): a person can stop a job at any step, and every change a person
+  makes to a job is logged
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

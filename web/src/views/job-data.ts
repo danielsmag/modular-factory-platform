@@ -131,6 +131,8 @@ export type JobDetail = Job & {
   sub_jobs: SubJob[];
   /** Whether this user may answer the job's step. */
   may_answer: boolean;
+  /** Whether this user may stop the job. False once it has finished. */
+  may_stop: boolean;
   /** What the approval of the step opens. Empty at any other step. */
   proposed: Proposed[];
   /** Whether this user may let agents do this sub job, in place of the person it waits for. */
@@ -208,6 +210,8 @@ export const drafts = {
   wait: { jobId: 0, open: false, to: "", reason: "", note: "" },
   /** The "Add sub job" form of a job, which `open` shows. */
   sub: { jobId: 0, open: false, title: "", text: "", to: "", pipe: "" },
+  /** The "Stop" form of a job, which `open` shows. */
+  stop: { jobId: 0, open: false, reason: "" },
 };
 
 // ---- the writes ----
@@ -306,6 +310,10 @@ export const runPipe = (id: number, pipe: string): Promise<boolean> =>
 /** End the job's wait, with a note for its later steps. */
 export const resume = (id: number, text: string): Promise<boolean> =>
   send(`wait:${id}`, "POST", `${API}/jobs/${id}/continue`, { text });
+
+/** End the job as rejected, whatever its step. */
+export const stop = (id: number, reason: string): Promise<boolean> =>
+  send(`stop:${id}`, "POST", `${API}/jobs/${id}/stop`, { reason });
 
 /** Put exactly these users on the desk by name. */
 export const setDeskUsers = ({ id, name, projects, teams }: Desk, users: string[]): Promise<boolean> =>

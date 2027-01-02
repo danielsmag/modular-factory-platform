@@ -272,6 +272,50 @@ function subJobForm(job: JobDetail, redraw: () => void): HTMLElement | null {
       } })));
 }
 
+function stopDraft(job: JobDetail): typeof data.drafts.stop {
+  const draft = data.drafts.stop;
+  if (draft.jobId !== job.id) Object.assign(draft, { jobId: job.id, open: false, reason: "" });
+  return draft;
+}
+
+function stopButton(job: JobDetail, redraw: () => void): HTMLElement | null {
+  if (!job.may_stop) return null;
+  const draft = stopDraft(job);
+  return el("button", { type: "button", class: "btn", "aria-expanded": String(draft.open), "data-focus": "job-stop", text: "Stop…", onclick: () => {
+    draft.open = !draft.open;
+    redraw();
+  } });
+}
+
+/** The form that ends the job. A reason is asked for: the history keeps it, and the job's issue is told. */
+function stopForm(job: JobDetail, redraw: () => void): HTMLElement | null {
+  const draft = stopDraft(job);
+  if (!draft.open || !job.may_stop) return null;
+  const sending = data.pendingOf(`stop:${job.id}`)?.state === "sending";
+  const ready = (): boolean => !sending && draft.reason.trim() !== "";
+  const send = el("button", { type: "button", class: "btn danger", disabled: !ready(), "data-focus": "job-stop-send", text: "Stop job", onclick: async () => {
+    if (await data.stop(job.id, draft.reason.trim())) Object.assign(draft, { open: false, reason: "" });
+    redraw();
+  } });
+  const left = job.sub_jobs.some((s) => s.status === "running" || s.status === "waiting") ? " Its open sub jobs go on." : "";
+  return el("div", { class: "panel conn-form" },
+    el("h3", { text: "Stop job" }),
+    el("p", { class: "sub", text: `The job ends as rejected and cannot be started again.${job.pr ? " Its pull request stays open." : ""}${left}` }),
+    el("div", { class: "conn-grid" },
+      field("Why", el("input", {
+        type: "text", value: draft.reason, maxlength: 500, "data-focus": "job-stop-reason", placeholder: "Duplicate of MF-57",
+        oninput: (ev: Event) => {
+          draft.reason = (ev.target as HTMLInputElement).value;
+          send.disabled = !ready();
+        },
+      }), job.issue ? "Also written on the job's issue." : "")),
+    el("div", { class: "conn-actions" }, send,
+      el("button", { type: "button", class: "btn", text: "Cancel", onclick: () => {
+        draft.open = false;
+        redraw();
+      } })));
+}
+
 /** The job's sub jobs and how each stands. */
 function subJobsPanel(job: JobDetail): HTMLElement | null {
   if (!job.sub_jobs.length) return null;
@@ -363,6 +407,7 @@ export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, 
           assigneeSelect(job),
           waitButton(job, redraw),
           subJobButton(job, redraw),
+          stopButton(job, redraw),
           filesSidebarOpen() ? null : el("button", { type: "button", class: "btn", "data-focus": "files-open", text: "Files", onclick: () => {
             setFilesSidebarOpen(true);
             redraw();
@@ -372,9 +417,11 @@ export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, 
       failure(`assign:${job.id}`, "The job was not assigned"),
       failure(`wait:${job.id}`, "The job's wait was not changed"),
       failure(`sub:${job.id}`, "The sub job was not opened"),
+      failure(`stop:${job.id}`, "The job was not stopped"),
       blockedBanner(job),
       waitForm(job, redraw),
       subJobForm(job, redraw),
+      stopForm(job, redraw),
       job.note ? el("div", { class: "notice", role: "status" }, job.with_remote ? null : el("strong", { text: job.status === "running" ? "Not moving: " : "Note: " }), job.with_remote ? job.note[0].toUpperCase() + job.note.slice(1) : job.note) : null,
       job.issue_note ? el("div", { class: "notice", role: "status" }, el("strong", { text: "Ticket not moved: " }), job.issue_note) : null,
       waitingBanner(job),

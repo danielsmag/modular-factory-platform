@@ -1,5 +1,7 @@
 """Jobs: one run of a pipe. The engine decides where a job goes; the store keeps it in PostgreSQL."""
 
+from mfactory_core.jobs.actions import JobActions
+from mfactory_core.jobs.activity import Activity, ActivityError, ActivityStore, PostgresActivityStore, Via
 from mfactory_core.jobs.engine import (
     MERGED_BY_HAND,
     WORKER_STEP_TYPES,
@@ -9,6 +11,7 @@ from mfactory_core.jobs.engine import (
     outcomes,
     pr_closed,
     start,
+    stop,
 )
 from mfactory_core.jobs.inputs import fenced, input_text, latest_files
 from mfactory_core.jobs.model import (
@@ -22,6 +25,7 @@ from mfactory_core.jobs.model import (
     JobConflictError,
     JobError,
     JobFile,
+    JobNotAllowedError,
     JobNotFoundError,
     JobPausedError,
     JobStatus,
@@ -62,6 +66,9 @@ from mfactory_core.jobs.trace import (
 
 __all__ = [
     "ABANDONED",
+    "Activity",
+    "ActivityError",
+    "ActivityStore",
     "CHANNEL",
     "EventKind",
     "MAX_EVENTS",
@@ -78,9 +85,11 @@ __all__ = [
     "IssueRef",
     "IssueSource",
     "Job",
+    "JobActions",
     "JobConflictError",
     "JobError",
     "JobFile",
+    "JobNotAllowedError",
     "JobNotFoundError",
     "JobPausedError",
     "JobService",
@@ -90,6 +99,7 @@ __all__ = [
     "JobStoreState",
     "OutcomeError",
     "Outgoing",
+    "PostgresActivityStore",
     "PostgresJobStore",
     "REMOTE_MODEL",
     "PostgresQuestionStore",
@@ -105,6 +115,7 @@ __all__ = [
     "TraceError",
     "TraceEvent",
     "TraceStore",
+    "Via",
     "by_a_person",
     "clip",
     "escalate",
@@ -117,5 +128,6 @@ __all__ = [
     "outcomes",
     "pr_closed",
     "start",
+    "stop",
     "waited_job",
 ]

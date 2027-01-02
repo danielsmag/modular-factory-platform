@@ -63,6 +63,10 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
   events, which are changed in place while they are live. Every write moves the event's `rev` and sends a `NOTIFY`.
 - `questions.py` keeps what people ask an agent about a run, and its answers (`mfactory_job_questions`): at most 50 a
   job, and one open question a conversation. `JobService.ask` checks and keeps one, and a worker answers it.
+- `actions.py` (`JobActions`) is every change a person may make to a job, for the page's routes and the MCP tools: it
+  checks who may and logs the change. `activity.py` keeps that log (`mfactory_job_activity`). The worker and the
+  scheduler act for nobody and call `JobService`.
+- `JobService.stop` ends a job as `rejected` at any step ([ADR 0035](../../docs/adr/0035-people-stop-jobs.md)).
 - A job keeps the pipe declaration it started with; `pipes.resolve.pipeline_from_declaration` builds it
   again.
 - `inputs.input_text` is what an agent at a step is given: the job's text and the earlier steps' files. A job

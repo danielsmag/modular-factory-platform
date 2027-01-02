@@ -32,6 +32,7 @@ from psycopg.types.json import Json, Jsonb
 from mfactory_core.db import DatabaseSchema
 from mfactory_core.errors import DatabaseError
 from mfactory_core.init import DATABASE_ENV
+from mfactory_core.jobs.activity import ActivityStore, PostgresActivityStore
 from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
 from mfactory_core.jobs.model import (
     OPEN_STATUSES,
@@ -250,13 +251,20 @@ class JobStoreState:
     """What the agents did in each step. Set with the store: both live in the same database."""
     questions: QuestionStore | None = None
     """What people asked the agents about their runs. Set with the store, too."""
+    activity: ActivityStore | None = None
+    """The log of what people did to the jobs. Set with the store, too."""
 
 
 def job_store_state(env: Mapping[str, str]) -> JobStoreState:
     url: str | None = env.get(DATABASE_ENV)
     if not url:
         return JobStoreState(None, f"jobs need the platform database: set {DATABASE_ENV}")
-    return JobStoreState(PostgresJobStore(url), traces=PostgresTraceStore(url), questions=PostgresQuestionStore(url))
+    return JobStoreState(
+        PostgresJobStore(url),
+        traces=PostgresTraceStore(url),
+        questions=PostgresQuestionStore(url),
+        activity=PostgresActivityStore(url),
+    )
 
 
 def history_to_json(history: Sequence[HistoryEntry]) -> list[dict[str, Any]]:

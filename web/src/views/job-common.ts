@@ -111,7 +111,7 @@ export function byText(entry: HistoryEntry): string {
   return entry.outcome === "ANSWER" ? `answered on ${where} by ${who}` : `${who} on ${where}`;
 }
 
-/** Who an approval or rejection came from: their name, else what their tracker calls them. */
+/** Who an approval, a rejection or a stop came from: their name, else what their tracker calls them. */
 export function deciderName(by: string, byName: string): string {
   const [, kind, id] = /^(user|github|jira):(.+)$/.exec(by) ?? [];
   return byName || (kind === "github" ? `@${id}` : id ?? by);
@@ -120,6 +120,7 @@ export function deciderName(by: string, byName: string): string {
 const DECIDED: Record<string, { text: string; cls: string }> = {
   APPROVE: { text: "Approved", cls: "good-text" },
   REJECT: { text: "Rejected", cls: "bad-text" },
+  STOP: { text: "Stopped", cls: "bad-text" },
 };
 
 /** "Approved by Dana", colored by which it was. Null for any other outcome, or when no person gave it. */

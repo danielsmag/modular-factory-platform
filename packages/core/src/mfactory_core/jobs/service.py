@@ -1,8 +1,9 @@
-"""What the API's routes and the MCP tools both do with jobs: create one, read one, report a step's outcome.
+"""What every way in does with jobs: create one, read one, report a step's outcome, stop one.
 
 It joins the dashboard source (which gives a new job its pipe), the job store, and the engine, so a route and a tool
 cannot drift apart. It raises the jobs package's errors and the dashboard's; the caller turns them into a status code
-or a tool error. The ``dict`` shapes are what ``/api/v1/jobs`` answers and what the MCP tools return.
+or a tool error. It does not know who asks: what a person changes goes through ``JobActions`` (``actions.py``). The
+``dict`` shapes are what ``/api/v1/jobs`` answers and what the MCP tools return.
 """
 
 from collections.abc import Collection, Sequence
@@ -11,7 +12,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from mfactory_core.dashboard import DashboardSource
-from mfactory_core.jobs.engine import by_a_person, move, outcomes, pr_closed, start
+from mfactory_core.jobs.activity import ActivityStore
+from mfactory_core.jobs.engine import by_a_person, move, outcomes, pr_closed, start, stop
 from mfactory_core.jobs.inputs import input_text, latest_files, without_proposal
 from mfactory_core.jobs.model import (
     JOBS_STEP,
@@ -59,6 +61,11 @@ class JobService:
         if self._state.store is None:
             raise JobStoreError(self.error or "the database is not set up")
         return self._state.store
+
+    @property
+    def activity(self) -> ActivityStore | None:
+        """The log of what people did to the jobs. None when there is no database."""
+        return self._state.activity
 
     def create(self, project: str, pipe: str | None, title: str, text: str) -> Job:
         """A job on the project's pipe as it is now. Raises ProjectNotFoundError, ProjectError, PipeNotFoundError."""
@@ -403,6 +410,17 @@ class JobService:
         if step != job.step:
             raise JobConflictError(f"job {job_key(job_id)} has moved on: it is at {job.step} now")
         return self.store.save(pr_closed(job, self.pipeline(job), reason=reason, by=by))
+
+    def stop(self, job_id: int, reason: str, by: str | None = None, by_name: str = "") -> Job:
+        """End the job as ``rejected``, also while it waits for someone. An agent at work on it finishes its step, and
+        the result is dropped. Its sub jobs go on, and so does its pull request. Who may ask is the caller's to check.
+
+        Raises JobNotFoundError, JobError (no reason), OutcomeError (it has finished) and JobConflictError.
+        """
+        job: Job = self.get(job_id)
+        if not reason.strip():
+            raise JobError("say why the job is stopped")
+        return self.store.save(stop(job, self.pipeline(job), reason=reason.strip(), by=by, by_name=by_name))
 
     def input_for(self, job: Job) -> str:
         """What an agent at the job's step is given: the request, then what the earlier steps wrote."""

@@ -55,8 +55,10 @@ def waited_job(holder: str) -> int | None:
 
 
 OPEN_STATUSES: Final[frozenset[str]] = frozenset({"running", "waiting"})
-DECISIONS: Final[tuple[str, ...]] = ("APPROVE", "REJECT")
-"""The outcomes by which a person approves or turns down what a job made."""
+STOP: Final = "STOP"
+"""The outcome in the history of a job a person stopped. No step takes it: ``engine.stop`` writes it."""
+DECISIONS: Final[tuple[str, ...]] = ("APPROVE", "REJECT", STOP)
+"""The outcomes by which a person approves or turns down what a job made, or stops the job."""
 _PEOPLE: Final[tuple[str, ...]] = ("user:", "github:", "jira:")
 """What ``HistoryEntry.by`` starts with when the platform knows a person moved the job."""
 END_STEP_TYPE: Final = "end"
@@ -69,6 +71,10 @@ class JobError(FactoryError):
 
 class JobNotFoundError(JobError):
     """No job has the id asked for."""
+
+
+class JobNotAllowedError(JobError):
+    """Who asks sees the job, but may not change it so."""
 
 
 class OutcomeError(JobError):
@@ -104,7 +110,7 @@ class HistoryEntry:
 
     @property
     def is_decision(self) -> bool:
-        """A person approved or rejected."""
+        """A person approved, rejected or stopped the job."""
         return self.outcome in DECISIONS and (self.by or "").startswith(_PEOPLE)
 
 

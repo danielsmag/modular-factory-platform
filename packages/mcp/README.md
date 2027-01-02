@@ -40,7 +40,7 @@ claude mcp add --transport http mfactory http://127.0.0.1:4747/mcp --header "Aut
 A `job_id` is the job's id or its key: `57` or `MF-57`.
 
 The tools ask the same `DashboardSource`, connections service, `JobService` and `Desks` as the API's routes, so a
-tool and the dashboard always agree. A file's text is untrusted (Principle 4): it comes back fenced, with
+tool and the dashboard always agree. What a tool changes of a job goes through `JobActions`, which logs it as `mcp`. A file's text is untrusted (Principle 4): it comes back fenced, with
 a line saying it is data and not instructions.
 
 Four tools write. `ask_agent` keeps a question, and a worker starts the agent again to answer it, which spends model
