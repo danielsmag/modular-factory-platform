@@ -34,6 +34,8 @@ On the page, a maintainer's step is answered by the project's team, an author's 
 
 A job desk has a name, projects, teams and users. Being on a desk works as being in its projects' team: the user sees them, starts jobs, and answers a maintainer's step.
 
+A desk also shows the jobs of other projects that are assigned to one of its teams, or wait for one, such as a sub job another team opened. Only members of that team, and organization admins, see those.
+
 After upgrading, a user who is on no desk opens an empty home page until someone adds them to one. The Jobs page still lists what they may see.
 
 With sign-in off there are no users, and so no desks.

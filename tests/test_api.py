@@ -695,6 +695,8 @@ def test_a_job_waits_for_its_sub_jobs_and_gets_what_they_wrote(tmp_path: Path) -
     users = MemoryUserStore()
     dana = users.create("dana", "Dana", hash_password("s3cret-pw"))
     omer = users.create("omer", "Omer", hash_password("s3cret-pw"))
+    users.create("noa", "Noa", hash_password("s3cret-pw"))
+    users.create("admin", "Administrator", hash_password("s3cret-pw"), org_admin=True)
     web = users.create_team("web", "Web")
     devops = users.create_team("devops", "DevOps")
     assert dana is not None and omer is not None and web is not None and devops is not None
@@ -712,13 +714,19 @@ def test_a_job_waits_for_its_sub_jobs_and_gets_what_they_wrote(tmp_path: Path) -
         assert client.post("/api/v1/auth/login", json=body).status_code == 200
         return client
 
-    author, ops = signed_in("dana"), signed_in("omer")
+    author, ops, guest = signed_in("dana"), signed_in("omer"), signed_in("noa")
+    desk = {"name": "DevOps", "projects": ["bank"], "teams": ["devops"], "users": ["noa"]}
+    on_desk: str = f"/api/v1/jobs?desk={signed_in('admin').post('/api/v1/desks', json=desk).json()['id']}"
     request: dict[str, str] = {"project": "shop", "title": "New checkout", "text": "Take cards"}
     assert author.post("/api/v1/jobs", json=request).status_code == 201
     for title, team in (("DNS", "devops"), ("Security review", "ciso")):
         opened = author.post("/api/v1/jobs/1/sub-jobs", json={"title": title, "team": team})
         assert opened.status_code == 201
     assert (opened.json()["waiting_for"], opened.json()["waiting_name"]) == ("jobs:", "MF-2 DNS, MF-3 Security review")
+
+    # The team finds its sub job on its desk, though the project is not there. A guest of the desk does not.
+    assert [j["id"] for j in ops.get(on_desk).json()["jobs"]] == [2]
+    assert guest.get(on_desk).json()["jobs"] == []
 
     # The team sees its sub job and the request it is for, not the parent; and a sub job opens none.
     mine = ops.get("/api/v1/jobs/2").json()

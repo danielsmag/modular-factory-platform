@@ -1,6 +1,7 @@
 // Job desk, the home page: jobs as cards on a board, in a column by their status or by their step.
 //
-// A desk is some projects a user is on (see desks.ts); the organization's admin also has "All jobs", and everyone
+// A desk is some projects a user is on (see desks.ts), and it also shows the jobs other projects gave to its teams, to
+// who is in them; the organization's admin also has "All jobs", and everyone
 // signed in has "Assigned to me", which is their jobs from every desk. The address says which is open
 // (#/overview/<id>, /all or /mine), and the browser remembers the last one. Who manages a desk adds and removes its
 // users here.
@@ -563,8 +564,8 @@ export function jobDesk(options: Options): HTMLElement[] {
     return page(note("You are on no job desk yet. An admin adds you to one. Everything you may see is on the ",
       el("a", { href: "#/jobs", text: "Jobs page" }), "."));
   }
-  if (chosen.desk && !chosen.desk.projects.length) {
-    return page(note("This desk has no projects yet. ", el("a", { href: "#/config/desks", text: "Job desks" }), "."));
+  if (chosen.desk && !chosen.desk.projects.length && !chosen.desk.teams.length) {
+    return page(note("This desk has no projects or teams yet. ", el("a", { href: "#/config/desks", text: "Job desks" }), "."));
   }
   if (slot.state === "loading") return page(note("Loading…"));
   if (slot.state === "failed") return page(el("p", { class: "error", text: `Could not load jobs: ${slot.message}` }));
