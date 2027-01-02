@@ -1,0 +1,47 @@
+# Web UI
+
+The page and the API share one port, `http://127.0.0.1:4747` by default.
+
+Sign in with the user `admin` and `MFACTORY_ADMIN_PASSWORD` from `.env`. `[auth] login = false` turns sign-in off.
+
+## Work
+
+| Page | What it is |
+| --- | --- |
+| Job desk | Jobs that need a person. Organization admins see every job they may see; others open the desks they are on |
+| Jobs | The list, New job, and one job: steps, files, history, live trace |
+| Trackers | GitHub issues and Jira tickets |
+
+On a job you can answer a human step, assign it, make it wait, and continue. A coding tool may not answer a step that waits for a person.
+
+## Setup
+
+| Page | What it is |
+| --- | --- |
+| Projects | Followed repositories, pipes, problems |
+| Pipelines | A project's pipes and files |
+| Agents | Defaults and drafts, status, prompt, tools |
+| Evals | Eval runs posted by the CLI |
+| Policies | The home's policies and what looks wrong |
+| Planner | Findings from the followed repositories |
+
+## Settings
+
+| Page | Who |
+| --- | --- |
+| Connections | Everyone reads; the organization admin changes them |
+| Users | Organization admin |
+| Teams | Signed-in users |
+| Job desks | Signed-in users; admins manage |
+| Account | Profile, password, API tokens |
+
+A token starts with `mfp_`, is shown once, and is what scripts and MCP clients send as `Authorization: Bearer`. A token cannot make or remove tokens.
+
+## Docs
+
+The **Docs** button in the top bar opens this site.
+
+## Next
+
+- [People, teams, desks](/guides/people-teams-desks)
+- [API](/reference/api)
