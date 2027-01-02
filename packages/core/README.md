@@ -67,6 +67,8 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
   planner: it checks who may and logs the change. `need` says what a job needs of one person, for the home page's alerts. `activity.py` keeps that log (`mfactory_job_activity`). The worker and the
   scheduler act for nobody and call `JobService`.
 - `JobService.stop` ends a job as `rejected` at any step ([ADR 0035](../../docs/adr/0035-people-stop-jobs.md)).
+- A job has a `priority` (`urgent`, `high`, `normal`, `low`): `JobStore.claim` gives a worker the most urgent job first,
+  and a sub job starts with its parent's ([ADR 0043](../../docs/adr/0043-job-priority.md)).
 - A job keeps the pipe declaration it started with; `pipes.resolve.pipeline_from_declaration` builds it
   again.
 - `inputs.input_text` is what an agent at a step is given: the job's text and the earlier steps' files. A job

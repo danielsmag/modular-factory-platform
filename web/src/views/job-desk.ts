@@ -9,6 +9,8 @@
 // By step, the columns are the steps of the pipes in view, merged by name, then Done and Stopped. Any column can be
 // reduced to a strip and expanded again; until the reader chooses, only a step with no jobs is a strip.
 //
+// In a column of open jobs the most urgent are on top, and of those the newest.
+//
 // Nothing is dragged: a worker or a person's answer moves a job, and the card moves at the next refresh. A dot says
 // what a job is doing, and only the dot of a job a worker holds right now blinks.
 //
@@ -20,7 +22,7 @@ import { ago, inTimeRange, plural, stamp, TIME_RANGES, when } from "../lib/forma
 import type { User } from "../lib/session";
 import { searchIcon } from "../lib/table-box";
 import { alertLines } from "./alerts";
-import { decisionLine, displayStatus, failure, issueLink, issueText, jobLabel, prLink, stopped } from "./job-common";
+import { decisionLine, displayStatus, failure, issueLink, issueText, jobLabel, PRIORITY_NAME, priorityChip, prLink, stopped, urgency } from "./job-common";
 import * as data from "./job-data";
 import type { Job } from "./job-data";
 import type { Desk, DeskListing } from "./desks";
@@ -137,7 +139,7 @@ function columnsFor(view: View, jobs: Job[], pipes: Record<string, string[]>): C
 }
 
 // ---- what the reader chose ----
-const top = { query: "", team: "", project: "", pipe: "", tracker: "", assignee: "", time: TIME_RANGES.some((r) => r.value === stored(TIME_KEY)) ? stored(TIME_KEY) : "" };
+const top = { query: "", team: "", priority: "", project: "", pipe: "", tracker: "", assignee: "", time: TIME_RANGES.some((r) => r.value === stored(TIME_KEY)) ? stored(TIME_KEY) : "" };
 /** The desk whose users are shown, by its key. */
 let peopleOf = "";
 /** Per column, what is ticked in each group of its menu. */
@@ -247,6 +249,7 @@ function card(job: Job, inStep: boolean): HTMLElement {
   },
     el("div", { class: "desk-card-top" },
       el("span", { text: `${jobLabel(job)} · ${job.project}` }),
+      priorityChip(job),
       el("span", { class: "desk-when", title: `${when(job.created_at)} · ${ago(job.created_at)}`, text: stamp(job.created_at) })),
     el("a", { class: "desk-card-title", href, "data-focus": `desk:job:${job.id}`, text: job.title }),
     el("div", { class: "desk-state" }, dot(DOT[now]), `${now}${step}`),
@@ -310,7 +313,8 @@ function columnNode(column: Column, jobs: Job[], size: Size, itself: Size, reren
       const picked = chosen(column.id, group.label);
       return !picked.size || picked.has(group.of(job));
     }))
-    .sort((a, b) => at(b) - at(a));
+    // What is finished has nothing left to hurry.
+    .sort((a, b) => (column.finished ? 0 : urgency(a) - urgency(b)) || at(b) - at(a));
   const rows = column.finished && !more.has(column.id) ? shown.slice(0, PAGE) : shown;
   const picked = ticks(column.id);
   const count = picked.length ? `${shown.length} of ${mine.length}` : String(mine.length);
@@ -406,15 +410,18 @@ function viewSwitch(rerender: () => void): HTMLElement {
 }
 
 function clearFilters(): void {
-  Object.assign(top, { query: "", team: "", project: "", pipe: "", tracker: "", assignee: "", time: "" });
+  Object.assign(top, { query: "", team: "", priority: "", project: "", pipe: "", tracker: "", assignee: "", time: "" });
   store(TIME_KEY, "");
   ticked.clear();
 }
 
 const trackerOf = (job: Job): string => job.issue?.source ?? "manual";
 
+const LEVELS = Object.values(PRIORITY_NAME);
+
 const PICKS = [
   { key: "team", label: "Team", all: "all teams", of: (job: Job) => job.team },
+  { key: "priority", label: "Priority", all: "any priority", of: (job: Job) => PRIORITY_NAME[job.priority] },
   { key: "project", label: "Project", all: "all projects", of: (job: Job) => job.project },
   { key: "pipe", label: "Pipe", all: "all pipes", of: (job: Job) => job.pipe },
   { key: "tracker", label: "Tracker", all: "all trackers", of: trackerOf },
@@ -467,6 +474,7 @@ function toolbar(jobs: Job[], columns: Column[], me: string | null, rerender: ()
     me === null ? null : assigneePick(jobs, me, rerender),
     PICKS.map((pick) => {
       const values = [...new Set([...jobs.map(pick.of), ...(top[pick.key] ? [top[pick.key]] : [])])].filter(Boolean).sort();
+      if (pick.key === "priority") values.sort((a, b) => LEVELS.indexOf(a) - LEVELS.indexOf(b));
       // A team is worth picking when it sets some jobs apart, even with one team: the others have none.
       const apart = values.length > 1 || (pick.key === "team" && values.length === 1 && jobs.some((job) => !job.team));
       if (!apart && !top[pick.key]) return null;

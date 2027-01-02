@@ -77,6 +77,8 @@ it costs.
   policy can be tried with `mode: log` in its file
 - [0042-desks-show-their-teams-jobs.md](0042-desks-show-their-teams-jobs.md): a desk also shows the jobs of other projects
   that are with one of its teams, to who is in that team
+- [0043-job-priority.md](0043-job-priority.md): a job is urgent, high, normal or low; workers take the most urgent first,
+  and a sub job starts with its parent's
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

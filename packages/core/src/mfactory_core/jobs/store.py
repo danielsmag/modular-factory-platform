@@ -36,6 +36,7 @@ from mfactory_core.jobs.activity import ActivityStore, PostgresActivityStore
 from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
 from mfactory_core.jobs.model import (
     OPEN_STATUSES,
+    PRIORITIES,
     SUB_JOBS,
     Asked,
     HistoryEntry,
@@ -46,6 +47,7 @@ from mfactory_core.jobs.model import (
     JobError,
     JobFile,
     Outgoing,
+    Priority,
     job_holder,
     job_key,
     waited_job,
@@ -64,7 +66,7 @@ _COLUMNS: Final = (
     "taken, history, attempts, note, version, finished_at, number, issue_source, issue_key, issue_url, "
     "issue_author, issue_author_name, branch, head_sha, pr_number, pr_url, issue_note, assignee, "
     "waiting_for, waiting_reason, waiting_by, waiting_since, parent_id, holds_parent, parent_version, "
-    "private_text, COALESCE(claimed_until >= now(), false)"
+    "priority, private_text, COALESCE(claimed_until >= now(), false)"
 )
 _NOT_WAITING: Final = "waiting_for = '', waiting_reason = '', waiting_by = '', waiting_since = NULL"
 _LIMIT: Final = 500
@@ -131,6 +133,10 @@ class JobStore(Protocol):
 
     def assign(self, job_id: int, holder: str) -> None:
         """Assign the job to the user or team, or with "" to nobody. Not a move: ``version`` and any claim stay."""
+        ...
+
+    def prioritize(self, job_id: int, priority: Priority) -> None:
+        """Say how urgent the job is. Not a move, as ``assign`` is not."""
         ...
 
     def wait(self, job_id: int, holder: str, reason: str, by: str, at: datetime) -> None:
@@ -313,7 +319,7 @@ def _job(row: Sequence[Any]) -> Job:
     number, source, key, url, author, author_name = values[17:23]
     branch, head_sha, pr_number, pr_url, note, assignee = values[23:29]
     waiting_for, waiting_reason, waiting_by, waiting_since = values[29:33]
-    parent_id, holds_parent, parent_version, private_text, working = values[33:]
+    parent_id, holds_parent, parent_version, priority, private_text, working = values[33:]
     issue: IssueRef | None = None if key is None else IssueRef(key, url, author, source, author_name)
     return Job(
         *values[:17],
@@ -332,6 +338,7 @@ def _job(row: Sequence[Any]) -> Job:
         parent_id=parent_id,
         holds_parent=holds_parent,
         parent_version=parent_version,
+        priority=priority,
         private_text=private_text,
         working=working,
     )
@@ -445,9 +452,9 @@ class PostgresJobStore:
                 f"""INSERT INTO {JOBS_TABLE} (project, pipe, pipe_digest, pipe_declaration, title, text, status,
                 step, step_type, created_at, taken, history, attempts, note, version, finished_at, number,
                 issue_source, issue_key, issue_number, issue_url, issue_author, issue_author_name,
-                assignee, parent_id, holds_parent, parent_version, private_text)
+                assignee, parent_id, holds_parent, parent_version, priority, private_text)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s,
                 COALESCE((SELECT private_text FROM {JOBS_TABLE} WHERE id = %s), false))
                 RETURNING id""",
                 (
@@ -477,6 +484,7 @@ class PostgresJobStore:
                     job.parent_id,
                     job.holds_parent,
                     job.parent_version,
+                    job.priority,
                     job.parent_id,  # a sub job is given what its parent's agents wrote
                 ),
             ).fetchone()
@@ -538,6 +546,10 @@ class PostgresJobStore:
     def assign(self, job_id: int, holder: str) -> None:
         with self._db() as db:
             db.execute(f"UPDATE {JOBS_TABLE} SET assignee = %s WHERE id = %s", (holder, job_id))
+
+    def prioritize(self, job_id: int, priority: Priority) -> None:
+        with self._db() as db:
+            db.execute(f"UPDATE {JOBS_TABLE} SET priority = %s WHERE id = %s", (priority, job_id))
 
     def wait(self, job_id: int, holder: str, reason: str, by: str, at: datetime) -> None:
         with self._db() as db:
@@ -681,9 +693,9 @@ class PostgresJobStore:
                 WHERE id = (SELECT id FROM {JOBS_TABLE}
                     WHERE status = 'running' AND step_type = ANY(%s) AND run_after <= now() AND waiting_for = ''
                     AND (claimed_until IS NULL OR claimed_until < now())
-                    ORDER BY run_after, id FOR UPDATE SKIP LOCKED LIMIT 1)
+                    ORDER BY array_position(%s::text[], priority), run_after, id FOR UPDATE SKIP LOCKED LIMIT 1)
                 RETURNING {_COLUMNS}""",
-                (worker, lease_seconds, list(step_types)),
+                (worker, lease_seconds, list(step_types), list(PRIORITIES)),
             ).fetchone()
         return None if row is None else _job(row)
 

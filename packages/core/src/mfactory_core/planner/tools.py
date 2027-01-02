@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from mfactory_core.errors import FactoryError
-from mfactory_core.jobs import Job, JobActions, JobService
+from mfactory_core.jobs import Job, JobActions, JobService, Priority
 from mfactory_core.planner.findings import FindingKind, Findings
 from mfactory_core.planner.messages import PlannerError
 from mfactory_core.planner.tasks import WEEKDAYS, Every, Schedule, SeenTask, Tasks, task_row
@@ -49,6 +49,7 @@ SCAN_READ_TOOLS: Final = ("job_status", "read_job_file")
 CHANGE_TOOLS: Final = (
     "create_job",
     "assign_job",
+    "set_priority",
     "make_job_wait",
     "continue_job",
     "open_sub_job",
@@ -194,6 +195,13 @@ class PlannerTools:
         with self._change("assign_job", _of(job)):
             return self._jobs.summary(self._actions.assign(job.id, username, team))
 
+    def set_priority(self, job_id: int | str, priority: Priority) -> dict[str, Any]:
+        """Say how urgent a job is: ``urgent``, ``high``, ``normal`` or ``low``. Workers take the most urgent job first,
+        and people see it first. Its sub jobs keep theirs."""
+        job: Job = self._reads.job(job_id)
+        with self._change("set_priority", _of(job)):
+            return self._jobs.summary(self._actions.prioritize(job.id, priority))
+
     def make_job_wait(
         self,
         job_id: int | str,
@@ -226,7 +234,8 @@ class PlannerTools:
         team: str = "",
     ) -> dict[str, Any]:
         """Open a job that ``job_id`` then waits for, in the same project. Gives the new job. Without a ``pipe`` a
-        person answers it once and no agent runs; ``username`` or ``team`` is who. With a ``pipe`` its agents do it."""
+        person answers it once and no agent runs; ``username`` or ``team`` is who. With a ``pipe`` its agents do it. It
+        starts with the priority of ``job_id``."""
         job: Job = self._reads.job(job_id)
         with self._change("open_sub_job", Target(job.project, pipe or job.pipe, job.assignee)):
             return self._jobs.summary(self._actions.open_sub_job(job.id, pipe, title, text, username, team))

@@ -8,6 +8,7 @@ from typing import Any
 
 from mfactory_core.jobs import (
     ABANDONED,
+    PRIORITIES,
     SUB_JOBS,
     Activity,
     Asked,
@@ -16,6 +17,7 @@ from mfactory_core.jobs import (
     JobConflictError,
     JobFile,
     Outgoing,
+    Priority,
     Question,
     Run,
     RunClosedError,
@@ -109,6 +111,9 @@ class MemoryJobStore:
     def assign(self, job_id: int, holder: str) -> None:
         self.rows[job_id] = replace(self.rows[job_id], assignee=holder)
 
+    def prioritize(self, job_id: int, priority: Priority) -> None:
+        self.rows[job_id] = replace(self.rows[job_id], priority=priority)
+
     def wait(self, job_id: int, holder: str, reason: str, by: str, at: datetime) -> None:
         self.rows[job_id] = replace(
             self.rows[job_id], waiting_for=holder, waiting_reason=reason, waiting_by=by, waiting_since=at
@@ -158,6 +163,7 @@ class MemoryJobStore:
             version=job.version + 1,
             working=False,
             assignee=kept.assignee,
+            priority=kept.priority,
             private_text=kept.private_text,
             waiting_for=kept.waiting_for if job.open else "",
             waiting_reason=kept.waiting_reason if job.open else "",
@@ -221,7 +227,10 @@ class MemoryJobStore:
 
     def claim(self, worker: str, step_types: Sequence[str], lease_seconds: float) -> Job | None:
         now: datetime = self._clock()
-        for job in sorted(self.rows.values(), key=lambda j: (self.due[j.id], j.id)):  # as PostgreSQL's ORDER BY
+        # as PostgreSQL's ORDER BY
+        for job in sorted(
+            self.rows.values(), key=lambda j: (PRIORITIES.index(j.priority), self.due[j.id], j.id)
+        ):
             held: tuple[str, datetime] | None = self.claims.get(job.id)
             if (
                 job.status == "running"

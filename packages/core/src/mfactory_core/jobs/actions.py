@@ -19,6 +19,7 @@ from mfactory_core.jobs.model import (
     JobError,
     JobNotAllowedError,
     JobNotFoundError,
+    Priority,
     job_holder,
     job_key,
     waited_job,
@@ -138,13 +139,15 @@ class JobActions:
 
     # ---- the changes ----
 
-    def create(self, project: str, pipe: str | None, title: str, text: str) -> Job:
+    def create(
+        self, project: str, pipe: str | None, title: str, text: str, priority: Priority = "normal"
+    ) -> Job:
         if not self._viewer.sees(project):
             raise ProjectNotFoundError(f'no project is named "{project}"')
         if not title.strip():
             raise JobError("a job needs a title")
-        made: Job = self._jobs.create(project, pipe, title, text)
-        self._record(made.id, "create", project=project, pipe=made.pipe, title=made.title)
+        made: Job = self._jobs.create(project, pipe, title, text, priority)
+        self._record(made.id, "create", project=project, pipe=made.pipe, title=made.title, priority=made.priority)
         return made
 
     def assign(self, job_id: int, username: str = "", team: str = "") -> Job:
@@ -154,6 +157,13 @@ class JobActions:
         assigned: Job = self._jobs.assign(job_id, holder)
         self._record(job_id, "assign", assignee=holder)
         return assigned
+
+    def prioritize(self, job_id: int, priority: Priority) -> Job:
+        """Say how urgent the job is. Anyone who sees it may."""
+        was: Priority = self.visible(job_id).priority
+        changed: Job = self._jobs.prioritize(job_id, priority)
+        self._record(job_id, "priority", priority=priority, was=was)
+        return changed
 
     def wait(
         self, job_id: int, *, username: str = "", team: str = "", job: int | None = None, reason: str = ""
@@ -185,15 +195,30 @@ class JobActions:
         return resumed
 
     def open_sub_job(
-        self, job_id: int, pipe: str | None, title: str, text: str, username: str = "", team: str = ""
+        self,
+        job_id: int,
+        pipe: str | None,
+        title: str,
+        text: str,
+        username: str = "",
+        team: str = "",
+        priority: Priority | None = None,
     ) -> Job:
-        """Open a job this one waits for. Returns the new job."""
+        """Open a job this one waits for, with this one's priority when none is given. Returns the new job."""
         parent: Job = self.visible(job_id)
         if username or team:
             self._signed_in()
         holder: str = self._holder(parent, username, team)
-        opened: Job = self._jobs.open_sub_job(job_id, pipe, title, text, holder, self._username)
-        self._record(job_id, "sub_job", job=opened.key, title=opened.title, pipe=opened.pipe, assignee=holder)
+        opened: Job = self._jobs.open_sub_job(job_id, pipe, title, text, holder, self._username, priority)
+        self._record(
+            job_id,
+            "sub_job",
+            job=opened.key,
+            title=opened.title,
+            pipe=opened.pipe,
+            assignee=holder,
+            priority=opened.priority,
+        )
         return opened
 
     def run_pipe(self, job_id: int, pipe: str | None) -> Job:

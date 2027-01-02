@@ -5,7 +5,7 @@ builds; the API and the engine in `mfactory_core.jobs` do everything else ([docs
 
 A job in PostgreSQL is waiting at a step. The worker:
 
-1. **claims** the oldest running job at an `agent`, `review` or `jobs` step (`FOR UPDATE SKIP LOCKED`, so two workers never
+1. **claims** the most urgent running job, and of those the one ready longest, at an `agent`, `review` or `jobs` step (`FOR UPDATE SKIP LOCKED`, so two workers never
    take the same one). The claim is a lease it renews while it works;
 2. finds the step's agent: the **latest deployment** of the agent named after the step (a `review` step runs
    `reviewer`), else the default agent of that name. A draft in the home is never used;

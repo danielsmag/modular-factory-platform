@@ -12,7 +12,7 @@ Sign in with the user `admin` and `MFACTORY_ADMIN_PASSWORD` from `.env`. `[auth]
 | Jobs | The list, New job, and one job: steps, files, history, live trace |
 | Trackers | GitHub issues and Jira tickets |
 
-On a job you can answer a human step, assign it, make it wait, continue, and stop it. A stopped job ends as rejected, with your reason in its history and on its issue, and cannot be started again. A coding tool may not answer a step that waits for a person.
+On a job you can answer a human step, assign it, set its priority, make it wait, continue, and stop it. A stopped job ends as rejected, with your reason in its history and on its issue, and cannot be started again. A coding tool may not answer a step that waits for a person.
 
 ## Alerts
 
@@ -25,14 +25,14 @@ The top of the job desk, which is the home page, lists what needs you, one line 
 - **Scheduled**: an answer to one of your [scheduled questions](#scheduled-questions) that you have not read.
 - **Project**: a project whose pipes cannot be read.
 
-A job assigned to someone else is theirs, and not in your list. A line goes away when the thing is done. With nothing to do there is no list.
+A job assigned to someone else is theirs, and not in your list. Urgent and high jobs come first. A line goes away when the thing is done. With nothing to do there is no list.
 
 ## Planner panel
 
 **Planner** in the top bar opens a chat beside any page. Ask it about your projects, jobs, runs and costs, such as "what happened to MF-55". It knows which page you have open, so "why does this job wait?" works on a job's page.
 
 - It sees only what you may see.
-- Ask it to change a job and it does so at once, as you: start, assign, pause, continue or stop a job, open a sub job, or answer a step. It can do what you can do on the page, and no more. An approval it gives for you counts as yours.
+- Ask it to change a job and it does so at once, as you: start, assign, pause, continue or stop a job, change its priority, open a sub job, or answer a step. It can do what you can do on the page, and no more. An approval it gives for you counts as yours.
 - One message makes at most 5 changes. The panel lists them, and the job's history and log say they came through the planner.
 - While it works, the panel shows what it looks up. A job's key in an answer links to the job.
 - Your conversations are yours alone. With sign-in off, everyone shares them.
