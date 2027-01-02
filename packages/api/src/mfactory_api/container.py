@@ -304,6 +304,7 @@ class Container(containers.DeclarativeContainer):
         viewer_of=providers.Singleton(viewer_of, auth=auth, viewers=viewers),
         desks=desks,
         user_of=providers.Singleton(token_user_of, auth=auth),
+        planner=planner,
     )
 
     app: Singleton[FastAPI] = providers.Singleton(

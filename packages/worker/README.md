@@ -73,7 +73,7 @@ report findings. A failed scan is asked for again when the next one is due.
 
 People's scheduled questions have a thread of their own too
 ([ADR 0039](../../docs/adr/0039-scheduled-questions-to-the-planner.md)). One is answered as its owner, with the tools
-that only read.
+that only read. So is what a coding tool asks over MCP ([ADR 0040](../../docs/adr/0040-ask-the-planner-over-mcp.md)).
 
 ## An agent that uses other systems
 

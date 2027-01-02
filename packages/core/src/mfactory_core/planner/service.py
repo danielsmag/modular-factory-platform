@@ -1,4 +1,8 @@
-"""Asking the planner: what the page's routes do with its messages. A conversation is only its owner's."""
+"""Asking the planner: what the page's routes and the MCP tools do with its messages.
+
+A conversation is only its owner's, and goes on only where it began: what a coding tool sends never gets into a chat,
+where the planner may change jobs.
+"""
 
 from collections.abc import Mapping
 from typing import Final
@@ -7,6 +11,7 @@ from mfactory_core.planner.messages import (
     MAX_MESSAGE_CHARS,
     Conversation,
     Message,
+    MessageSource,
     PlannerError,
     PlannerNotFoundError,
     PlannerStore,
@@ -53,10 +58,17 @@ class PlannerService:
         return self._store
 
     def ask(
-        self, username: str, question: str, context: str = "", conversation: int | None = None, tz: str = ""
+        self,
+        username: str,
+        question: str,
+        context: str = "",
+        conversation: int | None = None,
+        tz: str = "",
+        source: MessageSource = "chat",
     ) -> Message:
         """Keep a message for a worker to answer. With ``conversation`` it goes on with that one of the user's. ``tz``
-        is their time zone; one that does not exist is left out."""
+        is their time zone; one that does not exist is left out. ``source`` is the way in, which decides what
+        the planner may do: the caller sets it, and never the person."""
         store: PlannerStore = self._ready()
         text: str = question.strip()
         if not text:
@@ -64,14 +76,24 @@ class PlannerService:
         if len(text) > MAX_MESSAGE_CHARS:
             raise PlannerError(f"a message has at most {MAX_MESSAGE_CHARS} characters, and this one has {len(text)}")
         if conversation is not None:
-            self.conversation(username, conversation)
+            self.conversation(username, conversation, source)
         zone: str = tz if tz and known_zone(tz) else ""
-        return store.ask(username, self._redact(text), context.strip()[:MAX_CONTEXT_CHARS], conversation, zone)
+        about: str = context.strip()[:MAX_CONTEXT_CHARS]
+        return store.ask(username, self._redact(text), about, conversation, zone, source)
 
-    def conversation(self, username: str, conversation: int) -> list[Message]:
+    def message(self, username: str, message_id: int, source: MessageSource) -> Message:
+        """One message of the user's, from that way in."""
+        found: Message | None = self._ready().message(message_id)
+        if found is None or found.username != username or found.source != source:
+            raise PlannerNotFoundError(f"there is no message {message_id}")
+        return found
+
+    def conversation(
+        self, username: str, conversation: int, source: MessageSource = "chat"
+    ) -> list[Message]:
         """The messages of one of the user's conversations, oldest first."""
         found: list[Message] = self._ready().conversation(conversation)
-        if not found or found[0].username != username or found[0].source != "chat":
+        if not found or found[0].username != username or found[0].source != source:
             raise PlannerNotFoundError(f"there is no conversation {conversation}")
         return found
 

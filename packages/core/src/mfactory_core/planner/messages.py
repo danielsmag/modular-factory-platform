@@ -30,9 +30,9 @@ GIVEN_UP_MINUTES: Final = 15
 """A message a worker took longer ago than this, and did not end, is failed. Longer than the agent's own timeout."""
 GIVEN_UP: Final = "the worker stopped before it answered"
 
-type MessageSource = Literal["chat", "scan", "task"]
-"""Where a message is from: a person in the chat, or the scheduler, which asks for a scan of the open jobs and asks a
-person's scheduled question (``task``)."""
+type MessageSource = Literal["chat", "mcp", "scan", "task"]
+"""Where a message is from: a person in the page's chat or through a coding tool (``mcp``), or the scheduler, which asks
+for a scan of the open jobs and asks a person's scheduled question (``task``)."""
 
 type MessageStatus = Literal["waiting", "working", "answered", "failed"]
 """``waiting``: no worker took it yet. The last two are end states."""
@@ -110,18 +110,26 @@ class Conversation:
 
 class PlannerStore(Protocol):
     def ask(
-        self, username: str, question: str, context: str = "", conversation: int | None = None, tz: str = ""
+        self,
+        username: str,
+        question: str,
+        context: str = "",
+        conversation: int | None = None,
+        tz: str = "",
+        source: MessageSource = "chat",
     ) -> Message:
         """Keep a message as ``waiting``. Without ``conversation`` it begins one. Raises PlannerError when the
         conversation has a message without an answer."""
         ...
+
+    def message(self, message_id: int) -> Message | None: ...
 
     def conversation(self, conversation: int) -> list[Message]:
         """Its messages, oldest first."""
         ...
 
     def conversations(self, username: str) -> list[Conversation]:
-        """The user's, the last asked first."""
+        """The user's from the page's chat, the last asked first."""
         ...
 
     def add_scan(self) -> Message:
@@ -216,20 +224,34 @@ class PlannerDatabase:
 
 class PostgresPlannerStore(PlannerDatabase):
     def ask(
-        self, username: str, question: str, context: str = "", conversation: int | None = None, tz: str = ""
+        self,
+        username: str,
+        question: str,
+        context: str = "",
+        conversation: int | None = None,
+        tz: str = "",
+        source: MessageSource = "chat",
     ) -> Message:
         try:
             with self._db() as db:
                 row = db.execute(
                     f"""WITH new AS (SELECT nextval(pg_get_serial_sequence('{MESSAGES_TABLE}', 'id')) AS id)
-                    INSERT INTO {MESSAGES_TABLE} (id, conversation, username, context, question, tz)
-                    SELECT id, COALESCE(%s::bigint, id), %s, %s, %s, %s FROM new RETURNING {MESSAGE_COLUMNS}""",
-                    (conversation, username, context, question, tz),
+                    INSERT INTO {MESSAGES_TABLE} (id, conversation, username, context, question, tz, source)
+                    SELECT id, COALESCE(%s::bigint, id), %s, %s, %s, %s, %s FROM new RETURNING {MESSAGE_COLUMNS}""",
+                    (conversation, username, context, question, tz, source),
                 ).fetchone()
         except UniqueViolation:
             raise PlannerError("the planner has not answered your last message yet") from None
         assert row is not None  # INSERT ... RETURNING gives a row
         return message_of(row)
+
+    def message(self, message_id: int) -> Message | None:
+        with self._db() as db:
+            give_up(db)
+            row = db.execute(
+                f"SELECT {MESSAGE_COLUMNS} FROM {MESSAGES_TABLE} WHERE id = %s", (message_id,)
+            ).fetchone()
+        return None if row is None else message_of(row)
 
     def conversation(self, conversation: int) -> list[Message]:
         with self._db() as db:

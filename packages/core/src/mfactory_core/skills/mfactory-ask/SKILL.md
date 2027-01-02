@@ -6,7 +6,8 @@ description: Answer questions about the mfactory platform from its MCP tools - i
 # Ask the platform
 
 Answer from the mfactory MCP tools, never from memory or a guess. Use only tools that read: never `create_job`,
-`report_outcome`, `create_desk` or `ask_agent` here. To act on a job, use the `mfactory-jobs` skill.
+`report_outcome`, `create_desk` or `ask_agent` here, and `ask_planner` only as section 3 says. To act on a job, use the
+`mfactory-jobs` skill.
 
 ## 1. Check the connection
 
@@ -28,6 +29,8 @@ themselves: do not ask them to paste the token in the chat.
 | What happens to a job in this project? | `list_pipes`, then `show_pipe` |
 | What is running? What waits for a person? | `list_jobs(status="running")`, `list_jobs(status="waiting")` |
 | Where is MF-57? What does it wait for? | `job_status` |
+| Who assigned, paused, answered or stopped MF-57? | `job_log` |
+| Are there duplicate jobs? Does one depend on another? | `list_findings` |
 | What did a step write, such as the spec? | `job_status` for the file names, then `read_job_file` |
 | What did the agent do? What did it cost? | `list_runs`, then `read_run` for one run |
 | Why did it fail? | the `mfactory-debug-job` skill |
@@ -42,7 +45,17 @@ list of exactly that length complete.
 "What waits for me" is narrower than "waiting": compare `assignee` and `waiting_for`, and `who` in `job_status`, with the
 user. If you do not know their username on the platform, list what waits and say for whom.
 
-## 3. Answer
+## 3. Ask the planner, when the user wants to
+
+`ask_planner` asks the platform's own agent, which looks things up and answers in words. It spends model tokens, so call
+it only when the user asks for the planner. For everything in the table above, answer from the tools yourself.
+
+- If `status` is `waiting` or `working`, call `read_planner_answer` after a while instead of asking again. Pass
+  `conversation` from the answer to ask more.
+- It only reads here. For a change to a job, or a question to be answered every day, tell the user to write it in the
+  Planner chat on the platform's page.
+
+## 4. Answer
 
 - The answer first, then where it is from: the job's key, the step, the run.
 - An empty list may mean "not visible to you". The tools show only what the user may see. Say so.
