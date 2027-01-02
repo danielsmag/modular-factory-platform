@@ -1,36 +1,221 @@
-"""The tools the planner is given for a run: plain functions, which it calls as the person who asked."""
+"""The tools the planner is given for one message: plain functions, which it calls as the person who asked.
+
+The reading ones are ``FactoryReads``' own. The changing ones go through ``JobActions``, as the page's routes do, so
+the planner may do what its asker may do on the page and nothing more, and every change is logged. Text the planner
+reads can try to steer it, so one message makes at most ``MAX_CHANGES`` changes, and the home's policies may refuse any
+tool.
+"""
 
 import functools
 import json
-from collections.abc import Callable
-from typing import Any
+import threading
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any, Final
 
 from mfactory_core.errors import FactoryError
+from mfactory_core.jobs import Job, JobActions, JobService
+from mfactory_core.planner.messages import PlannerError
 from mfactory_core.reads import FactoryReads, quoted
 
+AGENT: Final = "planner"
+"""The agent that answers in the chat."""
+MAX_CHANGES: Final = 5
+"""The most changes one message makes. The next message may make more."""
+READ_TOOLS: Final = (
+    "list_projects",
+    "list_pipes",
+    "show_pipe",
+    "read_project_file",
+    "list_jobs",
+    "job_status",
+    "job_log",
+    "read_job_file",
+    "list_runs",
+    "read_run",
+    "list_desks",
+    "list_connections",
+    "list_policies",
+)
+"""Methods of ``FactoryReads``."""
+CHANGE_TOOLS: Final = (
+    "create_job",
+    "assign_job",
+    "make_job_wait",
+    "continue_job",
+    "open_sub_job",
+    "report_outcome",
+    "run_pipe",
+    "stop_job",
+)
+"""Methods of ``PlannerTools``."""
+TOOLS: Final[Mapping[str, bool]] = (
+    dict.fromkeys((*READ_TOOLS, "who_can_hold"), False) | dict.fromkeys(CHANGE_TOOLS, True)
+)
+"""Every tool the planner is given, and whether it changes something."""
 
-def reading_tools(reads: FactoryReads) -> list[Callable[..., str]]:
-    """What the planner may look at: everything the MCP tools read, for one viewer."""
-    return [
-        as_tool(read)
-        for read in (
-            reads.list_projects,
-            reads.list_pipes,
-            reads.show_pipe,
-            reads.read_project_file,
-            reads.list_jobs,
-            reads.job_status,
-            reads.read_job_file,
-            reads.list_runs,
-            reads.read_run,
-            reads.list_desks,
-            reads.list_connections,
-            reads.list_policies,
-        )
-    ]
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    """What a tool call is about, for the policies. Empty for a call that only reads."""
+
+    project: str = ""
+    pipe: str = ""
+    assignee: str = ""
+    """Who holds the job, as the job writes it."""
 
 
-def as_tool(function: Callable[..., Any]) -> Callable[..., str]:
+type ToolCheck = Callable[[str, bool, Target], str]
+"""Asked before a call: the tool, whether it changes something, and its target. Why it is refused, or ""."""
+
+
+class PlannerTools:
+    """One message's tools. Make a new one for each: it counts the message's changes."""
+
+    def __init__(
+        self, reads: FactoryReads, actions: JobActions, jobs: JobService, check: ToolCheck = lambda *_: ""
+    ) -> None:
+        self._reads = reads
+        self._actions = actions
+        self._jobs = jobs
+        self._check = check
+        self._made = 0
+        self._lock = threading.Lock()  # a model may ask for several calls at once, and they run on threads
+
+    def all(self) -> list[Callable[..., str]]:
+        looking = [self._looking(getattr(self._reads, name)) for name in READ_TOOLS]
+        return [_as_tool(tool) for tool in (*looking, self.who_can_hold, *(getattr(self, n) for n in CHANGE_TOOLS))]
+
+    def who_can_hold(self, job_id: int | str) -> dict[str, Any]:
+        """The users and teams a job may be assigned to or wait for, by name and by the id the other tools take."""
+        self._allow("who_can_hold", False, Target())
+        job: Job = self._reads.job(job_id)
+        return {
+            "users": [{"username": user.username, "name": user.name} for user in self._actions.assignable(job)],
+            "teams": [{"team": team.slug, "name": team.name} for team in self._actions.teams()],
+        }
+
+    # ---- the changes ----
+
+    def create_job(self, project: str, title: str, text: str = "", pipe: str | None = None) -> dict[str, Any]:
+        """Start a job in a project. Its agents start on their own and spend model tokens.
+
+        ``title`` and ``text`` say what to do; the job's first step reads them. ``pipe`` is one of the project's pipes,
+        its default one when not given. Each call makes a new job, so do not repeat one that worked.
+        """
+        row: dict[str, Any] = self._reads.project(project)
+        name: str = str(row["name"])
+        with self._change("create_job", Target(name, pipe or self._default_pipe(name))):
+            return self._jobs.summary(self._actions.create(name, pipe, title, text))
+
+    def assign_job(self, job_id: int | str, username: str = "", team: str = "") -> dict[str, Any]:
+        """Assign a job to a user or a team, in place of who has it. With neither it is assigned to nobody."""
+        job: Job = self._reads.job(job_id)
+        with self._change("assign_job", _of(job)):
+            return self._jobs.summary(self._actions.assign(job.id, username, team))
+
+    def make_job_wait(
+        self,
+        job_id: int | str,
+        username: str = "",
+        team: str = "",
+        other_job: int | str | None = None,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        """Pause a job until a user or a team has done something, or until another job is done. Name one of the three.
+        A ``reason`` is needed for a user or a team. A wait for a job ends by itself when that job is done."""
+        job: Job = self._reads.job(job_id)
+        other: int | None = None if other_job is None else self._reads.job(other_job).id
+        with self._change("make_job_wait", _of(job)):
+            paused: Job = self._actions.wait(job.id, username=username, team=team, job=other, reason=reason)
+            return self._jobs.summary(paused)
+
+    def continue_job(self, job_id: int | str, text: str = "") -> dict[str, Any]:
+        """End a job's wait, so that it goes on. ``text`` is a note its later steps read."""
+        job: Job = self._reads.job(job_id)
+        with self._change("continue_job", _of(job)):
+            return self._jobs.summary(self._actions.resume(job.id, text))
+
+    def open_sub_job(
+        self,
+        job_id: int | str,
+        title: str,
+        text: str = "",
+        pipe: str | None = None,
+        username: str = "",
+        team: str = "",
+    ) -> dict[str, Any]:
+        """Open a job that ``job_id`` then waits for, in the same project. Gives the new job. Without a ``pipe`` a
+        person answers it once and no agent runs; ``username`` or ``team`` is who. With a ``pipe`` its agents do it."""
+        job: Job = self._reads.job(job_id)
+        with self._change("open_sub_job", Target(job.project, pipe or job.pipe, job.assignee)):
+            return self._jobs.summary(self._actions.open_sub_job(job.id, pipe, title, text, username, team))
+
+    def report_outcome(self, job_id: int | str, step: str, outcome: str, text: str = "") -> dict[str, Any]:
+        """Answer a job's step, such as an approval, with one of the outcomes ``job_status`` lists, and move the job on.
+        It counts as the answer of the person you talk to. ``step`` must still be the job's step. ``text`` is what
+        they want to say with it, which later steps read. Sub jobs that an agent proposed are opened as proposed."""
+        job: Job = self._reads.job(job_id)
+        with self._change("report_outcome", _of(job)):
+            return self._jobs.summary(self._actions.report(job.id, step, outcome, text))
+
+    def run_pipe(self, job_id: int | str, pipe: str | None = None) -> dict[str, Any]:
+        """Let agents do a sub job that waits for a person's one answer. ``pipe`` is one of its project's pipes, the
+        default one when not given. The agents spend model tokens."""
+        job: Job = self._reads.job(job_id)
+        with self._change("run_pipe", Target(job.project, pipe or self._default_pipe(job.project), job.assignee)):
+            return self._jobs.summary(self._actions.run_pipe(job.id, pipe))
+
+    def stop_job(
+        self, job_id: int | str, reason: str = "", duplicate_of: int | str | None = None
+    ) -> dict[str, Any]:
+        """End a job as rejected, at whatever step it is. It cannot be started again. It needs a ``reason``, or the job
+        it duplicates. Its issue gets a comment with the reason."""
+        job: Job = self._reads.job(job_id)
+        other: int | None = None if duplicate_of is None else self._reads.job(duplicate_of).id
+        with self._change("stop_job", _of(job)):
+            return self._jobs.summary(self._actions.stop(job.id, reason, other))
+
+    # ---- shared ----
+
+    def _default_pipe(self, project: str) -> str:
+        pipes: dict[str, Any] = self._reads.project(project).get("pipelines") or {}
+        return str(pipes.get("default") or "")
+
+    def _allow(self, tool: str, change: bool, target: Target) -> None:
+        refusal: str = self._check(tool, change, target)
+        if refusal:
+            raise PlannerError(refusal)
+
+    @contextmanager
+    def _change(self, tool: str, target: Target) -> Iterator[None]:
+        """Around one change: allowed by the policies, and within the number a message may make. One that fails does not
+        count."""
+        with self._lock:
+            if self._made >= MAX_CHANGES:
+                raise PlannerError(
+                    f"one message makes at most {MAX_CHANGES} changes, and this one has. Say what is left to do: "
+                    "the person can ask for it in their next message"
+                )
+            self._allow(tool, True, target)
+            yield
+            self._made += 1
+
+    def _looking(self, read: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(read)
+        def tool(*args: Any, **kwargs: Any) -> Any:
+            self._allow(read.__name__, False, Target())
+            return read(*args, **kwargs)
+
+        return tool
+
+
+def _of(job: Job) -> Target:
+    return Target(job.project, job.pipe, job.assignee)
+
+
+def _as_tool(function: Callable[..., Any]) -> Callable[..., str]:
     """``function`` as a model calls it. What it gives is fenced whole as data, since titles, reasons and file names in
     it were written by others too. What it refuses is told to the model, which a raised error would stop."""
 
@@ -41,6 +226,6 @@ def as_tool(function: Callable[..., Any]) -> Callable[..., str]:
         except FactoryError as e:
             return f"Error: {e}"
         text: str = found if isinstance(found, str) else json.dumps(found, ensure_ascii=False, default=str)
-        return quoted(f"What {function.__name__} found", text)
+        return quoted(f"What {function.__name__} gave", text)
 
     return tool

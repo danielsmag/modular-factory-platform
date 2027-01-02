@@ -24,7 +24,7 @@ from mfactory_core.errors import FactoryError
 from mfactory_core.github import HttpGitHubClient
 from mfactory_core.home import PlatformSettings, find_home, load_platform_settings
 from mfactory_core.home_source import build_home_source, github_tokens
-from mfactory_core.jobs import JobService, JobStore, job_store_state
+from mfactory_core.jobs import JobActions, JobService, JobStore, job_store_state
 from mfactory_core.jobs.proposals import Directory, Place
 from mfactory_core.planner import PlannerStore, asker, planner_store
 from mfactory_core.pricing import PriceBook
@@ -176,6 +176,8 @@ def main() -> int:
                     messages,
                     lambda username: asker(people, source.project_teams(), username),
                     reads,
+                    lambda viewer, message: JobActions(asked_jobs, people, viewer, "planner", message),
+                    asked_jobs,
                     agents,
                     AgentLoader(),
                     LangGraphRunner(keys=model_key),
@@ -183,6 +185,7 @@ def main() -> int:
                     Path(snapshots) / "planner",
                     keys,
                     PriceBook(settings.prices),
+                    policies=lambda: load_policies(home, settings.policies.mode),
                 )
                 threads.append(threading.Thread(target=planner.run_forever, args=(stop,), name="planner"))
             log = logging.getLogger("mfactory.worker")

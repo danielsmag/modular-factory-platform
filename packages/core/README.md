@@ -63,7 +63,7 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
   events, which are changed in place while they are live. Every write moves the event's `rev` and sends a `NOTIFY`.
 - `questions.py` keeps what people ask an agent about a run, and its answers (`mfactory_job_questions`): at most 50 a
   job, and one open question a conversation. `JobService.ask` checks and keeps one, and a worker answers it.
-- `actions.py` (`JobActions`) is every change a person may make to a job, for the page's routes and the MCP tools: it
+- `actions.py` (`JobActions`) is every change a person may make to a job, for the page's routes, the MCP tools and the planner: it
   checks who may and logs the change. `activity.py` keeps that log (`mfactory_job_activity`). The worker and the
   scheduler act for nobody and call `JobService`.
 - `JobService.stop` ends a job as `rejected` at any step ([ADR 0035](../../docs/adr/0035-people-stop-jobs.md)).
@@ -132,7 +132,9 @@ People ask the planner about what the platform has ([ADR 0036](../../docs/adr/00
 - `planner/messages.py` keeps the messages and answers (`mfactory_planner_messages`), with one open message a
   conversation. `PlannerService` is what the page's routes call: a conversation is only its owner's.
 - `planner.asker` says who the planner answers as, and refuses a message with no active user behind it.
-- `planner/tools.py` wraps the reads for a model: what they give is fenced as data, and what they refuse is told.
+- `planner/tools.py` (`PlannerTools`) is what the planner may call for one message: the reads, and the changes of
+  `JobActions` as the person who asks, at most 5 ([ADR 0037](../../docs/adr/0037-the-planner-changes-jobs.md)). What a
+  tool gives is fenced as data, and what it refuses is told. `TOOLS` names them all, for the policies.
 
 ## Home repository and projects
 

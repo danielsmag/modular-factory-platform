@@ -18,12 +18,27 @@ On a job you can answer a human step, assign it, make it wait, continue, and sto
 
 **Planner** in the top bar opens a chat beside any page. Ask it about your projects, jobs, runs and costs, such as "what happened to MF-55". It knows which page you have open, so "why does this job wait?" works on a job's page.
 
-- It sees only what you may see, and changes nothing.
+- It sees only what you may see.
+- Ask it to change a job and it does so at once, as you: start, assign, pause, continue or stop a job, open a sub job, or answer a step. It can do what you can do on the page, and no more. An approval it gives for you counts as yours.
+- One message makes at most 5 changes. The panel lists them, and the job's history and log say they came through the planner.
 - While it works, the panel shows what it looks up. A job's key in an answer links to the job.
 - Your conversations are yours alone. With sign-in off, everyone shares them.
 - Each answer spends model tokens, shown under it. It needs a running worker and a model key, as the other agents do.
 
 To change its prompt or model, make `agents/planner/` in the home with `extends: planner`, and deploy it. Tools and connections added there are not used.
+
+To let the planner only read, add a [policy](/concepts/policies):
+
+```yaml
+# policies/planner.yaml
+description: The planner only reads.
+agents: [planner]
+forbid:
+  - tools: ["*"]
+    writing: true
+```
+
+A new home starts with `[policies] mode = "log"`, which refuses nothing. Set it to `enforce` first.
 
 ## Setup
 

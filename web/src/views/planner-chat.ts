@@ -6,7 +6,7 @@ import { mdPreview } from "../lib/markdown-view";
 import { bindWidthGrip, storedWidth } from "../lib/pane-resize";
 import { jobKey, jobsRoute } from "./job-route";
 
-type Call = { tool: string; args: Record<string, unknown>; status: "running" | "ok" | "error" };
+type Call = { tool: string; args: Record<string, unknown>; status: "running" | "ok" | "error"; change?: boolean };
 type Message = {
   id: number;
   conversation: number;
@@ -96,12 +96,30 @@ const LOOKS: Record<string, string> = {
   list_desks: "Listed the job desks",
   list_connections: "Listed the connections",
   list_policies: "Read the policies",
+  job_log: "Read the log of a job",
+  who_can_hold: "Listed who can have a job",
+  create_job: "Started a job",
+  assign_job: "Assigned a job",
+  make_job_wait: "Made a job wait",
+  continue_job: "Continued a job",
+  open_sub_job: "Opened a sub job",
+  report_outcome: "Answered a step",
+  run_pipe: "Started agents on a sub job",
+  stop_job: "Stopped a job",
 };
+/** The arguments that name a job. A model may give its id without the key's prefix. */
+const JOB_ARGS = ["job_id", "other_job", "duplicate_of"];
 
 function callRow(call: Call): HTMLElement {
-  const args = Object.entries(call.args).map(([name, value]) => `${name} ${String(value)}`).join(", ");
-  const note = call.status === "error" ? " (not found or not allowed)" : call.status === "running" ? "…" : "";
-  return el("li", { class: `pl-call${call.status === "error" ? " missed" : ""}` }, el("span", { text: LOOKS[call.tool] ?? call.tool }), args ? el("code", { text: args }) : null, note);
+  const args = Object.entries(call.args).map(([name, value]) => {
+    const text = String(value);
+    return `${name} ${JOB_ARGS.includes(name) && /^\d+$/.test(text) ? jobKey(Number(text)) : text}`;
+  }).join(", ");
+  const failed = call.status === "error";
+  const label = LOOKS[call.tool] ?? call.tool;
+  const note = call.status === "running" ? "…" : failed && !call.change ? " (not found or not allowed)" : "";
+  return linkJobs(el("li", { class: `pl-call${failed ? " missed" : ""}` },
+    el("span", { text: failed && call.change ? `Not done: ${label.toLowerCase()}` : label }), args ? el("code", { text: args }) : null, note));
 }
 
 /** Makes each MF-57 in rendered text a link to its job. Only text nodes change, so nothing becomes markup. */
@@ -120,10 +138,16 @@ function linkJobs(root: HTMLElement): HTMLElement {
 }
 
 function messageView(m: Message): HTMLElement {
-  const calls = m.calls.length
+  const looked = m.calls.filter((c) => !c.change);
+  const changed = m.calls.filter((c) => c.change);
+  const calls = looked.length
     ? el("details", { class: "pl-calls", open: isOpen(m) },
-        el("summary", { text: m.calls.length === 1 ? "1 look-up" : `${m.calls.length} look-ups` }),
-        el("ul", null, m.calls.map(callRow)))
+        el("summary", { text: looked.length === 1 ? "1 look-up" : `${looked.length} look-ups` }),
+        el("ul", null, looked.map(callRow)))
+    : null;
+  // Never folded away, also when the answer fails: these happened.
+  const changes = changed.length
+    ? el("div", { class: "pl-calls pl-changes" }, el("strong", { text: "Changes" }), el("ul", null, changed.map(callRow)))
     : null;
   let answer: HTMLElement;
   if (m.status === "waiting") answer = el("p", { class: "muted", text: "Waiting for a worker…" });
@@ -140,7 +164,7 @@ function messageView(m: Message): HTMLElement {
   ].filter(Boolean).join(", ");
   return el("article", { class: "pl-turn" },
     el("p", { class: "pl-asked", text: m.question }),
-    calls, answer,
+    calls, changes, answer,
     spent ? el("p", { class: "muted pl-spent", title: m.model, text: spent }) : null);
 }
 
@@ -159,7 +183,7 @@ export function startPlannerChat(): () => void {
   const thread = el("div", { class: "sp-body pl-thread", role: "log", "aria-label": "Conversation with the planner" });
   const problem = el("p", { class: "pl-error", role: "alert" });
   const box = el("textarea", {
-    rows: 3, maxlength: MAX_CHARS, placeholder: "Ask about your jobs, projects and runs", "aria-label": "Message to the planner",
+    rows: 3, maxlength: MAX_CHARS, placeholder: "Ask about your jobs, or ask for a change", "aria-label": "Message to the planner",
     oninput: () => controls(),
     onkeydown: (ev: KeyboardEvent) => {
       if (ev.key !== "Enter" || ev.shiftKey || ev.isComposing) return;
@@ -170,7 +194,7 @@ export function startPlannerChat(): () => void {
   const button = el("button", { type: "submit", class: "btn primary", text: "Ask" });
   const form = el("form", { class: "pl-form", onsubmit: (ev: Event) => { ev.preventDefault(); void send(); } },
     problem, box,
-    el("div", { class: "pl-actions" }, el("span", { class: "muted", text: "It reads what you may see, and changes nothing." }), button));
+    el("div", { class: "pl-actions" }, el("span", { class: "muted", text: "It can change jobs as you. Every change is logged." }), button));
   host.replaceChildren(grip,
     el("div", { class: "sp-head" },
       el("div", { class: "sp-title" }, el("h2", { class: "sp-name", text: "Planner" }), picker),
@@ -195,7 +219,7 @@ export function startPlannerChat(): () => void {
     if (talk.off) thread.replaceChildren(el("p", { class: "muted", text: `The planner cannot be asked: ${talk.off}.` }));
     else if (!talk.messages.length && talk.conversation === null) {
       thread.replaceChildren(
-        el("p", { class: "muted", text: "Ask about your jobs, projects, runs and costs. Each answer spends model tokens." }),
+        el("p", { class: "muted", text: "Ask about your jobs, projects, runs and costs, or ask for a change to a job. Each answer spends model tokens." }),
         el("div", { class: "pl-examples" }, EXAMPLES.map((text) => el("button", { type: "button", class: "btn", text, onclick: () => { box.value = text; controls(); box.focus(); } }))));
     } else thread.replaceChildren(...talk.messages.map(messageView));
     if (atEnd) thread.scrollTop = thread.scrollHeight;

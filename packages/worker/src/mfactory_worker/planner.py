@@ -1,8 +1,9 @@
 """Answers what people ask the planner.
 
-``Planner`` takes a message, builds what its author sees, and runs the ``planner`` agent with tools that read the
-platform as that person. The rights are looked up when the message is answered, so someone who lost a project a
-moment ago gets nothing of it. The agent reads only: no tool it has changes anything.
+``Planner`` takes a message, builds what its author sees and may do, and runs the ``planner`` agent with tools that
+read the platform and change jobs as that person (``mfactory_core.planner.tools``). The rights are looked up when the
+message is answered, so someone who lost a project a moment ago gets nothing of it. The home's policies are asked about
+every call, a change's with the job it is about, so a team's policy holds for that team's jobs.
 
 It works on a thread of its own, beside the worker's loop and ``Answerer``, so a chat does not wait for a long build.
 """
@@ -27,21 +28,21 @@ from mfactory_agents import (
     running_agent,
 )
 from mfactory_agents.model import AgentError
+from mfactory_agents.policies import Decision, PolicySet, RunScope
 from mfactory_agents.store import AgentStore
 from mfactory_connections import ModelKeys, advice, needs_key
 from mfactory_core.errors import FactoryError
-from mfactory_core.jobs import MAX_TEXT_CHARS, clip
-from mfactory_core.planner import Message, PlannerCall, PlannerStore, reading_tools
+from mfactory_core.jobs import MAX_TEXT_CHARS, JobActions, JobService, clip
+from mfactory_core.planner import AGENT, TOOLS, Message, PlannerCall, PlannerStore, PlannerTools, Target
 from mfactory_core.pricing import PriceBook
 from mfactory_core.reads import FactoryReads
 from mfactory_core.redact import Redactor, env_secrets
 from mfactory_core.usage import TokenUsage
-from mfactory_core.users import Viewer
+from mfactory_core.users import Viewer, holder_team
 from mfactory_worker.polling import poll
 
 log = logging.getLogger("mfactory.worker")
 
-AGENT: Final = "planner"
 MAX_MINUTES: Final = 10
 """The longest an answer may take, whatever the agent allows: less than the time after which a message is given up."""
 MAX_ARG_CHARS: Final = 200
@@ -54,7 +55,8 @@ class Planner:
     """Takes its collaborators as ``Answerer`` does, and like it needs a ``runner`` and ``snapshots`` of its own.
 
     ``viewer_of`` gives what the author of a message sees, by username, and raises a FactoryError for someone who may
-    not ask. ``reads`` gives what a viewer reads.
+    not ask. ``reads`` gives what a viewer reads, and ``actions`` what they may change for the message with that id.
+    ``policies`` reads the home's policies; a file that cannot be read fails the message, as it parks a job's step.
     """
 
     def __init__(
@@ -63,6 +65,8 @@ class Planner:
         messages: PlannerStore,
         viewer_of: Callable[[str], Viewer],
         reads: Callable[[Viewer], FactoryReads],
+        actions: Callable[[Viewer, int], JobActions],
+        jobs: JobService,
         deployments: AgentStore,
         loader: AgentLoader,
         runner: AgentRunner,
@@ -70,6 +74,7 @@ class Planner:
         snapshots: Path,
         keys: ModelKeys,
         prices: PriceBook | None = None,
+        policies: Callable[[], PolicySet | None] = lambda: None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         poll_seconds: float = 1.0,
     ) -> None:
@@ -77,6 +82,9 @@ class Planner:
         self._messages: PlannerStore = messages
         self._viewer_of: Callable[[str], Viewer] = viewer_of
         self._reads: Callable[[Viewer], FactoryReads] = reads
+        self._actions: Callable[[Viewer, int], JobActions] = actions
+        self._jobs: JobService = jobs
+        self._policies: Callable[[], PolicySet | None] = policies
         self._deployments: AgentStore = deployments
         self._loader: AgentLoader = loader
         self._runner: AgentRunner = runner
@@ -105,7 +113,9 @@ class Planner:
             if isinstance(event, TokensUsed):  # a run that fails half way has cost something too
                 used = event.usage
             elif isinstance(event, ToolStarted):
-                calls[event.call_id] = PlannerCall(event.name, _shown(event.args, Redactor(secrets)))
+                calls[event.call_id] = PlannerCall(
+                    event.name, _shown(event.args, Redactor(secrets)), change=TOOLS.get(event.name, False)
+                )
                 self._messages.progress(message.id, self._name, list(calls.values()))
             elif isinstance(event, ToolEnded) and event.call_id in calls:
                 failed: bool = event.error or event.output.startswith("Error: ")
@@ -117,7 +127,7 @@ class Planner:
             agent: AgentSpec = self._agent(secrets)
             model = agent.model
             result: AgentResult = self._runner.run(
-                agent, self._text(message, viewer), tools=reading_tools(self._reads(viewer)), listener=listener
+                agent, self._text(message, viewer), tools=self._tools(message, viewer), listener=listener
             )
             used = result.usage if result.usage.total else used
             answer = result.text.strip()
@@ -141,6 +151,21 @@ class Planner:
         else:
             log.info("planner message %s: answered with %s, %d tokens", message.id, model, used.total)
         return True
+
+    def _tools(self, message: Message, viewer: Viewer) -> list[Callable[..., str]]:
+        policies: PolicySet | None = self._policies()
+
+        def check(tool: str, change: bool, target: Target) -> str:
+            if policies is None:
+                return ""
+            teams = frozenset(t for t in (holder_team(target.assignee), viewer.team_of(target.project)) if t)
+            scope = RunScope(AGENT, target.project, target.pipe, teams)
+            decision: Decision = policies.decide(scope, tool, writing=change)
+            if decision.message:
+                log.info("planner message %s: %s %s", message.id, tool, decision.message)
+            return "" if decision.allowed else decision.message
+
+        return PlannerTools(self._reads(viewer), self._actions(viewer, message.id), self._jobs, check).all()
 
     def _agent(self, secrets: list[str]) -> AgentSpec:
         """The planner as deployed, else the default. The key it uses is added to ``secrets``.

@@ -1436,6 +1436,7 @@ button.sh-head:hover { background: var(--panel-2); }
 .planner-panel > .panel-grip { left: -5px; }
 .planner-panel .sp-head { min-height: 48px; flex: none; }
 .planner-panel .sp-title { flex: 1 1 auto; flex-wrap: nowrap; }
+.planner-panel .sp-name { flex: none; }
 .planner-panel .sp-pick { flex: 0 1 auto; min-width: 0; text-overflow: ellipsis; }
 .pl-thread { padding: 14px 16px; gap: 20px; overflow-wrap: anywhere; }
 .pl-thread p { margin: 0; }
@@ -1446,6 +1447,7 @@ button.sh-head:hover { background: var(--panel-2); }
 .pl-calls { font-size: var(--fs-meta); color: var(--text-2); }
 .pl-calls summary { cursor: pointer; }
 .pl-calls ul { margin: 6px 0 0; padding: 0 0 0 16px; }
+.pl-changes { padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--radius); }
 .pl-call code { margin-left: 6px; color: var(--code); font: 12px/18px var(--mono); }
 .pl-call.missed, .planner-panel .muted { color: var(--muted); }
 .pl-spent { font-size: var(--fs-meta); }

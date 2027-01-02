@@ -437,8 +437,17 @@ class MemoryActivityStore:
     def __init__(self) -> None:
         self._kept: list[Activity] = []
 
-    def add(self, job_id: int, username: str, via: Via, action: Action, detail: Mapping[str, Any]) -> None:
-        made = Activity(len(self._kept) + 1, job_id, datetime.now(UTC), username, via, action, dict(detail))
+    def add(
+        self,
+        job_id: int,
+        username: str,
+        via: Via,
+        action: Action,
+        detail: Mapping[str, Any],
+        planner_message: int | None = None,
+    ) -> None:
+        now = datetime.now(UTC)
+        made = Activity(len(self._kept) + 1, job_id, now, username, via, action, dict(detail), planner_message)
         self._kept.append(made)
 
     def of_job(self, job_id: int) -> list[Activity]:

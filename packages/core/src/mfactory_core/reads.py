@@ -208,6 +208,26 @@ class FactoryReads:
             found["input"] = quoted(f"The input of {job.step} in job {job.key}", self._jobs.input_for(job))
         return found
 
+    def job_log(self, job_id: int | str) -> dict[str, Any]:
+        """What people did to a job, oldest first: who made, assigned, paused, continued, answered or stopped it, when,
+        and through what: the page, a coding tool (``mcp``) or the planner. What agents did is in ``job_status`` and
+        ``list_runs``. A change from before the log began is not in it."""
+        job: Job = self.job(job_id)
+        if self._jobs.activity is None:
+            raise ReadError("there is no log of changes: it needs the platform database")
+        return {
+            "log": [
+                {
+                    "at": each.at.isoformat(),
+                    "by": each.username,
+                    "through": each.via,
+                    "did": each.action,
+                    "detail": dict(each.detail),
+                }
+                for each in self._jobs.activity.of_job(job.id)
+            ]
+        }
+
     def read_job_file(self, job_id: int | str, name: str) -> str:
         """The newest file of that name a step wrote in the job, such as ``intake.md``, as data."""
         job: Job = self.job(job_id)

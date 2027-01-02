@@ -14,10 +14,13 @@ from mfactory_core.planner.messages import (
     planner_store,
 )
 from mfactory_core.planner.service import PlannerService, asker
-from mfactory_core.planner.tools import reading_tools
+from mfactory_core.planner.tools import AGENT, MAX_CHANGES, TOOLS, PlannerTools, Target
 
 __all__ = [
+    "AGENT",
+    "MAX_CHANGES",
     "MAX_MESSAGE_CHARS",
+    "TOOLS",
     "Conversation",
     "Message",
     "MessageStatus",
@@ -27,8 +30,9 @@ __all__ = [
     "PlannerService",
     "PlannerStore",
     "PlannerStoreError",
+    "PlannerTools",
     "PostgresPlannerStore",
+    "Target",
     "asker",
     "planner_store",
-    "reading_tools",
 ]

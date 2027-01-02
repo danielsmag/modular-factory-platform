@@ -47,11 +47,13 @@ class PlannerStoreError(PlannerError):
 
 @dataclass(frozen=True, slots=True)
 class PlannerCall:
-    """One thing the planner looked at, as the page shows it. What the tool answered is not kept."""
+    """One thing the planner looked at or changed, as the page shows it. What the tool answered is not kept."""
 
     tool: str
     args: dict[str, Any]
     status: Literal["running", "ok", "error"] = "running"
+    change: bool = False
+    """It changes something, and does not only look."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,7 +114,7 @@ class PlannerStore(Protocol):
         ...
 
     def progress(self, message_id: int, worker: str, calls: Sequence[PlannerCall]) -> None:
-        """Keep what the planner has looked at so far."""
+        """Keep what the planner has done so far."""
         ...
 
     def finish(

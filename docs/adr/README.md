@@ -65,6 +65,8 @@ it costs.
   makes to a job is logged
 - [0036-the-planner.md](0036-the-planner.md): an agent that answers people's questions about the platform, reads only,
   and sees what the person who asks may see
+- [0037-the-planner-changes-jobs.md](0037-the-planner-changes-jobs.md): in the chat the planner changes jobs as the person
+  who asks, at most 5 a message, and each change is logged
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its
