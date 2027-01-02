@@ -86,4 +86,4 @@ mode = "log"
 #                        # input and output, redacted
 
 [planner]
-# enabled = true         # the Planner panel: people ask an agent about their jobs and projects, and it spends model tokens
+# enabled = true         # the Planner panel: people ask an agent about their jobs, and it changes jobs for them; it spends model tokens

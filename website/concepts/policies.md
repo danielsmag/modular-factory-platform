@@ -17,7 +17,7 @@ A call goes through when a policy that applies to the run permits it and none fo
 
 A policy that names two attachments applies when both match. One that names none is for every run. A job's teams are the team it is assigned to and the team that owns its project.
 
-A tool is named as the model sees it: a workspace tool (`read_file`, `run`), a function of `tools.py`, or `<connection id>__<tool>`.
+A tool is named as the model sees it: a workspace tool (`read_file`, `run`), a function of `tools.py`, or `<connection id>__<tool>`. The `planner`'s tools are the platform's own, such as `stop_job`; its page under **Agents** lists them.
 
 A refused call is answered with the policy's name and description, and the run goes on.
 

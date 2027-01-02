@@ -2,11 +2,12 @@
 
 ``POST /planner/messages`` keeps a message and answers at once: the API runs no agents, so a worker answers it
 (``mfactory_worker.planner``), and the page asks for the conversation until its last message is ``answered`` or
-``failed``. A message's ``calls`` say what the planner has looked at so far.
+``failed``. A message's ``calls`` say what the planner has looked at and changed so far.
 
 A conversation is only its owner's: another user's is not there (404). With sign-in off every conversation is shared.
 """
 
+from dataclasses import asdict
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -43,7 +44,7 @@ def _shown(message: Message) -> dict[str, Any]:
         "status": message.status,
         "answer": message.answer,
         "error": message.error,
-        "calls": [{"tool": call.tool, "args": call.args, "status": call.status} for call in message.calls],
+        "calls": [asdict(call) for call in message.calls],
         "model": message.model,
         "tokens": None if message.usage is None else message.usage.total,
         "cost_usd": None if message.cost is None else float(message.cost),

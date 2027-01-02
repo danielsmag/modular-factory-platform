@@ -61,8 +61,10 @@ minutes, is `failed` with the reason.
 People ask the `planner` agent about their projects and jobs in the page's Planner panel
 ([ADR 0036](../../docs/adr/0036-the-planner.md); kept in `mfactory_planner_messages`). The worker answers on a third
 thread (`planner.py`). It looks up what the person who asked may see at that moment, and gives the agent the tools of
-`mfactory_core.reads` for that person: they read, and change nothing. Each tool call is kept on the message as it is made,
-for the page to show. A message is tried once: one that fails, or that a stopped worker held for 15 minutes, is `failed`
+`mfactory_core.planner.tools` for that person: they read what the person sees, and change jobs as the person may on the
+page, at most 5 changes a message, each in the job's log ([ADR 0037](../../docs/adr/0037-the-planner-changes-jobs.md)).
+The home's policies are asked about each call, a change's with the project, pipe and teams of its job. Each tool call is
+kept on the message as it is made, for the page to show. A message is tried once: one that fails, or that a stopped worker held for 15 minutes, is `failed`
 with the reason. `[planner] enabled = false` starts no thread.
 
 ## An agent that uses other systems

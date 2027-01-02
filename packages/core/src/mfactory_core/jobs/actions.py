@@ -1,4 +1,4 @@
-"""What one person may do to jobs, whichever way in they use: the page's routes or the MCP tools.
+"""What one person may do to jobs, whichever way in they use: the page's routes, the MCP tools or the planner.
 
 Every change a person makes goes through ``JobActions``, so the ways in cannot differ in who may do what, and each
 change is written to the log (``activity.py``). ``JobService`` under it knows jobs and not people: the worker and the
@@ -31,12 +31,16 @@ class JobActions:
     """The changes ``viewer`` may make. Each raises JobNotFoundError for a job they do not see, JobNotAllowedError for
     one they may not change so, UserStoreError, and what ``JobService`` raises."""
 
-    def __init__(self, jobs: JobService, people: People | None, viewer: Viewer, via: Via) -> None:
-        """``people`` is None with sign-in off, and then a job can be given to nobody."""
+    def __init__(
+        self, jobs: JobService, people: People | None, viewer: Viewer, via: Via, planner_message: int | None = None
+    ) -> None:
+        """``people`` is None with sign-in off, and then a job can be given to nobody. ``planner_message`` is the
+        message that asked for the changes, when ``via`` is the planner."""
         self._jobs = jobs
         self._people = people
         self._viewer = viewer
         self._via: Via = via
+        self._planner_message = planner_message
 
     # ---- what the viewer may do ----
 
@@ -197,11 +201,14 @@ class JobActions:
 
     @property
     def _name(self) -> str:
-        return self._viewer.user.name if self._viewer.user else ""
+        """The name the job's history shows. What the planner did for someone says so there too."""
+        name: str = self._viewer.user.name if self._viewer.user else ""
+        return f"{name} (through the planner)" if name and self._via == "planner" else name
 
     @property
     def _by(self) -> str | None:
-        """Who the job's history names. A tool's answer is no person's decision, so it is not written as ``user:``."""
+        """Who the job's history names. What a coding tool answers over MCP is no person's decision, so it is not
+        written as ``user:``. What someone asked the planner for is theirs, as on the page (ADR 0037)."""
         if self._via == "mcp":
             return f"mcp:{self._username}" if self._username else "mcp"
         return f"user:{self._username}" if self._username else None
@@ -239,7 +246,9 @@ class JobActions:
         if self._jobs.activity is None:
             return
         try:
-            self._jobs.activity.add(job_id, self._username, self._via, action, detail)
+            self._jobs.activity.add(
+                job_id, self._username, self._via, action, detail, self._planner_message
+            )
         except ActivityError as e:
             log.error(
                 "not in the log of %s: %s by %r via %s, %s: %s",

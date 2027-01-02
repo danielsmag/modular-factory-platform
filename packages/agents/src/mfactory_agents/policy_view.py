@@ -15,6 +15,8 @@ from mfactory_agents.model import AgentSpec
 from mfactory_agents.policies import Entry, Mode, Policy, read_policies
 from mfactory_agents.runner import REMOTE_PREFIX, remote_tool, tool_name
 from mfactory_agents.workspace_tools import READ_ONLY_TOOLS, READING_ACCESS_TOOLS, WRITING_ACCESS_TOOLS
+from mfactory_core.planner import AGENT as PLANNER
+from mfactory_core.planner import TOOLS as PLANNER_TOOLS
 
 _WILD: Final = "*?["
 
@@ -29,6 +31,8 @@ class _Tool:
 
 
 def _tools_of(agent: AgentSpec) -> list[_Tool]:
+    if agent.name == PLANNER:  # the platform gives it its tools, and leaves out what a home adds
+        return [_Tool(name, change) for name, change in PLANNER_TOOLS.items()]
     found: list[_Tool] = [_Tool(name, True) for name in agent.tools]
     if agent.workspace != "none":
         given = READING_ACCESS_TOOLS if agent.workspace == "read" else WRITING_ACCESS_TOOLS

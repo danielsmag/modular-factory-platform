@@ -4,10 +4,10 @@
 # home. To add to it, make agents/planner/ in the home with `extends: planner`.
 #
 # It is not a step of a pipe: a worker runs it on what a person writes in the page's Planner panel, and gives it tools
-# that read the platform as that person sees it.
+# that read the platform and change jobs as that person.
 
 schema: 1
-description: Answers people's questions about their projects, jobs, runs and agents from what the platform has.
+description: Answers people's questions about their projects, jobs and runs, and changes jobs when they ask.
 model: anthropic:claude-sonnet-5-5
 prompt: prompt.md
 max_steps: 60

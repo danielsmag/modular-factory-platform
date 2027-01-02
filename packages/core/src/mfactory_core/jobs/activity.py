@@ -20,8 +20,8 @@ from mfactory_core.jobs.model import JobError
 
 ACTIVITY_TABLE: Final = "mfactory_job_activity"
 
-type Via = Literal["page", "mcp"]
-"""The way in a change came through."""
+type Via = Literal["page", "mcp", "planner"]
+"""The way in a change came through. ``planner``: a person asked the planner in the chat, and it made the change."""
 type Action = Literal["create", "assign", "wait", "continue", "sub_job", "outcome", "pipe", "stop"]
 
 
@@ -40,12 +40,22 @@ class Activity:
     action: Action
     detail: Mapping[str, Any] = field(default_factory=dict)
     """What was asked for, such as the new assignee, or the step and its outcome."""
+    planner_message: int | None = None
+    """With ``via`` planner: the id of the message that asked for it."""
 
 
 class ActivityStore(Protocol):
     """Keeps the log. Nothing in it is ever changed."""
 
-    def add(self, job_id: int, username: str, via: Via, action: Action, detail: Mapping[str, Any]) -> None: ...
+    def add(
+        self,
+        job_id: int,
+        username: str,
+        via: Via,
+        action: Action,
+        detail: Mapping[str, Any],
+        planner_message: int | None = None,
+    ) -> None: ...
 
     def of_job(self, job_id: int) -> list[Activity]:
         """What was done to the job, oldest first."""
@@ -75,18 +85,27 @@ class PostgresActivityStore:
         except DatabaseError as e:
             raise ActivityError(str(e).splitlines()[0]) from None
 
-    def add(self, job_id: int, username: str, via: Via, action: Action, detail: Mapping[str, Any]) -> None:
+    def add(
+        self,
+        job_id: int,
+        username: str,
+        via: Via,
+        action: Action,
+        detail: Mapping[str, Any],
+        planner_message: int | None = None,
+    ) -> None:
         with self._db() as db:
             db.execute(
-                f"INSERT INTO {ACTIVITY_TABLE} (job_id, username, via, action, detail) VALUES (%s, %s, %s, %s, %s)",
-                (job_id, username, via, action, Jsonb(dict(detail))),
+                f"INSERT INTO {ACTIVITY_TABLE} (job_id, username, via, action, detail, planner_message) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (job_id, username, via, action, Jsonb(dict(detail)), planner_message),
             )
 
     def of_job(self, job_id: int) -> list[Activity]:
         with self._db() as db:
             rows = db.execute(
-                f"SELECT id, job_id, at, username, via, action, detail FROM {ACTIVITY_TABLE} WHERE job_id = %s "
-                "ORDER BY id",
+                f"SELECT id, job_id, at, username, via, action, detail, planner_message FROM {ACTIVITY_TABLE} "
+                "WHERE job_id = %s ORDER BY id",
                 (job_id,),
             ).fetchall()
         return [Activity(*row) for row in rows]

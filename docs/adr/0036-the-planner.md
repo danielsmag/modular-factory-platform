@@ -1,7 +1,7 @@
 # 0036: The planner answers people's questions as the person who asks
 
 - Status: accepted, 2027-01-02
-- Extends [0032](0032-ask-a-jobs-agent.md).
+- Extends [0032](0032-ask-a-jobs-agent.md). Point 4 is replaced by [0037](0037-the-planner-changes-jobs.md).
 
 ## Context
 

@@ -242,6 +242,8 @@ forbid:
   the team it is assigned to and the team that owns its project.
 - A tool is named as the model sees it: a workspace tool (`read_file`, `run`), a function of `tools.py`, or
   `<connection id>__<tool>`. `writing: true` keeps the ones that can change something; every `tools.py` function counts.
+- The `planner`'s tools are the platform's own, such as `stop_job`; its page lists them. To let it only read, forbid
+  `"*"` with `writing: true` for `agents: [planner]`.
 - A refused call is answered with the policy's name and description, and the run goes on.
 - `mode: log` in a file, or `[policies] mode = "log"` in `platform.toml` for all, refuses nothing and notes in the
   run's trace what it would have. A new home starts so.
