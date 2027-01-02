@@ -141,7 +141,7 @@ export const scheduledAlerts = (): Alert[] => taskAlerts(found?.tasks ?? [], hoo
 export function findingAlerts(): Alert[] {
   return (found?.findings ?? []).filter((f) => f.status === "open").map((f) => ({
     tag: KIND[f.kind],
-    text: [claim(f), " ", el("span", { title: `${f.job.key}: ${f.job.title} · ${f.other.key}: ${f.other.title}`, text: f.summary })],
+    text: [claim(f), el("span", { class: "alert-why", title: `${f.job.key}: ${f.job.title} · ${f.other.key}: ${f.other.title}`, text: f.summary })],
     actions: actions(f),
   }));
 }
