@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=../../schema/agent.schema.json
+#
+# A default agent, managed by the app: it changes only with a release and is never copied into the
+# home. To add to it, make agents/planner/ in the home with `extends: planner`.
+#
+# It is not a step of a pipe: a worker runs it on what a person writes in the page's Planner panel, and gives it tools
+# that read the platform as that person sees it.
+
+schema: 1
+description: Answers people's questions about their projects, jobs, runs and agents from what the platform has.
+model: anthropic:claude-sonnet-5-5
+prompt: prompt.md
+max_steps: 60
+timeout_minutes: 8
+max_tokens_total: 400000

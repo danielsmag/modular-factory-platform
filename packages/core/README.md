@@ -122,6 +122,18 @@ A job is one run of a pipe (`mfactory_core.jobs`, [docs/jobs-plan.md](../../docs
   the issue as the answer to a step with `who: author`; `input_text` puts an answer written on GitHub or Jira inside a fence, as
   data ([ADR 0004](../../docs/adr/0004-issue-answers.md)).
 
+## The planner
+
+People ask the planner about what the platform has ([ADR 0036](../../docs/adr/0036-the-planner.md)).
+
+- `reads.py` (`FactoryReads`) is what one person reads of the platform: projects, pipes, jobs, runs, desks, connections
+  and policies, each only as far as they may see it. The MCP tools and the planner both answer with it. A method's
+  docstring is the description a model reads.
+- `planner/messages.py` keeps the messages and answers (`mfactory_planner_messages`), with one open message a
+  conversation. `PlannerService` is what the page's routes call: a conversation is only its owner's.
+- `planner.asker` says who the planner answers as, and refuses a message with no active user behind it.
+- `planner/tools.py` wraps the reads for a model: what they give is fenced as data, and what they refuse is told.
+
 ## Home repository and projects
 
 The home repository is where a user manages the platform, as `AIRFLOW_HOME` is for Airflow. It holds

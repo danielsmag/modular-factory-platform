@@ -123,6 +123,12 @@ class PoliciesSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class PlannerSettings:
+    enabled: bool = True
+    """False: nobody can ask the planner, and the worker answers nothing for it."""
+
+
+@dataclass(frozen=True, slots=True)
 class AuthSettings:
     login: bool = True
     """Whether the page and the API need a signed-in user. It takes the platform database: without one, nobody signs
@@ -145,6 +151,7 @@ class PlatformSettings:
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
     trace: TraceSettings = field(default_factory=TraceSettings)
     policies: PoliciesSettings = field(default_factory=PoliciesSettings)
+    planner: PlannerSettings = field(default_factory=PlannerSettings)
     prices: dict[str, Price] = field(default_factory=dict)
     """``[prices."provider:model"]``: what a model costs per million tokens, over the built-in prices."""
 

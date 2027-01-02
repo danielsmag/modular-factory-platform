@@ -81,6 +81,13 @@ The token is `MFACTORY_SANDBOX_TOKEN` in `.env`.
 mode = "log"   # a new home starts so; change to "enforce" after you read the traces
 ```
 
+## planner
+
+```toml
+[planner]
+# enabled = true   # false turns the Planner panel off
+```
+
 ## prices
 
 What a model costs, in dollars per million tokens, shown as a run's estimated cost.

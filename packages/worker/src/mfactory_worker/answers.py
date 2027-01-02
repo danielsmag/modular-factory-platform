@@ -21,7 +21,6 @@ from mfactory_connections import ModelKeys, advice, needs_key
 from mfactory_core.jobs import (
     MAX_TEXT_CHARS,
     Job,
-    JobError,
     JobStore,
     Question,
     QuestionStore,
@@ -38,6 +37,7 @@ from mfactory_core.pipes.resolve import pipeline_from_declaration
 from mfactory_core.pricing import PriceBook
 from mfactory_core.redact import Redactor, env_secrets
 from mfactory_core.usage import TokenUsage
+from mfactory_worker.polling import poll
 
 log = logging.getLogger("mfactory.worker")
 
@@ -93,17 +93,7 @@ class Answerer:
         self._poll_seconds = poll_seconds
 
     def run_forever(self, stop: threading.Event) -> None:
-        while not stop.is_set():
-            try:
-                worked: bool = self.answer_one()
-            except JobError as e:  # the database is down or not ready: wait, and ask again
-                log.error("cannot reach the questions: %s", e)
-                worked = False
-            except Exception:  # nothing restarts this thread, so it must outlive what nobody foresaw
-                log.exception("a question could not be answered")
-                worked = False
-            if not worked:
-                stop.wait(self._poll_seconds)
+        poll(self.answer_one, stop, self._poll_seconds, "question")
 
     def answer_one(self) -> bool:
         """Take one question and answer it. False when none was waiting."""

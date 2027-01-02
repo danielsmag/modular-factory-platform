@@ -10,7 +10,7 @@ Pipes name agents in their steps. An agent is defined, extended and tested in th
 
 Default agents are never copied into the home. Editing a file changes only the draft. Jobs keep using the last deployed snapshot until you deploy again.
 
-The default agents are `intake`, `spec`, `build`, `reviewer` and `approve`, whose outcomes match the default pipe; `pick-teams`, for a `jobs` step with `choose`; and `read-reply`.
+The default agents are `intake`, `spec`, `build`, `reviewer` and `approve`, whose outcomes match the default pipe; `pick-teams`, for a `jobs` step with `choose`; `read-reply`; and `planner`, which answers people in the [Planner panel](/guides/web-ui#planner-panel) and is no step of a pipe.
 
 ## Folder
 

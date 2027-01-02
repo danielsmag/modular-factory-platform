@@ -9,6 +9,7 @@ from mfactory_core.users.model import User, team_holder
 
 if TYPE_CHECKING:
     from mfactory_core.jobs.model import Job
+    from mfactory_core.users.people import People
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,3 +54,10 @@ class Viewer:
         if self.access is None or self.access.user.org_admin or self.teams is None:
             return None
         return [project for project in self.teams if self.sees(project)]
+
+
+def viewer_of(people: "People | None", project_teams: Mapping[str, str] | None, user: User | None) -> Viewer:
+    """What ``user`` sees. With no user, or sign-in off (``people`` is None): everything. Raises UserStoreError."""
+    if people is None or user is None:
+        return Viewer(teams=project_teams)  # nothing is hidden: the teams are only shown
+    return Viewer(people.access(user), people.profile(user).accounts, project_teams)

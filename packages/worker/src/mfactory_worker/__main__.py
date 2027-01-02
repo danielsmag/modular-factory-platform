@@ -1,5 +1,6 @@
 """``mfactory-worker``: the compose file's worker service. Runs until it is stopped."""
 
+import contextlib
 import logging
 import os
 import signal
@@ -15,6 +16,7 @@ from mfactory.sdk.connections import use_resolver
 from mfactory_agents import AgentLoader, AgentSpec
 from mfactory_agents.langgraph_runner import LangGraphRunner
 from mfactory_agents.policies import load_policies
+from mfactory_agents.policy_view import PolicyReport
 from mfactory_agents.store import AgentStore, agent_store_state
 from mfactory_connections import GitHubConnectionTokens, ModelKey, ModelKeys, SdkConnections, connections_state
 from mfactory_connections.a2a import SdkA2AClient
@@ -22,17 +24,20 @@ from mfactory_core.errors import FactoryError
 from mfactory_core.github import HttpGitHubClient
 from mfactory_core.home import PlatformSettings, find_home, load_platform_settings
 from mfactory_core.home_source import build_home_source, github_tokens
-from mfactory_core.jobs import JobStore, job_store_state
+from mfactory_core.jobs import JobService, JobStore, job_store_state
 from mfactory_core.jobs.proposals import Directory, Place
+from mfactory_core.planner import PlannerStore, asker, planner_store
 from mfactory_core.pricing import PriceBook
 from mfactory_core.projects import build_project_loader
 from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
 from mfactory_core.projects.loader import FOLDER, ProjectLoader
-from mfactory_core.users import UserStore, user_store_state
+from mfactory_core.reads import FactoryReads
+from mfactory_core.users import Desks, People, UserStore, Viewer, user_store_state
 from mfactory_worker.agent_connections import AgentConnections
 from mfactory_worker.answers import Answerer
 from mfactory_worker.jobs_step import JobsStep
 from mfactory_worker.otel import OtelExport, otel_export
+from mfactory_worker.planner import Planner
 from mfactory_worker.remote_step import RemoteStep
 from mfactory_worker.sandbox_client import SandboxClient
 from mfactory_worker.worker import Worker
@@ -71,8 +76,9 @@ def main() -> int:
     tokens = GitHubConnectionTokens(connections, conn_id_for=lambda repo: named.for_repo(repo, GITHUB_ROLE))
     github = HttpGitHubClient(settings.github.api_url, github_tokens(os.environ, settings.github.api_url, tokens))
     users = user_store_state(os.environ).store if settings.auth.login else None
+    source = build_home_source(home, os.environ, connection=tokens)
     jobs_step = JobsStep(
-        build_home_source(home, os.environ, connection=tokens).pipeline,
+        source.pipeline,
         None if users is None else lambda: {team.slug for team in users.teams()},
     )
     token: str = os.environ.get(SANDBOX_TOKEN_ENV, "")
@@ -106,6 +112,18 @@ def main() -> int:
 
     def stop_after_this_job(signum: int, frame: FrameType | None) -> None:
         stop.set()
+
+    people: People | None = None if users is None else People(users)
+    desks: Desks | None = None if users is None else Desks(users, lambda: source.project_teams() or {})
+    asked_jobs = JobService(source, jobs)
+
+    def reads(viewer: Viewer) -> FactoryReads:
+        """What the planner reads for someone, as the API's MCP tools do."""
+        ids: list[str] = []
+        with contextlib.suppress(FactoryError):  # the connections page says why
+            ids = [row["conn_id"] for row in connections.rows()]
+        report = PolicyReport(home, AgentLoader(), settings.policies.mode, ids)
+        return FactoryReads(source, asked_jobs, desks, connections.rows, report.listing, viewer)
 
     def model_key(agent: AgentSpec) -> ModelKey | None:
         return keys.find(agent.provider, agent.key)
@@ -150,17 +168,35 @@ def main() -> int:
                 named.for_project,
                 PriceBook(settings.prices),
             )
-            answering = threading.Thread(target=answerer.run_forever, args=(stop,), name="answers")
+            threads = [threading.Thread(target=answerer.run_forever, args=(stop,), name="answers")]
+            messages: PlannerStore | None = planner_store(os.environ) if settings.planner.enabled else None
+            if messages is not None:
+                planner = Planner(
+                    name,
+                    messages,
+                    lambda username: asker(people, source.project_teams(), username),
+                    reads,
+                    agents,
+                    AgentLoader(),
+                    LangGraphRunner(keys=model_key),
+                    os.environ,
+                    Path(snapshots) / "planner",
+                    keys,
+                    PriceBook(settings.prices),
+                )
+                threads.append(threading.Thread(target=planner.run_forever, args=(stop,), name="planner"))
             log = logging.getLogger("mfactory.worker")
             log.info("%s is waiting for jobs", name)
             if sandbox is None:
                 log.warning("%s is not set: agents that work on a project's files will wait", SANDBOX_TOKEN_ENV)
-            answering.start()
+            for thread in threads:
+                thread.start()
             try:
                 worker.run_forever(stop)
             finally:  # also when the loop failed: the process must end, and the snapshots are still in use
                 stop.set()
-                answering.join()
+                for thread in threads:
+                    thread.join()
     except FactoryError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1

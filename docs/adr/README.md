@@ -63,6 +63,8 @@ it costs.
   adds, through a proxy
 - [0035-people-stop-jobs.md](0035-people-stop-jobs.md): a person can stop a job at any step, and every change a person
   makes to a job is logged
+- [0036-the-planner.md](0036-the-planner.md): an agent that answers people's questions about the platform, reads only,
+  and sees what the person who asks may see
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

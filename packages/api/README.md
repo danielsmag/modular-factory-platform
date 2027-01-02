@@ -32,6 +32,9 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | `POST /api/v1/jobs/{id}/stop` | body `{"reason"}` or `{"duplicate_of", "reason"?}`: ends the job as `rejected`, whatever its step ([ADR 0035](../../docs/adr/0035-people-stop-jobs.md)). 409 when it has finished, or without a reason |
 | `PUT /api/v1/jobs/{id}/assignee` | body `{"username"}` or `{"team"}`: assigns the job, or to nobody with neither. Needs sign-in |
 | `PUT /api/v1/jobs/{id}/waiting`, `POST /api/v1/jobs/{id}/continue` | makes the job wait for a user or a team (`{"username" or "team", "reason"}`) or for another job (`{"job", "reason"?}`, ended by that job reaching `done`; no sign-in needed), and ends the wait (`{"text"?}`, saved as `waiting.md`). While it waits, no worker claims it and `outcome` answers 409. Waiting for a user or a team needs sign-in |
+| `GET /api/v1/planner` | your conversations with the planner, and `error` when it cannot be asked ([ADR 0036](../../docs/adr/0036-the-planner.md)) |
+| `GET /api/v1/planner/conversations/{id}` | its `messages`: `status`, `answer`, `error`, and `calls`, what the planner looked at. 404 for another user's |
+| `POST /api/v1/planner/messages` | body `{"question", "conversation"?, "context"?}`. 202: a worker answers it, so read the conversation. 409 while its last message has no answer |
 | `GET /api/v1/docs` | the Swagger UI page. **Authorize** takes an API token, and `mfactory` as the write header |
 | `GET /api/v1/openapi.json` | the OpenAPI schema |
 | `POST /mcp` | the MCP tools over streamable HTTP; see `packages/mcp/README.md` |

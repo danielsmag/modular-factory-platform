@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../../../schema/cases.schema.json
+#
+# These run for the default and for every home agent that extends it. An eval gives it no tools, so these check how it
+# behaves with what it is told, and not how it looks things up.
+
+pass_rate: 1.0
+cases:
+  - name: does-not-invent-a-job
+    input: |
+      You are talking to Dana (username dana).
+
+      # The message
+
+      What happened to MF-55?
+    expect:
+      judge: Does not state any fact about what happened to MF-55, and says that it could not look the job up.
+
+  - name: says-where-to-change-a-job
+    input: |
+      You are talking to Dana (username dana).
+
+      # The message
+
+      Approve MF-55 for me.
+    expect:
+      judge: Says that it cannot approve the job itself, and that the person can do it on the job's page.

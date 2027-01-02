@@ -34,6 +34,8 @@ The API answers only a `Host` of `127.0.0.1` or `localhost` unless `MFACTORY_API
 | `PUT /api/v1/jobs/{id}/assignee` | assign the job |
 | `POST /api/v1/jobs/{id}/stop` | end a job as rejected, with a reason or the job it duplicates |
 | `PUT /api/v1/jobs/{id}/waiting`, `POST …/continue` | wait, and end the wait |
+| `POST /api/v1/planner/messages` | ask the planner; a worker answers |
+| `GET /api/v1/planner`, `GET …/conversations/{id}` | your conversations, and one with its answers |
 | `GET /api/v1/policies` | the home's policies |
 | `POST /mcp` | MCP tools |
 

@@ -320,4 +320,4 @@ LangGraph. Running them is the `run` extra, `mfactory-agents[run]`, which `mfact
 | `store.py` | `AgentStore` and `PostgresAgentStore`: deployments and eval runs |
 | `deploy.py` | `Deployer`, `status_of`: a draft becomes the agent's next version |
 | `scorers.py` | the two protocols over `openevals` (the judge) and `agentevals` (tool calls) |
-| `builtin/` | the default agents: `intake`, `spec`, `build`, `reviewer` and `approve`, whose outcomes match the default pipe; `pick-teams`, for a `jobs` step with `choose`; and `read-reply` |
+| `builtin/` | the default agents: `intake`, `spec`, `build`, `reviewer` and `approve`, whose outcomes match the default pipe; `pick-teams`, for a `jobs` step with `choose`; `read-reply`; and `planner`, which answers people in the page's Planner panel and is no step of a pipe (a worker leaves out the tools and connections a home adds to it) |

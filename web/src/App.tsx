@@ -2,6 +2,7 @@ import { memo, useEffect, useState } from "react";
 import { Login } from "./components/Login";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
+import { startPlannerChat } from "./views/planner-chat";
 import { session, watchSignOut, type Session, type User } from "./lib/session";
 
 function ShellView({ user }: { user: User | null }) {
@@ -19,6 +20,8 @@ function ShellView({ user }: { user: User | null }) {
             <span id="foot-right" />
           </footer>
         </div>
+        {/* The chat with the planner, beside any page; planner-chat.ts fills it and shows it. */}
+        <aside className="planner-panel" id="planner-panel" aria-label="Planner" hidden />
       </div>
       <div id="layer" />
     </>
@@ -36,8 +39,10 @@ function Dashboard({ user }: { user: User | null }) {
     void import("./legacy/dashboard").then((legacy) => {
       if (!cancelled) legacy.start(user);
     });
+    const stopChat = startPlannerChat();
     return () => {
       cancelled = true;
+      stopChat();
     };
   }, [user]);
   return <Shell user={user} />;
