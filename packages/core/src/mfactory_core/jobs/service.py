@@ -16,10 +16,12 @@ from mfactory_core.jobs.activity import ActivityStore
 from mfactory_core.jobs.engine import by_a_person, move, outcomes, pr_closed, start, stop
 from mfactory_core.jobs.inputs import input_text, latest_files, without_proposal
 from mfactory_core.jobs.model import (
+    EFFORTS,
     JOBS_STEP,
     PRIORITIES,
     REMOTE_NOTE,
     SUB_JOBS,
+    Effort,
     HistoryEntry,
     Job,
     JobConflictError,
@@ -46,6 +48,13 @@ from mfactory_core.redact import Redactor
 from mfactory_core.users.model import team_holder
 
 
+def _known(effort: Effort) -> Effort:
+    """The effort, checked: a model may have written it. Raises JobError."""
+    if effort not in EFFORTS:
+        raise JobError(f'"{effort}" is no effort: it is one of {", ".join(EFFORTS)}')
+    return effort
+
+
 class JobService:
     def __init__(self, source: DashboardSource, state: JobStoreState, redact: Redactor | None = None) -> None:
         """``redact`` masks the secrets in a question before it is kept; without it, only what looks like one."""
@@ -70,11 +79,18 @@ class JobService:
         return self._state.activity
 
     def create(
-        self, project: str, pipe: str | None, title: str, text: str, priority: Priority = "normal"
+        self,
+        project: str,
+        pipe: str | None,
+        title: str,
+        text: str,
+        priority: Priority = "normal",
+        effort: Effort = "default",
     ) -> Job:
         """A job on the project's pipe as it is now. Raises ProjectNotFoundError, ProjectError, PipeNotFoundError."""
         pipeline: Pipeline = self._source.pipeline(project, pipe)
-        made: Job = replace(start(pipeline, project=project, title=title.strip(), text=text), priority=priority)
+        made: Job = start(pipeline, project=project, title=title.strip(), text=text)
+        made = replace(made, priority=priority, effort=_known(effort))
         created: Job | None = self.store.create(made)
         assert created is not None  # only a job from an issue can be refused
         return created
@@ -97,10 +113,11 @@ class JobService:
         assignee: str,
         by: str,
         priority: Priority | None = None,
+        effort: Effort | None = None,
     ) -> Job:
         """A job opened for another one of the project, which waits for it, and for the sub jobs it already waits for,
-        until all are ``done``. With no ``pipe`` a person answers it once and no agent runs. With no ``priority`` it has
-        its parent's. Returns the new job.
+        until all are ``done``. With no ``pipe`` a person answers it once and no agent runs. With no ``priority``
+        or ``effort`` it has its parent's. Returns the new job.
 
         ``by`` is the username of who asks, "" with sign-in off. Who may be assigned is the caller's to check. Raises
         JobError for a job that has finished, is itself a sub job or waits for something else, and what ``create``
@@ -122,7 +139,12 @@ class JobService:
         if not job.open:
             raise JobError(f'the pipe "{pipeline.name}" has no step switched on: there is nothing to wait for')
         job = replace(
-            job, assignee=assignee, parent_id=job_id, holds_parent=True, priority=priority or parent.priority
+            job,
+            assignee=assignee,
+            parent_id=job_id,
+            holds_parent=True,
+            priority=priority or parent.priority,
+            effort=effort or parent.effort,
         )
         return self.store.create_sub_job(job, by, datetime.now(UTC))
 
@@ -144,7 +166,14 @@ class JobService:
             team: str = each.team or owners.get(each.project, "")
             made: Job = start(ONE_ANSWER, project=project, title=each.title, text=each.text)
             holder: str = team_holder(team) if team else ""
-            made = replace(made, assignee=holder, parent_id=job.id, holds_parent=True, priority=job.priority)
+            made = replace(
+                made,
+                assignee=holder,
+                parent_id=job.id,
+                holds_parent=True,
+                priority=job.priority,
+                effort=job.effort,
+            )
             opened.append((made, given))
         return opened
 
@@ -245,6 +274,15 @@ class JobService:
         if priority not in PRIORITIES:  # a model may have written it
             raise JobError(f'"{priority}" is no priority: it is one of {", ".join(PRIORITIES)}')
         self.store.prioritize(job_id, priority)
+        return self.get(job_id)
+
+    def set_effort(self, job_id: int, effort: Effort) -> Job:
+        """Say how hard the job's agents think, from the next run on: one at work keeps what it started with. Its sub
+        jobs keep theirs. Raises OutcomeError for a job that has finished."""
+        job: Job = self.get(job_id)
+        if not job.open:
+            raise OutcomeError(f"job {job_key(job_id)} has finished ({job.status})")
+        self.store.set_effort(job_id, _known(effort))
         return self.get(job_id)
 
     def wait(self, job_id: int, holder: str, reason: str, by: str) -> Job:
@@ -495,6 +533,7 @@ class JobService:
             "attempts": job.attempts,
             "assignee": job.assignee,
             "priority": job.priority,
+            "effort": job.effort,
             "waiting_for": job.waiting_for,
             "waiting_reason": job.waiting_reason,
             "waiting_by": job.waiting_by,

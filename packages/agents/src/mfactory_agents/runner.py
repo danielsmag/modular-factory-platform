@@ -81,7 +81,14 @@ class TokensUsed:
     usage: TokenUsage
 
 
-type RunEvent = TextDelta | TextDone | ToolStarted | ToolEnded | TokensUsed
+@dataclass(frozen=True, slots=True)
+class Noted:
+    """Something about the run itself that a reader of its trace should know."""
+
+    text: str
+
+
+type RunEvent = TextDelta | TextDone | ToolStarted | ToolEnded | TokensUsed | Noted
 type RunListener = Callable[[RunEvent], None]
 """Told what a run does while it does it, so a page can show it live. Called on the thread that runs the agent, so it
 must be quick, and must not raise: a listener that fails does not stop the run."""

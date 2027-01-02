@@ -1,7 +1,7 @@
 // What the Jobs pages share: how a job's status looks, the links to its issue and pull request, and the small parts of
 // a form.
 import { el } from "../lib/dom";
-import type { HistoryEntry, IssueRef, Job, JobDetail, Priority, Status } from "./job-data";
+import type { Effort, HistoryEntry, IssueRef, Job, JobDetail, Priority, Status } from "./job-data";
 import * as data from "./job-data";
 
 /** A job as people name it: its key, as `MF-57`, unique across the platform. */
@@ -45,6 +45,12 @@ export function priorityChip(job: Job): HTMLElement | null {
 /** The levels as the options of a dropdown. */
 export const priorityOptions = (chosen: Priority | "", prefix = ""): HTMLElement[] =>
   data.PRIORITIES.map((value) => el("option", { value, text: `${prefix}${PRIORITY_NAME[value]}`, selected: value === chosen }));
+
+// ---- how hard its agents think ----
+export const EFFORT_NAME: Record<Effort, string> = { default: "Model's default", low: "Low", medium: "Medium", high: "High" };
+export const EFFORT_HELP = "How hard its agents think. Lower mostly costs less, and may do worse on hard work.";
+export const effortOptions = (chosen: Effort | "", prefix = ""): HTMLElement[] =>
+  data.EFFORTS.map((value) => el("option", { value, text: `${prefix}${EFFORT_NAME[value]}`, selected: value === chosen }));
 
 // ---- how a status looks ----
 export type Look = { cls: string; text: string; hint: string };

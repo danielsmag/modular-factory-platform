@@ -18,6 +18,7 @@ job is ``done``, and needs no sign-in.
 
 ``PUT /jobs/{id}/priority`` says how urgent an open job is, which anyone who sees it may do, also with sign-in off.
 Workers take the most urgent job first. A sub job opened with no priority has its parent's.
+``PUT /jobs/{id}/effort`` says how hard its agents think, by the same rules. The next run of an agent uses it.
 
 ``POST /jobs/{id}/stop`` ends a job as ``rejected`` at any step, with a reason or the job it duplicates. Who may answer
 a maintainer's step of the job may stop it.
@@ -55,6 +56,7 @@ from mfactory_core.dashboard import ProjectError, ProjectNotFoundError
 from mfactory_core.jobs import (
     PRIORITIES,
     SUB_JOBS,
+    Effort,
     Job,
     JobActions,
     JobError,
@@ -80,6 +82,7 @@ class NewJob(BaseModel):
     title: str = Field(min_length=1)
     text: str = ""
     priority: Priority = "normal"
+    effort: Effort = "default"
 
 
 class ProposedJob(BaseModel):
@@ -117,6 +120,10 @@ class Urgency(BaseModel):
     priority: Priority
 
 
+class Thinking(BaseModel):
+    effort: Effort
+
+
 class NewSubJob(Assignment):
     """``username`` or ``team`` is who it is assigned to."""
 
@@ -126,6 +133,8 @@ class NewSubJob(Assignment):
     """One of the project's pipes. When not given a person answers the job once, and no agent runs."""
     priority: Priority | None = None
     """The priority of the job that opens it when not given."""
+    effort: Effort | None = None
+    """As for ``priority``."""
 
 
 class Wait(Assignment):
@@ -293,7 +302,9 @@ def jobs_router(
     @router.post("/jobs", status_code=status.HTTP_201_CREATED, dependencies=write)
     def create_job(body: NewJob, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
         try:
-            made: Job = as_viewer(viewer).create(body.project, body.pipe, body.title, body.text, body.priority)
+            made: Job = as_viewer(viewer).create(
+                body.project, body.pipe, body.title, body.text, body.priority, body.effort
+            )
             return detail(made, viewer)
         except REFUSED as e:
             raise refused(e) from None
@@ -456,12 +467,26 @@ def jobs_router(
         except REFUSED as e:
             raise refused(e) from None
 
+    @router.put("/jobs/{job_id}/effort", dependencies=write)
+    def set_effort(job_id: int, body: Thinking, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
+        try:
+            return detail(as_viewer(viewer).set_effort(job_id, body.effort), viewer)
+        except REFUSED as e:
+            raise refused(e) from None
+
     @router.post("/jobs/{job_id}/sub-jobs", status_code=status.HTTP_201_CREATED, dependencies=write)
     def open_sub_job(job_id: int, body: NewSubJob, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
         """Open a job this one waits for. Answers this one, with the new job in ``sub_jobs``."""
         try:
             as_viewer(viewer).open_sub_job(
-                job_id, body.pipe or None, body.title, body.text, body.username, body.team, body.priority
+                job_id,
+                body.pipe or None,
+                body.title,
+                body.text,
+                body.username,
+                body.team,
+                body.priority,
+                body.effort,
             )
             return detail(jobs.get(job_id), viewer)
         except REFUSED as e:

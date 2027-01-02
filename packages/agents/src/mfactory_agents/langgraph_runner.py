@@ -25,6 +25,7 @@ from mfactory_agents.runner import (
     AgentTool,
     ModelCredentials,
     ModelKeys,
+    Noted,
     RunEvent,
     RunListener,
     SchemaTool,
@@ -64,6 +65,9 @@ class _Narrator:
             self._listener(event)
         except Exception:  # a page that cannot be told must not stop the agent
             log.exception("a run listener failed")
+
+    def note(self, text: str) -> None:
+        self._tell(Noted(text))
 
     def chunk(self, message: object) -> None:
         if isinstance(message, AIMessageChunk) and message.text:
@@ -105,20 +109,29 @@ def keep_langsmith_off() -> None:
         os.environ[name] = "false"
 
 
+TAKE_EFFORT: Final[tuple[str, ...]] = (
+    "anthropic:claude-opus-5-6",
+    "anthropic:claude-sonnet-5-6",
+    "anthropic:claude-haiku-5-5",
+)
+"""Models that take ``low``, ``medium`` and ``high`` by Anthropic's documentation, and whose LangChain profile does not
+say so. A model with neither is not sent an effort: one that takes none refuses the whole call."""
+
+
 class LangGraphRunner:
     """Adapter: ``AgentRunner`` over ``langchain.agents.create_agent``, which builds the LangGraph graph.
 
     The model comes from ``agent.model`` (``provider:model``). Its key comes from ``keys`` when that finds one, asked
     at every run so a connection changed in the web applies at once; else the provider's own environment variable.
-    A graph is built once per agent content, so an eval of many cases imports ``tools.py`` once; a run that is given
-    tools of its own, or a guard, builds its graph for that run.
+    A graph is built once per agent content and effort, so an eval of many cases imports ``tools.py`` once; a run that
+    is given tools of its own, or a guard, builds its graph for that run.
     """
 
     def __init__(self, keys: ModelKeys | None = None, clock: Callable[[], float] = time.monotonic) -> None:
         keep_langsmith_off()
         self._keys = keys
         self._clock = clock
-        self._graphs: dict[tuple[str, str, str, str], Any] = {}
+        self._graphs: dict[tuple[str, str, str, str, str], tuple[Any, str]] = {}
 
     def run(
         self,
@@ -132,7 +145,10 @@ class LangGraphRunner:
         state: dict[str, Any] | None = None
         narrator: _Narrator | None = _Narrator(listener) if listener else None
         try:
-            stream = self._graph(agent, tools, guard).stream(
+            graph, note = self._graph(agent, tools, guard)
+            if narrator and note:
+                narrator.note(note)
+            stream = graph.stream(
                 {"messages": [HumanMessage(text)]},
                 config={"recursion_limit": agent.max_steps},
                 # `values` is the state after each step, so a cap is checked between steps; `messages` is the model's
@@ -170,26 +186,29 @@ class LangGraphRunner:
                 f"{agent.name}: ran for {seconds / 60:.0f} minutes, over its timeout_minutes of {agent.timeout_minutes}"
             )
 
-    def _graph(self, agent: AgentSpec, tools: Sequence[AgentTool], guard: ToolGuard | None) -> Any:
+    def _graph(self, agent: AgentSpec, tools: Sequence[AgentTool], guard: ToolGuard | None) -> tuple[Any, str]:
+        """The agent's graph, and what to say in the trace about its effort."""
         credentials: ModelCredentials | None = self._keys(agent) if self._keys else None
-        key: tuple[str, str, str, str] = (
+        key: tuple[str, str, str, str, str] = (
             agent.name,
             agent.content_hash,
+            agent.effort or "",
             credentials.api_key if credentials else "",
             credentials.base_url if credentials else "",
         )
         own: bool = bool(tools) or guard is not None
         if own or key not in self._graphs:
             functions: list[Any] = self._tools(agent)
-            built: Any = create_agent(
-                init_chat_model(agent.model, **_client_options(agent, credentials)),
+            model, note = _model(agent, credentials)
+            graph: Any = create_agent(
+                model,
                 tools=[*functions, *map(_as_langchain, tools)],
                 system_prompt=system_prompt(agent),
                 middleware=[] if guard is None else [_guarding(guard, _writing(functions, tools))],
             )
             if own:
-                return built
-            self._graphs[key] = built
+                return graph, note
+            self._graphs[key] = (graph, note)
         return self._graphs[key]
 
     @staticmethod
@@ -239,6 +258,18 @@ def _as_langchain(tool: AgentTool) -> Any:
         args_schema=dict(tool.schema),
         infer_schema=False,
     )
+
+
+def _model(agent: AgentSpec, credentials: ModelCredentials | None) -> tuple[Any, str]:
+    """The chat model, with the agent's effort when it takes that one, and what to say in the trace about it."""
+    options: dict[str, Any] = _client_options(agent, credentials)
+    model: Any = init_chat_model(agent.model, **options)
+    if agent.effort is None:
+        return model, ""
+    levels: Sequence[str] = (getattr(model, "profile", None) or {}).get("reasoning_effort_levels") or ()
+    if agent.effort not in levels and agent.model not in TAKE_EFFORT:
+        return model, f"Effort {agent.effort} was not used: {agent.model} is not known to take it."
+    return init_chat_model(agent.model, **options, reasoning_effort=agent.effort), f"Effort: {agent.effort}"
 
 
 def _client_options(agent: AgentSpec, credentials: ModelCredentials | None) -> dict[str, Any]:

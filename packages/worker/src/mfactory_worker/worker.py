@@ -441,7 +441,8 @@ class Worker:
     ) -> Executed:
         """Run the agent: in a workspace of the job's repository when it has one, else on the text alone."""
         # The runner finds the model's key from the agent alone, so the project's connection goes in as its `key`.
-        agent = replace(agent, key=agent.key or self._project_key_for(job, agent))
+        effort: str | None = None if job.effort == "default" else job.effort
+        agent = replace(agent, key=agent.key or self._project_key_for(job, agent), effort=effort)
         if agent.workspace == "none":
             result = runner.run(agent, text, tools, listener=trace)
             return Executed(result, job, result.outcome)

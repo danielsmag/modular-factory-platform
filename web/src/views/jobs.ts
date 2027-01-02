@@ -11,10 +11,10 @@ import { noPanel } from "../lib/side-panel";
 import { tableBox } from "../lib/table-box";
 import type { Choice } from "../lib/table-box";
 import { keepTraces } from "../lib/trace-view";
-import { BLOCKED, STATUS, decisionLine, deciderName, displayStatus, failure, field, issueLink, issueText, jobLabel, look, notice, priorityChip, priorityOptions, prLink, statusPill, stopped } from "./job-common";
+import { BLOCKED, EFFORT_HELP, STATUS, decisionLine, deciderName, displayStatus, effortOptions, failure, field, issueLink, issueText, jobLabel, look, notice, priorityChip, priorityOptions, prLink, statusPill, stopped } from "./job-common";
 import type { Shown } from "./job-common";
 import * as data from "./job-data";
-import type { Job, Listing, Priority, ProjectChoice, Slot, Status } from "./job-data";
+import type { Effort, Job, Listing, Priority, ProjectChoice, Slot, Status } from "./job-data";
 import { jobPage } from "./job-page";
 import { jobHref, jobsRoute } from "./job-route";
 import type { JobsRoute } from "./job-route";
@@ -155,9 +155,9 @@ function newJobForm(choices: ProjectChoice[], options: Options): HTMLElement {
   const sending = data.pendingOf("new")?.state === "sending";
   const canMake = (): boolean => !sending && form.project !== "" && form.title.trim() !== "" && !chosen?.problem;
   const create = async (): Promise<void> => {
-    const id = await data.createJob(form.project, form.pipe, form.title.trim(), form.text, form.priority);
+    const id = await data.createJob(form.project, form.pipe, form.title.trim(), form.text, form.priority, form.effort);
     if (id === null) return;
-    Object.assign(form, { open: false, pipe: "", title: "", text: "", priority: "normal" });
+    Object.assign(form, { open: false, pipe: "", title: "", text: "", priority: "normal", effort: "default" });
     location.hash = jobHref(id);
   };
   // The button follows the title as it is typed: nothing redraws the page under the cursor.
@@ -187,6 +187,12 @@ function newJobForm(choices: ProjectChoice[], options: Options): HTMLElement {
           form.priority = (ev.target as HTMLSelectElement).value as Priority;
         },
       }, priorityOptions(form.priority)), "Agents take the most urgent job first."),
+      field("Effort", el("select", {
+        "data-focus": "job-effort",
+        onchange: (ev: Event) => {
+          form.effort = (ev.target as HTMLSelectElement).value as Effort;
+        },
+      }, effortOptions(form.effort)), EFFORT_HELP),
       field("Title", el("input", {
         type: "text", value: form.title, maxlength: 200, "data-focus": "job-title", placeholder: "Printing fails on page 2",
         oninput: (ev: Event) => {

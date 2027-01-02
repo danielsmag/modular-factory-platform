@@ -334,6 +334,37 @@ def test_a_job_over_its_projects_budget_waits_until_the_cap_is_raised(tmp_path: 
     assert [name for name, _ in runner.asked] == ["intake"] and jobs.rows[job.id].step != job.step
 
 
+def test_a_jobs_effort_reaches_a_model_that_takes_it_and_the_trace_says_so(tmp_path: Path) -> None:
+    def run(profile: dict[str, object]) -> tuple[list[object], list[str]]:
+        """What each model was built with, and the notes of the run's trace."""
+        asked: list[object] = []
+
+        def chat_model(name: str, **options: object) -> FakeMessagesListChatModel:
+            asked.append(options.get("reasoning_effort"))
+            return FakeMessagesListChatModel(responses=[AIMessage(content="Fine.\nOUTCOME: ACCEPT")], profile=profile)
+
+        jobs, traces = MemoryJobStore(), MemoryTraceStore()
+        worker = Worker(
+            "w1",
+            jobs,
+            Deployed(),  # type: ignore[arg-type]  # the half of AgentStore the worker uses
+            AgentLoader(),
+            LangGraphRunner(),
+            {"ANTHROPIC_API_KEY": "k"},
+            tmp_path / "snapshots",
+            traces=traces,
+        )
+        job: Job = start(load_pipes(tmp_path).get("default"), project="shop", title="Export", text="")
+        jobs.create(replace(job, effort="low"))
+        with patch.object(langgraph_runner, "init_chat_model", chat_model):
+            assert worker.run_one() is True and jobs.rows[1].step == "spec"
+        return asked, [e.data["text"] for e in traces.events(traces.runs(1)[0].id) if e.kind == "note"]
+
+    assert run({"reasoning_effort_levels": ["low", "high"]}) == ([None, "low"], ["Effort: low"])
+    unused = "Effort low was not used: anthropic:claude-sonnet-5-5 is not known to take it."
+    assert run({}) == ([None], [unused])  # the call would be refused, so the run goes on without it
+
+
 def test_a_secret_never_reaches_the_trace() -> None:
     key, token = "known-model-key-1234", "ghp_" + "a1B2c3D4e5" * 3
     traces = MemoryTraceStore()
@@ -715,15 +746,16 @@ pipes:
     store.create(start(pipes.get("reviewed"), project="shop", title="New checkout", text="Take cards"))
     jobs.report(1, "spec", "DONE", "Use the new gateway")
     jobs.prioritize(1, "high")
+    jobs.set_effort(1, "low")
 
     assert worker.run_one() is True
     assert store.rows[1].note.startswith('there is no team "ciso"') and not jobs.sub_jobs(1)  # none, not just one
     teams.add("ciso")
     clock.now += timedelta(minutes=6)
     assert worker.run_one() is True and worker.run_one() is False
-    assert [(s.title, s.assignee, s.priority) for s in jobs.sub_jobs(1)] == [
-        ("DNS", "team:devops", "high"),
-        ("Security review", "team:ciso", "high"),
+    assert [(s.title, s.assignee, s.priority, s.effort) for s in jobs.sub_jobs(1)] == [
+        ("DNS", "team:devops", "high", "low"),
+        ("Security review", "team:ciso", "high", "low"),
     ]
     assert "```text\nUse the new gateway\n```" in jobs.input_for(jobs.get(2))
     with pytest.raises(JobError, match="PASS or FAIL"):
@@ -1358,6 +1390,7 @@ def test_the_planner_changes_nothing_its_asker_may_not_change(tmp_path: Path) ->
         ("create_job", {"project": "vault", "title": "Mine"}),
         ("assign_job", hidden | {"username": "dana"}),
         ("set_priority", hidden | {"priority": "urgent"}),
+        ("set_effort", hidden | {"effort": "high"}),
         ("make_job_wait", hidden | {"username": "dana", "reason": "Mine"}),
         ("continue_job", hidden),
         ("open_sub_job", hidden | {"title": "Mine"}),

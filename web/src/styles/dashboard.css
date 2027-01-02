@@ -1268,7 +1268,7 @@ a.btn { display: inline-block; text-decoration: none; }
 .job-main { flex: 1 1 0; min-width: 0; }
 .job-main > * + * { margin-top: 16px; }
 .job-main > .crumbs { margin-bottom: -8px; }
-.job-actions { display: flex; gap: 8px; flex: none; }
+.job-actions { display: flex; flex-wrap: wrap; gap: 8px; flex: none; }
 .job-actions .btn[aria-pressed="true"] { background: var(--nav-on); border-color: var(--line-2); }
 .job-meta { margin-bottom: 0; }
 .banner.wait { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; margin: 0; border-color: color-mix(in srgb, var(--st-waiting) 50%, transparent); background: color-mix(in srgb, var(--st-waiting) 8%, transparent); }

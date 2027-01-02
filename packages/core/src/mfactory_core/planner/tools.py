@@ -17,7 +17,7 @@ from typing import Any, Final
 
 from mfactory_core.budgets import ORGANIZATION
 from mfactory_core.errors import FactoryError
-from mfactory_core.jobs import Job, JobActions, JobService, Priority
+from mfactory_core.jobs import Effort, Job, JobActions, JobService, Priority
 from mfactory_core.planner.findings import FindingKind, Findings
 from mfactory_core.planner.messages import PlannerError
 from mfactory_core.planner.tasks import WEEKDAYS, Every, Schedule, SeenTask, Tasks, task_row
@@ -53,6 +53,7 @@ CHANGE_TOOLS: Final = (
     "create_job",
     "assign_job",
     "set_priority",
+    "set_effort",
     "make_job_wait",
     "continue_job",
     "open_sub_job",
@@ -192,16 +193,19 @@ class PlannerTools:
         with self._change("delete_scheduled_question", Target()):
             return f"deleted: {self._tasks.delete(self._username, question_id).question}"
 
-    def create_job(self, project: str, title: str, text: str = "", pipe: str | None = None) -> dict[str, Any]:
+    def create_job(
+        self, project: str, title: str, text: str = "", pipe: str | None = None, effort: Effort = "default"
+    ) -> dict[str, Any]:
         """Start a job in a project. Its agents start on their own and spend model tokens.
 
         ``title`` and ``text`` say what to do; the job's first step reads them. ``pipe`` is one of the project's pipes,
-        its default one when not given. Each call makes a new job, so do not repeat one that worked.
+        its default one when not given. ``effort`` is as in ``set_effort``. Each call makes a new job, so do not repeat
+        one that worked.
         """
         row: dict[str, Any] = self._reads.project(project)
         name: str = str(row["name"])
         with self._change("create_job", Target(name, pipe or self._default_pipe(name))):
-            return self._jobs.summary(self._actions.create(name, pipe, title, text))
+            return self._jobs.summary(self._actions.create(name, pipe, title, text, effort=effort))
 
     def assign_job(self, job_id: int | str, username: str = "", team: str = "") -> dict[str, Any]:
         """Assign a job to a user or a team, in place of who has it. With neither it is assigned to nobody."""
@@ -215,6 +219,14 @@ class PlannerTools:
         job: Job = self._reads.job(job_id)
         with self._change("set_priority", _of(job)):
             return self._jobs.summary(self._actions.prioritize(job.id, priority))
+
+    def set_effort(self, job_id: int | str, effort: Effort) -> dict[str, Any]:
+        """Say how hard a job's agents think: ``low``, ``medium``, ``high``, or ``default`` for each model's own. Lower
+        mostly costs less, and may do worse on hard work. It counts from the job's next agent run, and its sub jobs keep
+        theirs. A model that takes no effort runs as before."""
+        job: Job = self._reads.job(job_id)
+        with self._change("set_effort", _of(job)):
+            return self._jobs.summary(self._actions.set_effort(job.id, effort))
 
     def make_job_wait(
         self,
@@ -249,7 +261,7 @@ class PlannerTools:
     ) -> dict[str, Any]:
         """Open a job that ``job_id`` then waits for, in the same project. Gives the new job. Without a ``pipe`` a
         person answers it once and no agent runs; ``username`` or ``team`` is who. With a ``pipe`` its agents do it. It
-        starts with the priority of ``job_id``."""
+        starts with the priority and the effort of ``job_id``."""
         job: Job = self._reads.job(job_id)
         with self._change("open_sub_job", Target(job.project, pipe or job.pipe, job.assignee)):
             return self._jobs.summary(self._actions.open_sub_job(job.id, pipe, title, text, username, team))

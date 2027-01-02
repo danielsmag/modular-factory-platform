@@ -46,6 +46,14 @@ A job is urgent, high, normal or low, and normal unless you say otherwise. Anyon
 
 A sub job starts with the priority of the job that opened it. Changing that job later does not change its sub jobs. A job from an issue or a ticket starts as normal.
 
+## Effort
+
+Effort is how hard the job's agents think before they answer: the model's default, low, medium or high. Lower mostly costs less, and may do worse on hard work. Anyone who sees an open job may change it, and the job's next agent run uses it; an agent already at work does not change.
+
+The default is the model's own. For Claude Sonnet 5.5, which the default agents use, it is high. For Claude Opus 5.6, Sonnet 5.6 and Haiku 5.5 it is medium, so high costs more there.
+
+Some models take no effort, such as most local ones. They run as always, and the run's trace says the effort was not used. Agents that run elsewhere do not get it. A sub job starts with the effort of the job that opened it.
+
 ## Wait, assignee, continue
 
 A job can wait for a user, a team, or another job. While it waits, no worker claims it. Waiting for a user or a team needs sign-in.
