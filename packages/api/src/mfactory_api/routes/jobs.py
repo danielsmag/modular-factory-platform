@@ -24,7 +24,7 @@ Workers take the most urgent job first. A sub job opened with no priority has it
 a maintainer's step of the job may stop it.
 
 ``POST /jobs/{id}/outcome`` both answers a human step and reports any other step's outcome by hand, such as
-a ``checks`` step no worker runs yet. It names the step it answers, so an answer sent from a page that is out
+a ``merge`` step no worker runs yet. It names the step it answers, so an answer sent from a page that is out
 of date is refused instead of moving the job twice. With sign-in on, a job of a project the user does not see is
 not there (404), only those the step's ``who`` names may answer it, and the user is recorded as ``by``. (A step for
 the author is also answered by their reply on the issue, where the tracker says who wrote it:

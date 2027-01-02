@@ -16,6 +16,7 @@ from mfactory_core.jobs.activity import ActivityStore
 from mfactory_core.jobs.engine import by_a_person, move, outcomes, pr_closed, start, stop
 from mfactory_core.jobs.inputs import input_text, latest_files, without_proposal
 from mfactory_core.jobs.model import (
+    CI_NOTE,
     EFFORTS,
     JOBS_STEP,
     PRIORITIES,
@@ -529,6 +530,7 @@ class JobService:
             "pr": None if job.pr_number is None else {"number": job.pr_number, "url": job.pr_url},
             "note": job.note,
             "with_remote": job.status == "running" and job.note.startswith(REMOTE_NOTE),
+            "waiting_for_ci": job.status == "running" and job.note.startswith(CI_NOTE),
             "issue_note": job.issue_note,
             "attempts": job.attempts,
             "assignee": job.assignee,
@@ -610,7 +612,11 @@ class JobService:
             "outcomes": outcomes(job, pipeline),
             "waits_at_jobs_step": self.waits_at_jobs_step(job),
             "head_sha": job.head_sha,
-            "manual": step is not None and job.open and by_a_person(step) and step.type != "human",
+            # ``waiting`` also holds for a step a worker gave to a person (``hand_over``).
+            "manual": step is not None
+            and job.open
+            and step.type != "human"
+            and (job.status == "waiting" or by_a_person(step)),
             "who": options.get("who"),
             "ask": options.get("ask"),
             "shows": options.get("shows"),

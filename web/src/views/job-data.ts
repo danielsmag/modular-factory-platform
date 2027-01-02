@@ -54,6 +54,8 @@ export type Job = {
   note: string;
   /** An agent that runs elsewhere is doing the step now: `note` says how it goes. */
   with_remote: boolean;
+  /** The repository's CI works on the job's commit: `note` says how far it is. */
+  waiting_for_ci: boolean;
   /** Why the job's Jira ticket did not move with it. The job itself goes on. */
   issue_note: string;
   attempts: number;
@@ -159,7 +161,8 @@ export type JobDetail = Job & {
   who: string | string[] | null;
   ask: string | null;
   shows: string | null;
-  /** A person does the step, though it is not a human step: `manual: true` in the pipe, or no worker runs its type yet. */
+  /** A person does the step, though it is not a human step: `manual: true` in the pipe, no worker runs its type yet,
+   * or a worker could not tell how it ends, and `note` says why. */
   manual: boolean;
   /** The job waits for the sub jobs its `jobs` step opened: the step may be answered before they end, and "Continue" is
    * refused. */

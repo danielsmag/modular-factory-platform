@@ -120,6 +120,8 @@ Developer settings → GitHub Apps → New. Turn webhooks off. Give it these rep
 | **Contents: read and write** | read: following a home; write: the worker's `build` agent commits to `factory/MF-<id>` |
 | **Pull requests: read and write** | the worker's `build` agent opens a draft pull request and reads its state |
 | **Issues: read and write** | the scheduler reads labelled issues and comments on them |
+| **Checks: read**, **Commit statuses: read** | the worker's `checks` step, with `ci: wait` |
+| **Actions: read** | optional: gives the next agent the log of a check that failed |
 | **Workflows: read and write** | only for a `build` that changes `.github/workflows/` |
 
 Read alone on Contents, with no Pull requests, is enough to follow a home and take issues, but a `build` step

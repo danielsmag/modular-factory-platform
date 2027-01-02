@@ -89,3 +89,5 @@ it costs.
   secrets, for the organization's admin
 - [0048-api-tokens-expire.md](0048-api-tokens-expire.md): a new API token works for a year at most, 90 days by default; those
   from before keep working
+- [0049-checks-run-on-their-own.md](0049-checks-run-on-their-own.md): a worker ends the `checks` step, by the
+  repository's CI and the step's commands, and asks a person when nothing can tell

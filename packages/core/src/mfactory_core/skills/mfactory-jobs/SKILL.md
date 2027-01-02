@@ -37,7 +37,8 @@ step or the status changed or a person is needed.
 | --- | --- |
 | `running`, and `working` or an agent's run in progress | Nothing. Say which step it is at |
 | `with_remote` | Nothing. An agent elsewhere does the step: never report its outcome |
-| `waiting`, or `step_type` is `human` | See "A person is needed". `checks`, `merge` and `verify` steps wait for a person too |
+| `waiting_for_ci` | Nothing. The repository's CI is at work: say how far it is, from `note` |
+| `waiting`, or `step_type` is `human` | See "A person is needed". `merge` and `verify` steps wait for a person too, and so does a `checks` step that nothing could decide |
 | `waiting_for` is `jobs:` or `job:<id>` | It waits for its sub jobs, or for that job. Look there and say what holds it up |
 | `running`, and `note` says there is no agent for the step | See "Do a step" |
 | `running`, and `note` gives another reason | The step cannot run yet, or is tried again. Say the reason: the `mfactory-debug-job` skill explains it |

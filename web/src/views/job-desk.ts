@@ -22,7 +22,7 @@ import { ago, inTimeRange, plural, stamp, TIME_RANGES, when } from "../lib/forma
 import type { User } from "../lib/session";
 import { searchIcon } from "../lib/table-box";
 import { alertLines } from "./alerts";
-import { decisionLine, displayStatus, failure, issueLink, issueText, jobLabel, PRIORITY_NAME, priorityChip, prLink, stopped, urgency } from "./job-common";
+import { decisionLine, displayStatus, failure, issueLink, issueText, jobLabel, movesItself, PRIORITY_NAME, priorityChip, prLink, stopped, urgency } from "./job-common";
 import * as data from "./job-data";
 import type { Job } from "./job-data";
 import type { Desk, DeskListing } from "./desks";
@@ -73,7 +73,7 @@ function state(job: Job): string {
   const shown = displayStatus(job);
   if (job.waiting_for) return "Blocked"; // even while an agent ends the step it was at
   if (shown === "blocked") return job.working ? "Retrying" : "Blocked";
-  if (shown === "running") return job.working || job.with_remote ? "Working" : "Queued";
+  if (shown === "running") return job.working || movesItself(job) ? "Working" : "Queued";
   return { waiting: "Waiting", done: "Done", failed: "Failed", rejected: "Rejected" }[shown];
 }
 

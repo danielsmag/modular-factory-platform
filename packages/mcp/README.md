@@ -63,8 +63,8 @@ what is theirs. A desk opens its projects to everyone on it, so the tool tells a
 `create_job` does what `POST /api/v1/jobs` does, in a project you see. The job's agents then start
 on their own and spend model tokens, so the tool tells a client to call it only when you ask for a job.
 
-`report_outcome` is the one way a coding tool does a step: an agent's step with no deployed agent. `checks`, `merge` and
-`verify` steps, which no worker runs yet, wait for a person. `step` must still be the job's step, or the
+`report_outcome` is the one way a coding tool does a step: an agent's step with no deployed agent. `merge` and `verify`
+steps, which no worker runs yet, wait for a person, and it refuses a `checks` step, which the platform ends. `step` must still be the job's step, or the
 job has moved on and the tool says so. The job records it as `mcp:<you>`, not as your own approval. It
 **refuses a step that waits for a person**: a coding tool may not answer in your place. A person answers it on the
 Jobs page.

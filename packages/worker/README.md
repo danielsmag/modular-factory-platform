@@ -5,7 +5,7 @@ builds; the API and the engine in `mfactory_core.jobs` do everything else ([docs
 
 A job in PostgreSQL is waiting at a step. The worker:
 
-1. **claims** the most urgent running job, and of those the one ready longest, at an `agent`, `review` or `jobs` step (`FOR UPDATE SKIP LOCKED`, so two workers never
+1. **claims** the most urgent running job, and of those the one ready longest, at an `agent`, `review`, `checks` or `jobs` step (`FOR UPDATE SKIP LOCKED`, so two workers never
    take the same one). The claim is a lease it renews while it works;
 2. finds the step's agent: the **latest deployment** of the agent named after the step (a `review` step runs
    `reviewer`), else the default agent of that name. A draft in the home is never used;
@@ -129,10 +129,36 @@ reached at `[sandbox] url` with `MFACTORY_SANDBOX_TOKEN`; without that token suc
 A step with `manual: true` in the pipe is not claimed by a worker at all: the job waits there for a person, as at a human
 step, and the Jobs page answers it with the step's outcomes.
 
+## Checks
+
+A `checks` step has no agent either (`checks_step.py`, [ADR 0049](../../docs/adr/0049-checks-run-on-their-own.md)). It
+looks at the job's `head_sha`:
+
+```yaml
+gate:
+  type: checks
+  ci: wait                          # the repository's CI on the commit must pass. `ignore`, or no key: it is not read
+  commands: ["npm ci", "npm test"]  # then these run in the sandbox, until one fails
+  timeout_minutes: 30               # how long to wait for CI. 60 when not given
+  on: { PASS: review, FAIL: { to: build, max: 2 } }
+```
+
+- While CI runs, the worker gives the job back with the note `waiting for CI: 3 of 5 done`, and looks again in 30
+  seconds. When all of it has ended and a check failed, the step is `FAIL` and the commands do not run.
+- `<step>.md` names the commit, each check with its link, and the command that failed with the end of its output. The
+  end of the log of a failed GitHub Actions check is there too, when the token has Actions: read.
+- One command may run for `[sandbox] command_timeout_seconds`. One that runs out of time has failed.
+- The job is given to a person, at the same step, when nothing can tell: no check appeared in 5 minutes and there are no
+  commands, CI did not end in time, a check was cancelled or needs an approval, or no build has made a commit.
+- The step waits, and is tried again every 5 minutes, while the token may not read checks (Checks: read and Commit
+  statuses: read) or there is no sandbox for the commands.
+
+A step with neither `ci: wait` nor `commands` is a person's, as one with `manual: true` is.
+
 ## Workspaces
 
 `mfactory_worker.workspace.Workspace` is a repository at one commit inside the sandbox ([packages/sandbox](../sandbox/README.md)):
 `Workspace.open(...)` downloads the commit's tarball from GitHub and uploads it, the agent's tools read, write and run
 there, and `commit(branch, message)` turns what changed into a commit through GitHub's Git Data API. The worker has no git
 and no checkout, so nothing in a repository ever runs here. The worker's loop uses workspaces for the agents that have
-one (above); the checks, merge and verify steps come in later steps ([ADR 0005](../../docs/adr/0005-executors.md)).
+one and for the commands of a `checks` step (above); the merge and verify steps come later ([ADR 0005](../../docs/adr/0005-executors.md)).

@@ -41,9 +41,33 @@ A switched-off step (`enabled: false`) is passed by its `skip` edge.
 | `human` | A person answers on the page, or the author replies on the issue |
 | `review` | The worker runs `reviewer` |
 | `jobs` | The worker opens sub jobs and waits until they end |
-| `checks`, `merge`, `verify` | No worker runs these yet. The job waits for a person |
+| `checks` | The worker waits for the repository's CI, then runs the step's commands in the sandbox |
+| `merge`, `verify` | No worker runs these yet. The job waits for a person |
 
 A step with `manual: true` is not claimed by a worker. The job waits there for a person.
+
+## Checks
+
+```yaml
+gate:
+  type: checks
+  ci: wait
+  commands: ["npm ci", "npm test"]
+  timeout_minutes: 30
+  on:
+    PASS: review
+    FAIL: { to: build, max: 2 }
+```
+
+| Key | What it does |
+| --- | --- |
+| `ci: wait` | Every check GitHub shows on the job's commit must pass. Without it CI is not read |
+| `commands` | Shell lines, run in the sandbox at the job's commit, in order. The first that fails ends the step with `FAIL` |
+| `timeout_minutes` | How long to wait for CI. Default 60 |
+
+With both, the commands run once CI has passed. With neither, a person does the step. The default pipe has `ci: wait`.
+
+The job waits for a person, with the reason, when nothing can tell: the repository has no CI and the step no commands, CI did not end in time, or a check was cancelled. CI needs more permissions: see [Connections](/concepts/connections).
 
 ## What an agent is given
 

@@ -40,6 +40,8 @@ RETRY_NOTE: Final = ". Trying again"
 """The end of the ``note`` of a job whose failed step the worker runs again by itself."""
 REMOTE_NOTE: Final = "waiting for the remote agent "
 """What a job's ``note`` starts with while an agent that runs elsewhere works on its step: the job is not stuck."""
+CI_NOTE: Final = "waiting for CI: "
+"""What a job's ``note`` starts with while the repository's CI works on its commit: the job is not stuck."""
 
 JOB_KEY_PREFIX: Final = "MF-"
 """What every job's key starts with. The web app's ``job-route.ts`` reads it too."""

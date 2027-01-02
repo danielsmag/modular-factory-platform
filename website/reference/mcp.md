@@ -36,9 +36,9 @@ A file's text is untrusted. It comes back fenced, with a line saying it is data 
 | `report_outcome(job_id, step, outcome, text?)` | end a job's step with one of its outcomes |
 
 ::: warning Call write tools only when asked
-`create_job` starts agents that spend model tokens. `ask_agent` starts the agent again to answer. `ask_planner` runs the planner, which changes nothing here: a change or a scheduled question is for the chat on the page. `create_desk` opens its projects to everyone on it. `report_outcome` refuses a step that waits for a person.
+`create_job` starts agents that spend model tokens. `ask_agent` starts the agent again to answer. `ask_planner` runs the planner, which changes nothing here: a change or a scheduled question is for the chat on the page. `create_desk` opens its projects to everyone on it. `report_outcome` refuses a step that waits for a person, and a `checks` step.
 :::
 
-`report_outcome` is the way a coding tool does a step that no worker runs yet, such as `checks`, `merge` and `verify`. `step` must still be the job's step.
+`report_outcome` is the way a coding tool does an agent's step that has no deployed agent. `step` must still be the job's step.
 
 See [MCP and skills](/guides/mcp-and-skills).

@@ -99,6 +99,7 @@ export function replyPanel(job: JobDetail): HTMLElement | null {
   return el("div", { class: "job-reply" },
     el("h3", { text: person ? `Waiting for ${whoText(job.who) || "a person"}` : `Report how ${job.step} ended` }),
     person ? el("p", { class: "sub", text: job.ask ? sentence(job.ask)
+      : job.manual && job.step_type === "checks" && job.note ? "No worker could tell how the checks ended. Look at the commit, then answer here."
       : job.manual ? `No worker runs the ${job.step} step, so a person does it. Do it, then answer here.`
         : `Answer the ${job.step} step.` }) : null,
     person && job.issue && whoText(job.who).split(", ").includes("author")
@@ -114,7 +115,8 @@ export function replyPanel(job: JobDetail): HTMLElement | null {
     job.step_type === "jobs" ? el("p", { class: "sub", text: job.waits_at_jobs_step
       ? `It waits for ${job.waiting_name}, and ends by itself: PASS when all are done, FAIL when one was not. You can end it now instead. Its open sub jobs then carry on.`
       : "A worker opens this step's sub jobs, and the step ends with them. You can end it here instead." })
-      : person ? null : job.with_remote ? el("p", { class: "sub", text: "An agent that runs elsewhere is doing this step. Answer here only to go on without it: its task is then cancelled." }) : el("p", { class: "sub" }, "A worker runs this step when an agent named ", el("code", { text: job.step_type === "review" ? "reviewer" : job.step }),
+      : person ? null : job.step_type === "checks" ? el("p", { class: "sub", text: "A worker checks the job's commit: the repository's CI, the step's commands, or both. The step ends by itself. Answer here only to go on without the checks." })
+      : job.with_remote ? el("p", { class: "sub", text: "An agent that runs elsewhere is doing this step. Answer here only to go on without it: its task is then cancelled." }) : el("p", { class: "sub" }, "A worker runs this step when an agent named ", el("code", { text: job.step_type === "review" ? "reviewer" : job.step }),
       " is deployed. To do the step another way, report the outcome here: it moves the job on."),
     proposedList(job),
     failure(key, "Not sent"),

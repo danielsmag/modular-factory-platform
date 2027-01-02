@@ -9,8 +9,10 @@ repositories can be read.
 
 import base64
 import json
+import re
 import shutil
 import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,6 +31,13 @@ ISSUES_PER_PAGE: Final = 100
 ISSUES_MAX_PAGES: Final = 5
 TARBALL_TIMEOUT_SECONDS: Final = 300.0
 TARBALL_MAX_BYTES: Final = 1024**3
+CHECKS_PER_PAGE: Final = 100
+CHECKS_MAX_PAGES: Final = 10
+LOG_TAIL_CHARS: Final = 16_000
+"""How much of a failed check's log is kept, from its end: the next agent reads it."""
+_ACTIONS_JOB: Final = re.compile(r"/actions/runs/\d+/job/(\d+)")
+_LOG_TIME: Final = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ?", re.MULTILINE)
+_LOG_ERROR: Final = "##[error]"
 
 type TokenSource = Literal["connection", "app", "MFACTORY_GITHUB_TOKEN", "GITHUB_TOKEN", "gh", "none"]
 
@@ -133,6 +142,22 @@ class PullState:
     """The login of whoever merged it. Empty while it is not merged, or when GitHub does not say."""
 
 
+type CheckState = Literal["pending", "passed", "failed", "unclear"]
+"""``unclear``: it ended, and did not say whether the code is good: it was cancelled, or a person must allow it."""
+
+
+@dataclass(frozen=True, slots=True)
+class CommitCheck:
+    """What one check of the repository's CI says about a commit."""
+
+    name: str
+    state: CheckState
+    url: str = ""
+    """Its page, for a person to open. Empty when GitHub gives none."""
+    said: str = ""
+    """GitHub's own word for how it ended, such as ``timed_out``. Empty while it is pending."""
+
+
 @dataclass(frozen=True, slots=True)
 class NewTreeEntry:
     """A file of a tree to make, on top of a base tree."""
@@ -208,6 +233,21 @@ class GitHubPulls(Protocol):
 
     def create_pull(self, repo: str, *, head: str, base: str, title: str, body: str, draft: bool) -> PullRequest:
         """Open a pull request from branch ``head`` into branch ``base``."""
+        ...
+
+
+class GitHubChecks(Protocol):
+    """What the worker reads of a commit's CI."""
+
+    def commit_checks(self, repo: str, commit: str) -> list[CommitCheck]:
+        """Every check GitHub shows on ``commit``: check runs and commit statuses. None at all is an empty list."""
+        ...
+
+    def check_log(self, repo: str, check: CommitCheck) -> str | None:
+        """The end of the log of a GitHub Actions check. None for another check, or when the token may not read it.
+
+        The repository's own code wrote it: it is data.
+        """
         ...
 
 
@@ -464,31 +504,7 @@ class HttpGitHubClient:
         return str((found.get("closed_by") or {}).get("login") or "")
 
     def tarball(self, repo: str, commit: str, out: BinaryIO) -> None:
-        """GitHub redirects to a short-lived address on another host, which carries its own credentials: the token
-        goes to GitHub's API only, and the address is fetched without it.
-        """
-        token: Token = self._token(repo)
-        asked = urllib.request.Request(  # noqa: S310 - the configured API URL
-            f"{self._api}/repos/{repo}/tarball/{commit}", headers=self._headers("application/vnd.github+json", token)
-        )
-        try:
-            try:
-                with _NO_REDIRECT.open(asked, timeout=self._timeout) as response:
-                    return _copy(response, out, f"{repo}: the tarball of {commit}")
-            except urllib.error.HTTPError as e:
-                location: str | None = e.headers.get("Location")
-                if e.code not in (301, 302, 307, 308) or not location:
-                    raise
-            fetched = urllib.request.Request(  # noqa: S310
-                urllib.parse.urljoin(asked.full_url, location), headers={"User-Agent": USER_AGENT}
-            )
-            with urllib.request.urlopen(fetched, timeout=TARBALL_TIMEOUT_SECONDS) as response:  # noqa: S310
-                _copy(response, out, f"{repo}: the tarball of {commit}")
-        except urllib.error.HTTPError as e:
-            headers: dict[str, str] = {key.lower(): value for key, value in e.headers.items()}
-            raise GitHubError(_explain(repo, e.code, headers, token), e.code) from None
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            raise GitHubError(f"{repo}: could not download the tarball: {getattr(e, 'reason', e)}") from None
+        self._download(f"/repos/{repo}/tarball/{commit}", repo, out, f"the tarball of {commit}")
 
     def default_branch(self, repo: str) -> str:
         found: Any = self._json(f"/repos/{repo}", repo)
@@ -510,6 +526,51 @@ class HttpGitHubClient:
     def pull_state(self, repo: str, number: int) -> PullState:
         found: Any = self._json(f"/repos/{repo}/pulls/{number}", repo)
         return PullState(found.get("state") == "open", bool(found.get("merged")), _login(found.get("merged_by")) or "")
+
+    def commit_checks(self, repo: str, commit: str) -> list[CommitCheck]:
+        """Check suites are read too. A job of a workflow that waits for another (``needs``) has no check run yet, and
+        only its suite says that the workflow goes on.
+        """
+        at: str = f"/repos/{repo}/commits/{commit}"
+        runs: list[Any] = self._pages(f"{at}/check-runs", "check_runs", repo)
+        suites: list[Any] = self._pages(f"{at}/check-suites", "check_suites", repo)
+        statuses: list[Any] = self._pages(f"{at}/status", "statuses", repo)
+        return [
+            *(_check(str(r["name"]), r, str(r.get("html_url") or "")) for r in runs),
+            *_suite_checks(suites, runs),
+            *(_status_check(status) for status in statuses),
+        ]
+
+    def check_log(self, repo: str, check: CommitCheck) -> str | None:
+        found: re.Match[str] | None = _ACTIONS_JOB.search(check.url)
+        if found is None:
+            return None
+        with tempfile.TemporaryFile() as log:
+            try:
+                self._download(f"/repos/{repo}/actions/jobs/{found[1]}/logs", repo, log, f"the log of {check.name}")
+            except GitHubError:  # the log is a help, not the result: the check's link is there without it
+                return None
+            log.seek(0)
+            text: str = _LOG_TIME.sub("", log.read().decode("utf-8", "replace"))
+        # After the error come the steps that clean up, which say nothing about it.
+        error: int = text.rfind(_LOG_ERROR)
+        if error >= 0:
+            end: int = text.find("\n", error)
+            text = text if end < 0 else text[:end]
+        return text[-LOG_TAIL_CHARS:].strip()
+
+    def _pages(self, path: str, key: str, repo: str) -> list[Any]:
+        """Every entry under ``key`` of a paged answer about a commit's checks."""
+        found: list[Any] = []
+        for page in range(1, CHECKS_MAX_PAGES + 1):
+            body, _ = self._open(
+                f"{path}?per_page={CHECKS_PER_PAGE}&page={page}", "application/vnd.github+json", repo, area="checks"
+            )
+            batch: list[Any] = json.loads(body or b"{}").get(key) or []
+            found += batch
+            if len(batch) < CHECKS_PER_PAGE:
+                break
+        return found
 
     def create_pull(self, repo: str, *, head: str, base: str, title: str, body: str, draft: bool) -> PullRequest:
         made, _ = self._open(
@@ -554,6 +615,35 @@ class HttpGitHubClient:
             area="contents",
         )
 
+    def _download(self, path: str, repo: str, out: BinaryIO, what: str) -> None:
+        """Write a file GitHub serves from elsewhere to ``out``.
+
+        GitHub redirects to a short-lived address on another host, which carries its own credentials: the token goes
+        to GitHub's API only, and the address is fetched without it.
+        """
+        token: Token = self._token(repo)
+        asked = urllib.request.Request(  # noqa: S310 - the configured API URL
+            self._api + path, headers=self._headers("application/vnd.github+json", token)
+        )
+        try:
+            try:
+                with _NO_REDIRECT.open(asked, timeout=self._timeout) as response:
+                    return _copy(response, out, f"{repo}: {what}")
+            except urllib.error.HTTPError as e:
+                location: str | None = e.headers.get("Location")
+                if e.code not in (301, 302, 307, 308) or not location:
+                    raise
+            fetched = urllib.request.Request(  # noqa: S310
+                urllib.parse.urljoin(asked.full_url, location), headers={"User-Agent": USER_AGENT}
+            )
+            with urllib.request.urlopen(fetched, timeout=TARBALL_TIMEOUT_SECONDS) as response:  # noqa: S310
+                _copy(response, out, f"{repo}: {what}")
+        except urllib.error.HTTPError as e:
+            headers: dict[str, str] = {key.lower(): value for key, value in e.headers.items()}
+            raise GitHubError(_explain(repo, e.code, headers, token), e.code) from None
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise GitHubError(f"{repo}: could not download {what}: {getattr(e, 'reason', e)}") from None
+
     def _create(self, repo: str, kind: str, send: Mapping[str, Any]) -> str:
         """POST to ``git/<kind>``. The new object's id; a ref has none, and gives ""."""
         made, _ = self._open(
@@ -585,11 +675,12 @@ class HttpGitHubClient:
         *,
         send: Mapping[str, Any] | None = None,
         method: str | None = None,
-        area: Literal["issues", "contents", "pulls"] = "issues",
+        area: Literal["issues", "contents", "pulls", "checks"] = "issues",
     ) -> tuple[bytes | None, Mapping[str, str]]:
         """The body and the headers. The body is None when GitHub answered 304 to ``etag``: the last answer holds.
 
-        ``send`` makes it a POST of that JSON, or ``method`` (PATCH). ``area`` is what a refused write needed.
+        ``send`` makes it a POST of that JSON, or ``method`` (PATCH). ``area`` is what a refused write needed;
+        ``checks`` is only read, and a refusal says what that needs.
         """
         token: Token = self._token(repo)
         headers: dict[str, str] = self._headers(accept, token)
@@ -613,7 +704,12 @@ class HttpGitHubClient:
             response_headers: dict[str, str] = {key.lower(): value for key, value in e.headers.items()}
             raise GitHubError(
                 _explain(
-                    repo, e.code, response_headers, token, writing=area if send is not None else None, said=_said(e)
+                    repo,
+                    e.code,
+                    response_headers,
+                    token,
+                    area=area if send is not None or area == "checks" else None,
+                    said=_said(e),
                 ),
                 e.code,
             ) from None
@@ -665,6 +761,43 @@ def _issues(items: Any) -> list[Issue]:
     ]
 
 
+_PASSED: Final[frozenset[str]] = frozenset({"success", "neutral", "skipped"})
+_FAILED: Final[frozenset[str]] = frozenset({"failure", "error", "timed_out", "startup_failure"})
+
+
+def _check(name: str, item: Any, url: str = "") -> CommitCheck:
+    """A check run or a suite, by its ``status`` and ``conclusion``."""
+    said: str = str(item.get("conclusion") or "")
+    if item.get("status") != "completed":
+        return CommitCheck(name, "pending", url)
+    state: CheckState = "passed" if said in _PASSED else "failed" if said in _FAILED else "unclear"
+    return CommitCheck(name, state, url, said)
+
+
+def _suite_checks(suites: Sequence[Any], runs: Sequence[Any]) -> list[CommitCheck]:
+    """What the suites say that their check runs do not: that more runs are to come, or that none could start.
+
+    An app that is installed and checks nothing leaves a suite that is queued for good, with no runs: it is left out.
+    """
+    going: set[Any] = {(run.get("check_suite") or {}).get("id") for run in runs if run.get("status") != "completed"}
+    found: list[CommitCheck] = []
+    for suite in suites:
+        check: CommitCheck = _check(str((suite.get("app") or {}).get("name") or "checks"), suite)
+        if suite.get("latest_check_runs_count"):
+            if check.state == "pending" and suite.get("id") not in going:
+                found.append(check)
+        elif check.state in ("failed", "unclear"):
+            found.append(check)
+    return found
+
+
+def _status_check(item: Any) -> CommitCheck:
+    """A commit status, which older CI systems write in place of a check run."""
+    said: str = str(item.get("state") or "")
+    state: CheckState = "pending" if said == "pending" else "passed" if said in _PASSED else "failed"
+    return CommitCheck(str(item.get("context") or "status"), state, str(item.get("target_url") or ""), said)
+
+
 def _login(value: Any) -> str | None:
     login: Any = value.get("login") if isinstance(value, dict) else None
     return login if isinstance(login, str) and login else None
@@ -700,7 +833,7 @@ def _explain(
     headers: Mapping[str, str],
     token: Token,
     *,
-    writing: Literal["issues", "contents", "pulls"] | None = None,
+    area: Literal["issues", "contents", "pulls", "checks"] | None = None,
     said: str = "",
 ) -> str:
     login: str = (
@@ -718,7 +851,7 @@ def _explain(
     if status in (403, 429) and headers.get("x-ratelimit-remaining") == "0":
         extra: str = "" if token.value else f". Without a token GitHub allows 60 requests an hour: {login}"
         return f"{repo}: GitHub's rate limit is used up until it resets{extra}"
-    if writing == "contents" and status in (403, 404):
+    if area == "contents" and status in (403, 404):
         wanted: str = (
             "the App needs Contents: read and write (and Workflows: write to change .github/workflows/), "
             "and the installation must accept it"
@@ -726,16 +859,23 @@ def _explain(
             else "the token must write to contents: Contents: read and write (fine-grained), or `repo` (classic)"
         )
         return f"{repo}: GitHub would not let the platform commit ({status}): {wanted}"
-    if writing == "pulls" and status in (403, 404):
+    if area == "checks" and status in (403, 404):
+        wanted = (
+            "the App needs Checks: read and Commit statuses: read, and the installation must accept them"
+            if token.source == "app"
+            else "the token must read them: Checks: read and Commit statuses: read, or `repo` (classic)"
+        )
+        return f"{repo}: GitHub would not let the platform read the commit's checks ({status}): {wanted}"
+    if area == "pulls" and status in (403, 404):
         wanted = (
             "the App needs Pull requests: read and write, and the installation must accept it"
             if token.source == "app"
             else "the token must write to pull requests: Pull requests: read and write, or `repo` (classic)"
         )
         return f"{repo}: GitHub would not let the platform open a pull request ({status}): {wanted}"
-    if writing in ("contents", "pulls") and status in (409, 422):
+    if area in ("contents", "pulls") and status in (409, 422):
         return f"{repo}: GitHub refused the change ({status}): {said or 'it was not accepted'}"
-    if writing == "issues" and status in (403, 404):
+    if area == "issues" and status in (403, 404):
         needs: str = (
             "the App needs Issues: read and write, and the installation must accept it"
             if token.source == "app"
