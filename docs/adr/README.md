@@ -81,6 +81,8 @@ it costs.
   and a sub job starts with its parent's
 - [0044-https-for-other-machines.md](0044-https-for-other-machines.md): a home opens the page to other machines with a name
   and a Caddy service in the compose file, and the session cookie is `Secure` over https
+- [0045-monthly-budgets.md](0045-monthly-budgets.md): a project and the organization may have a monthly budget in dollars;
+  once it is reached no agent starts, and admins are warned before
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

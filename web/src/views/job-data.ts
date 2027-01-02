@@ -5,6 +5,7 @@
 // page is open, so a job moved by the worker or from a coding tool appears without a reload.
 import { ApiError, createSlots, request } from "../lib/slots";
 import type { Slot } from "../lib/slots";
+import type { Budget } from "./budgets";
 import type { Desk, DeskListing } from "./desks";
 
 const API = "/api/v1";
@@ -180,6 +181,7 @@ export const listing = (desk: number | "mine" | null = null): Slot<Listing> => {
   return slots.ask<Listing>(`listing:${desk ?? "all"}`, `${API}/jobs?limit=200${only}`);
 };
 export const alerts = (): Slot<{ jobs: JobAlert[]; error: string | null }> => slots.ask("alerts", `${API}/alerts`);
+export const budgetWarnings = (): Slot<{ budgets: Budget[] }> => slots.ask("budget-warnings", `${API}/budgets/warnings`);
 export const desks = (): Slot<DeskListing> => slots.ask<DeskListing>("desks", `${API}/desks`);
 export const detail = (id: number): Slot<JobDetail> => slots.ask<JobDetail>(`job:${id}`, `${API}/jobs/${id}`);
 /** The text of a job's file. The API answers it as plain text, so it is read here, not as JSON. */

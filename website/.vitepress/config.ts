@@ -80,6 +80,7 @@ export default defineConfig({
           { text: "Compose services", link: "/operations/compose" },
           { text: "Access from other machines", link: "/operations/remote-access" },
           { text: "Backup and restore", link: "/operations/backup" },
+          { text: "Budgets", link: "/operations/budgets" },
           { text: "Sandbox", link: "/operations/sandbox" },
           { text: "Scheduler", link: "/operations/scheduler" },
           { text: "Secrets", link: "/operations/secrets" },

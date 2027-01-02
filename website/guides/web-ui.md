@@ -21,6 +21,7 @@ The top of the job desk, which is the home page, lists what needs you, one line 
 - **Waits for you**, or for a team of yours: someone paused the job until you have done something.
 - **Needs an answer**: the job is at a step you may answer, such as an approval.
 - **Stuck**: the job goes on only when somebody sees to the cause, such as a missing model key, or a job it waited for that failed.
+- **Budget reached** and **Budget runs out**: a [monthly budget](/operations/budgets) that is used up, or will be this month at the pace of the last 7 days. Only admins of the organization get these.
 - **Duplicate** and **Dependency**: what [the planner found](#what-the-planner-finds).
 - **Scheduled**: an answer to one of your [scheduled questions](#scheduled-questions) that you have not read.
 - **Project**: a project whose pipes cannot be read.
@@ -33,6 +34,7 @@ A job assigned to someone else is theirs, and not in your list. Urgent and high 
 
 - It sees only what you may see.
 - Ask it to change a job and it does so at once, as you: start, assign, pause, continue or stop a job, change its priority, open a sub job, or answer a step. It can do what you can do on the page, and no more. An approval it gives for you counts as yours.
+- An admin of the organization can have it set a [budget](/operations/budgets). It also tells them when one runs out.
 - One message makes at most 5 changes. The panel lists them, and the job's history and log say they came through the planner.
 - While it works, the panel shows what it looks up. A job's key in an answer links to the job.
 - Your conversations are yours alone. With sign-in off, everyone shares them.
@@ -103,6 +105,7 @@ Each answer spends model tokens. You can have 20: change `max_tasks` in [platfor
 | Users | Organization admin |
 | Teams | Signed-in users |
 | Job desks | Signed-in users; admins manage |
+| [Budgets](/operations/budgets) | Everyone sees their projects; the organization admin changes them |
 | Account | Profile, password, API tokens |
 
 A token starts with `mfp_`, is shown once, and is what scripts and MCP clients send as `Authorization: Bearer`. A token cannot make or remove tokens.

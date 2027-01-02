@@ -12,8 +12,10 @@ import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Final
 
+from mfactory_core.budgets import ORGANIZATION
 from mfactory_core.errors import FactoryError
 from mfactory_core.jobs import Job, JobActions, JobService, Priority
 from mfactory_core.planner.findings import FindingKind, Findings
@@ -42,6 +44,7 @@ READ_TOOLS: Final = (
     "list_connections",
     "list_policies",
     "list_findings",
+    "list_budgets",
 )
 """Methods of ``FactoryReads``."""
 SCAN_READ_TOOLS: Final = ("job_status", "read_job_file")
@@ -56,6 +59,8 @@ CHANGE_TOOLS: Final = (
     "report_outcome",
     "run_pipe",
     "stop_job",
+    "set_budget",
+    "remove_budget",
 )
 """Methods of ``PlannerTools``."""
 SCHEDULE_TOOLS: Final = ("schedule_question", "change_scheduled_question", "delete_scheduled_question")
@@ -82,6 +87,12 @@ type ToolCheck = Callable[[str, bool, Target], str]
 """Asked before a call: the tool, whether it changes something, and its target. Why it is refused, or ""."""
 
 
+type Capping = Callable[[str, Decimal | None], None]
+"""Sets the monthly cap of a project, or of ``ORGANIZATION``, as the person who asks. None removes it."""
+EVERY_PROJECT: Final = "*"
+"""What a tool calls the whole organization. No project can have that name."""
+
+
 class PlannerTools:
     """One message's tools. Make a new one for each: it counts the message's changes."""
 
@@ -94,8 +105,10 @@ class PlannerTools:
         username: str,
         tz: str = "",
         check: ToolCheck = lambda *_: "",
+        cap: Capping | None = None,
     ) -> None:
-        """``username`` is who asks, whose scheduled questions these are, and ``tz`` their time zone."""
+        """``username`` is who asks, whose scheduled questions these are, and ``tz`` their time zone. ``cap`` sets a
+        budget as them."""
         self._reads = reads
         self._actions = actions
         self._jobs = jobs
@@ -103,6 +116,7 @@ class PlannerTools:
         self._username = username
         self._tz = tz
         self._check = check
+        self._cap = cap
         self._made = 0
         self._lock = threading.Lock()  # a model may ask for several calls at once, and they run on threads
 
@@ -265,7 +279,29 @@ class PlannerTools:
         with self._change("stop_job", _of(job)):
             return self._jobs.summary(self._actions.stop(job.id, reason, other))
 
+    def set_budget(self, project: str, monthly_usd: float) -> dict[str, Any]:
+        """Set the most dollars a month that may be spent on models, in place of the cap there is. ``project`` is a
+        project's name, or ``*`` for the whole organization. Once it is reached no agent starts, and jobs wait until it
+        is raised or the next month begins. Only an admin of the organization may. Gives the budgets as they are then.
+        """
+        return self._capped("set_budget", project, Decimal(str(monthly_usd)))
+
+    def remove_budget(self, project: str) -> dict[str, Any]:
+        """Take the monthly cap off a project, or off the whole organization with ``*``, so that nothing limits what is
+        spent. Only an admin of the organization may."""
+        return self._capped("remove_budget", project, None)
+
     # ---- shared ----
+
+    def _capped(self, tool: str, project: str, monthly_usd: Decimal | None) -> dict[str, Any]:
+        if self._cap is None:
+            raise PlannerError("there are no budgets")
+        if not project.strip():  # never taken for the organization's
+            raise PlannerError("name a project, or * for the whole organization")
+        name: str = ORGANIZATION if project == EVERY_PROJECT else project
+        with self._change(tool, Target(name)):
+            self._cap(name, monthly_usd)
+        return self._reads.list_budgets()
 
     def _default_pipe(self, project: str) -> str:
         pipes: dict[str, Any] = self._reads.project(project).get("pipelines") or {}

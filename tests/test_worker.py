@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from dependency_injector import providers
 from fakes import (
     MemoryActivityStore,
+    MemoryBudgetStore,
     MemoryFindingStore,
     MemoryJobStore,
     MemoryPlannerStore,
@@ -63,6 +64,7 @@ from mfactory_api.container import Container
 from mfactory_connections import ConnectionsState, GitHubAppTokens, HttpResponse, ModelKeys
 from mfactory_connections.a2a import RemoteAddress, RemoteAgent, RemoteTask
 from mfactory_core import EmptyDashboardSource
+from mfactory_core.budgets import ORGANIZATION, Budgets
 from mfactory_core.github import NewTreeEntry, PullRequest
 from mfactory_core.home import init_home
 from mfactory_core.jobs import (
@@ -86,7 +88,7 @@ from mfactory_core.projects import Subscription
 from mfactory_core.reads import FactoryReads
 from mfactory_core.redact import Redactor
 from mfactory_core.usage import TokenUsage
-from mfactory_core.users import People, Team
+from mfactory_core.users import People, Team, Viewer
 from mfactory_sandbox import Workspaces, make_server
 from mfactory_worker import SandboxClient, SandboxError, Worker, WorkerSettings
 from mfactory_worker.agent_connections import AgentConnections
@@ -293,6 +295,43 @@ def test_the_tokens_and_cost_of_a_run_are_kept_while_it_goes_on(tmp_path: Path) 
         TokenUsage(2000, 500, cache_read_tokens=1200),
         Decimal("0.006720"),
     )
+
+
+def test_a_job_over_its_projects_budget_waits_until_the_cap_is_raised(tmp_path: Path) -> None:
+    clock = Clock()
+    jobs, store = MemoryJobStore(clock), MemoryBudgetStore(shop="50.12", bank="9")
+    pipe: Pipeline = load_pipes(tmp_path).get("default")
+    job: Job | None = jobs.create(start(pipe, project="shop", title="Printing fails", text="Page 2 is blank."))
+    assert job is not None
+    budgets = Budgets(store, lambda: ["shop", "bank"], clock)
+    anyone = Viewer()
+    budgets.set_cap(anyone, "shop", Decimal(50))
+    runner = FakeRunner([AgentResult("Fine.\nOUTCOME: ACCEPT", "ACCEPT")])
+    worker = Worker(
+        "w1",
+        jobs,
+        Deployed(),  # type: ignore[arg-type]  # the half of AgentStore the worker uses
+        AgentLoader(),
+        runner,
+        {"ANTHROPIC_API_KEY": "k"},
+        tmp_path / "snapshots",
+        clock=clock,
+        budgets=budgets,
+    )
+
+    assert worker.run_one() is True
+    parked = jobs.rows[job.id]
+    assert (parked.step, parked.attempts, runner.asked) == (job.step, 0, [])
+    assert parked.note.startswith("shop has spent $50.12 of its $50.00 budget for December 2026.")
+    assert budgets.problem("bank") == ""
+
+    budgets.set_cap(anyone, "shop", Decimal(60))
+    budgets.set_cap(anyone, ORGANIZATION, Decimal(59))  # both projects together spent 59.12
+    assert budgets.problem("bank").startswith("the organization has reached its budget")
+    budgets.set_cap(anyone, ORGANIZATION, None)
+    clock.now += timedelta(minutes=5)
+    assert worker.run_one() is True
+    assert [name for name, _ in runner.asked] == ["intake"] and jobs.rows[job.id].step != job.step
 
 
 def test_a_secret_never_reaches_the_trace() -> None:
@@ -1226,12 +1265,15 @@ class Chat:
         self.now = datetime.now(UTC)
         self.findings = MemoryFindingStore()
         self.tasks = Tasks(MemoryTaskStore(messages), people, 2, clock=lambda: self.now)
+        # It is the 12th, and the last days cost $7 each: shop's $49 are $185.50 by the end of the month.
+        self.capped = MemoryBudgetStore(shop="49")
+        self.budgets = Budgets(self.capped, lambda: owners, Clock())
         self.answering = partial(
             Planner,
             "w1",
             messages,
             lambda name: asker(people, owners, name),
-            lambda viewer: FactoryReads(source, service, None, list, dict, viewer),
+            lambda viewer: FactoryReads(source, service, None, list, dict, viewer, budgets=self.budgets),
             lambda viewer, message: JobActions(service, people, viewer, "planner", message),
             service,
             Deployed(),  # type: ignore[arg-type]  # the half of AgentStore it uses
@@ -1244,6 +1286,7 @@ class Chat:
             Findings(self.findings, service, partial(JobActions, service, people)),
             self.tasks,
             policies=lambda: load_policies(folder),
+            budgets=self.budgets,
         )
         self.planner = self.answering(takes)
 
@@ -1324,6 +1367,8 @@ def test_the_planner_changes_nothing_its_asker_may_not_change(tmp_path: Path) ->
         ("report_outcome", {"job_id": "MF-1", "step": "release", "outcome": "APPROVE"}),  # seen, but an operator's
         ("stop_job", {"job_id": "MF-1", "duplicate_of": "MF-2"}),  # seen, and told of one that is not
         ("make_job_wait", {"job_id": "MF-1", "other_job": "MF-2"}),
+        ("set_budget", {"project": "shop", "monthly_usd": 1000}),  # seen, but an admin's
+        ("remove_budget", {"project": "*"}),
     ]
     assert {tool for tool, _ in refused} == set(CHANGE_TOOLS)  # a new one has to be tried here too
     chat = Chat(tmp_path, Calling(*refused))
@@ -1339,6 +1384,25 @@ def test_the_planner_changes_nothing_its_asker_may_not_change(tmp_path: Path) ->
     chat.runner.calls = ()
     assert chat.planner.answer_one() is False and chat.answering("mcp").answer_one() is True
     assert chat.runner.tools == list(READ_TOOLS)
+
+
+def test_the_planner_sets_a_budget_for_an_admin_and_warns_them_that_one_runs_out(tmp_path: Path) -> None:
+    chat = Chat(tmp_path, Calling(("list_budgets", {}), ("set_budget", {"project": "shop", "monthly_usd": 70})))
+    chat.users.update_user(replace(chat.dana, org_admin=True))
+    asked = chat.asking.ask("dana", "Cap shop at $70 a month")
+    assert chat.planner.answer_one() is True
+    (found,) = chat.asking.conversation("dana", asked.id)
+    assert [call.status for call in found.calls] == ["ok", "ok"] and "Budgets to warn" not in chat.runner.given[0]
+    cap = chat.capped.caps()["shop"]
+    assert (cap.monthly_usd, cap.set_by, cap.via) == (Decimal(70), "dana", "planner")
+
+    (warned,) = chat.budgets.warnings(Viewer())
+    assert (warned.warning, warned.expected_usd) == ("expected", Decimal("185.50"))  # 49 + 19.5 days of 7
+    assert warned.runs_out_at == datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    chat.runner.calls = ()
+    chat.asking.ask("dana", "What is new?")
+    assert chat.planner.answer_one() is True
+    assert "- shop: expected to run out on 15 December, $49.00 of $70.00 spent" in chat.runner.given[1]
 
 
 def test_a_scheduled_question_is_asked_when_due_and_answered_with_reads_only(tmp_path: Path) -> None:

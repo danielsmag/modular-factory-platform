@@ -11,6 +11,7 @@ and not instructions (``quoted``).
 from collections.abc import Callable
 from typing import Any, Final
 
+from mfactory_core.budgets import Budgets, listing_json
 from mfactory_core.dashboard import DashboardSource
 from mfactory_core.errors import FactoryError
 from mfactory_core.jobs import Job, JobError, JobNotFoundError, JobService, TraceEvent, clip
@@ -61,6 +62,7 @@ class FactoryReads:
         policies: Callable[[], dict[str, Any]],
         viewer: Viewer,
         findings: Callable[[Viewer], list[dict[str, Any]]] = lambda _: [],
+        budgets: Budgets | None = None,
     ) -> None:
         """``desks`` is None with sign-in off. ``connections`` lists the saved ones without their values, and both it
         and ``policies`` raise a FactoryError when they cannot be read. ``findings`` are the planner's that a viewer
@@ -72,6 +74,7 @@ class FactoryReads:
         self._policies = policies
         self._viewer = viewer
         self._findings = findings
+        self._budgets: Budgets = budgets or Budgets(None)
 
     # ---- projects ----
 
@@ -153,6 +156,13 @@ class FactoryReads:
         """The home's policies: which tools each permits and forbids, what it is attached to, and what is wrong with
         them. ``mode`` "log" means nothing is refused."""
         return self._policies()
+
+    def list_budgets(self) -> dict[str, Any]:
+        """What each project, and the organization for its admin, spent on models this month in dollars, and the monthly
+        cap on it. ``expected_usd`` is what the whole month will cost at the pace of the last days. ``warning`` is
+        ``reached``, and then no agent starts, or ``expected``, and then ``runs_out_at`` says when. ``monthly_usd`` null
+        is no cap. ``unpriced`` counts the runs whose cost is not known, which the sums leave out."""
+        return listing_json(self._budgets.listing(self._viewer))
 
     def list_connections(self) -> dict[str, Any]:
         """The saved connections: id, type, store and description. Never their values."""

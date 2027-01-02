@@ -28,6 +28,7 @@ from mfactory_api.app import create_app
 from mfactory_api.remote_cards import RemoteCards
 from mfactory_api.routes.agents import agents_router
 from mfactory_api.routes.auth import auth_router
+from mfactory_api.routes.budgets import budgets_router
 from mfactory_api.routes.connections import connections_router
 from mfactory_api.routes.dashboard import dashboard_router
 from mfactory_api.routes.desks import desks_router
@@ -50,6 +51,7 @@ from mfactory_connections import (
 )
 from mfactory_connections.a2a import SdkA2AClient
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
+from mfactory_core.budgets import Budgets, budget_store
 from mfactory_core.github import GitHubIssueFeed, HttpGitHubClient
 from mfactory_core.home import AuthSettings, GitHubSettings, PlannerSettings, load_platform_settings
 from mfactory_core.home_source import build_home_source, github_tokens
@@ -135,6 +137,7 @@ def reads_for(
     connections: ConnectionsState,
     policies: abc.Callable[[], PolicyReport],
     findings: Findings,
+    budgets: Budgets,
 ) -> abc.Callable[[Viewer], FactoryReads]:
     """Called with who asks, it gives what they read, for the MCP tools."""
 
@@ -147,6 +150,7 @@ def reads_for(
             lambda: policies().listing(),
             viewer,
             lambda viewer: [finding_row(seen) for seen in findings.seen_by(viewer)],
+            budgets,
         )
 
     return reads
@@ -184,16 +188,21 @@ def people_for(auth: Auth | None, users: UserStoreState) -> People | None:
     return People(users.store) if auth is not None and users.store is not None else None
 
 
+def project_teams_of(source: DashboardSource) -> Mapping[str, str]:
+    """Every project with its team, "" for none."""
+    teams: Mapping[str, str] | None = source.project_teams()
+    return teams if teams is not None else {str(row["id"]): "" for row in source.projects().projects}
+
+
+def budgets_for(env: Mapping[str, str], source: DashboardSource) -> Budgets:
+    return Budgets(budget_store(env), lambda: project_teams_of(source))
+
+
 def desks_for(auth: Auth | None, users: UserStoreState, source: DashboardSource) -> Desks | None:
     """Job desks are managed only where people sign in."""
     if auth is None or users.store is None:
         return None
-
-    def project_teams() -> Mapping[str, str]:
-        teams: Mapping[str, str] | None = source.project_teams()
-        return teams if teams is not None else {str(row["id"]): "" for row in source.projects().projects}
-
-    return Desks(users.store, project_teams)
+    return Desks(users.store, lambda: project_teams_of(source))
 
 
 def viewer_of(auth: Auth | None, viewers: Viewers) -> abc.Callable[[User], Viewer] | None:
@@ -264,6 +273,8 @@ class Container(containers.DeclarativeContainer):
     dashboard: Singleton[APIRouter] = providers.Singleton(
         dashboard_router, source=source, viewers=viewers, problems=providers.Singleton(policy_problems, report=policies)
     )
+    budgets: Singleton[Budgets] = providers.Singleton(budgets_for, env=env, source=source)
+    budgets_routes: Singleton[APIRouter] = providers.Singleton(budgets_router, budgets=budgets, viewers=viewers)
     policies_routes: Singleton[APIRouter] = providers.Singleton(policies_router, report=policies)
     redact: Singleton[Redactor] = providers.Singleton(redactor_for, env=env)
     jobs: Singleton[JobService] = providers.Singleton(
@@ -291,7 +302,8 @@ class Container(containers.DeclarativeContainer):
     )
 
     reads = providers.Singleton(
-        reads_for, source=source, jobs=jobs, desks=desks, connections=connections, policies=policies, findings=findings
+        reads_for, source=source, jobs=jobs, desks=desks, connections=connections, policies=policies, findings=findings,
+        budgets=budgets,
     )
     mcp = providers.Singleton(
         partial,
@@ -314,7 +326,7 @@ class Container(containers.DeclarativeContainer):
         routers=providers.List(
             dashboard, trackers_routes, jobs_routes, people_routes, desks_routes, planner_routes
         ),
-        shared=providers.List(connections_routes, agents_routes, policies_routes),
+        shared=providers.List(connections_routes, agents_routes, policies_routes, budgets_routes),
         admin_to_write=providers.Object(require_admin_to_write),
         guard=guard,
         mcp=mcp,

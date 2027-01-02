@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+from mfactory_core.budgets import Cap, Spent
+from mfactory_core.budgets import Via as BudgetVia
 from mfactory_core.jobs import (
     ABANDONED,
     PRIORITIES,
@@ -546,6 +548,23 @@ class MemoryFindingStore:
         decided = replace(self.rows[finding_id], status=status, decided_by=by, decided_at=datetime.now(UTC))
         self.rows[finding_id] = decided
         return True
+
+
+class MemoryBudgetStore:
+    """A ``BudgetStore`` whose test says what was spent."""
+
+    def __init__(self, **spent: str) -> None:
+        self.costs: dict[str, Spent] = {project: Spent(Decimal(usd)) for project, usd in spent.items()}
+        self._caps: dict[str, Cap] = {}
+
+    def caps(self) -> dict[str, Cap]:
+        return dict(self._caps)
+
+    def set_cap(self, project: str, monthly_usd: Decimal | None, by: str, via: BudgetVia) -> None:
+        self._caps[project] = Cap(monthly_usd, by, via, datetime.now(UTC))
+
+    def spent(self, since: datetime) -> dict[str, Spent]:
+        return dict(self.costs)
 
 
 class MemoryActivityStore:

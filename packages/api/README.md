@@ -20,6 +20,9 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | `GET /api/v1/agents/{name}/card` | a remote agent's card (`name`, `version`, `skills`, `url`) and when it was read, at most every 5 minutes; `error` when it cannot be |
 | `GET /api/v1/policies` | the home's `policies/`, the mode, and `problems` |
 | `GET /api/v1/policies/agents/{name}` | each tool of the agent as allowed or refused, and by which policy |
+| `GET /api/v1/budgets` | what each project you see spent this month, and the organization for its admin: `spent_usd`, `expected_usd`, `monthly_usd` (null: no cap), `warning` (`reached`, `expected` or null), `runs_out_at`, `unpriced` ([ADR 0045](../../docs/adr/0045-monthly-budgets.md)) |
+| `GET /api/v1/budgets/warnings` | only the budgets with a `warning`. Empty for who is no admin |
+| `PUT /api/v1/budgets/organization`, `PUT /api/v1/budgets/projects/{project}` | body `{"monthly_usd"}`, null for no cap. 204; 400 for an amount that is none, 403 for who is no admin, 404 for an unknown project |
 | `POST /api/v1/agents/{name}/deploy` | body `{"eval_run": 12}` or `{}`. 201 with a new version, 200 when the draft already matches the latest one, 409 with `problems` for a broken draft, a default, or a stale eval run |
 | `GET /api/v1/evals`, `GET /api/v1/evals/{id}` | eval runs (`?agent=`), and one run with its cases |
 | `POST /api/v1/evals` | the CLI posts a finished run. The pass count is worked out again from its cases |

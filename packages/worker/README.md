@@ -56,6 +56,13 @@ reads the record and explains it. The answer is not a file of the job and no ste
 kept on the question, not on the job. A question is tried once: one that fails, or that a stopped worker held for 10
 minutes, is `failed` with the reason.
 
+## Budgets
+
+Before a run the worker asks whether the job's project or the organization has reached its monthly budget
+([ADR 0045](../../docs/adr/0045-monthly-budgets.md)). If so the step waits with the reason, as one that cannot run does,
+and is looked at again every 5 minutes. A question to an agent or to the planner fails with the reason. Agents that run
+elsewhere are not held back: what they cost is not known.
+
 ## The planner
 
 People ask the `planner` agent about their projects and jobs in the page's Planner panel
