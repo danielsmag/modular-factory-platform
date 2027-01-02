@@ -28,6 +28,8 @@ The top of the job desk, which is the home page, lists what needs you, one line 
 
 A job assigned to someone else is theirs, and not in your list. Urgent and high jobs come first. A line goes away when the thing is done. With nothing to do there is no list.
 
+The **✕** on a line dismisses it. That only hides it, for you and in this browser: the job, the budget or the finding stays as it is. The line comes back when what it says changes, for example when a budget that was running out is reached. **Bring back** shows the dismissed ones again. An answer to a scheduled question has **Mark as read** instead.
+
 ## Planner panel
 
 **Planner** in the top bar opens a chat beside any page. Ask it about your projects, jobs, runs and costs, such as "what happened to MF-55". It knows which page you have open, so "why does this job wait?" works on a job's page.

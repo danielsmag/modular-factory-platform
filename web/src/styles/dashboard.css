@@ -1051,7 +1051,10 @@ button.chip:hover { border-color: var(--accent); }
 .alert-text { flex: 1 1 440px; min-width: 0; overflow-wrap: anywhere; }
 .alert-text p { margin: 0; }
 .alert-why { display: block; color: var(--text-2); }
-.alert-line .pf-actions { margin-top: 0; }
+.alert-line .pf-actions, .alerts-head .pf-actions { margin-top: 0; }
+.alert-drop { width: 28px; height: 28px; border: 0; border-radius: var(--radius); background: none; color: var(--text-2); cursor: pointer; }
+.alert-drop:hover { background: var(--btn-hover); color: var(--text); }
+.alerts-none { display: flex; justify-content: flex-end; }
 .pf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 /* An open answer is long: what stands beside it stays at its first line. */
 .alert-line:has(.pt-answer) { align-items: flex-start; }

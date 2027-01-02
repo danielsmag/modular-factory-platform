@@ -140,6 +140,7 @@ export const scheduledAlerts = (): Alert[] => taskAlerts(found?.tasks ?? [], hoo
 /** What the planner found that nobody has decided about, as the home page's alerts. */
 export function findingAlerts(): Alert[] {
   return (found?.findings ?? []).filter((f) => f.status === "open").map((f) => ({
+    key: `finding:${f.id}`,
     tag: KIND[f.kind],
     text: [claim(f), el("span", { class: "alert-why", title: `${f.job.key}: ${f.job.title} · ${f.other.key}: ${f.other.title}`, text: f.summary })],
     actions: actions(f),

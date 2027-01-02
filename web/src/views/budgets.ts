@@ -125,6 +125,8 @@ export function budgetAlerts(): Alert[] {
     const sums = `${usd(budget.spent_usd)} of ${usd(budget.monthly_usd as number)} spent`;
     const reached = budget.warning === "reached";
     return {
+      // The month is in it, so that a dismissed one shows again when the next month's runs out too.
+      key: `budget:${budget.project}:${new Date().toISOString().slice(0, 7)}:${budget.warning}:${budget.monthly_usd}`,
       tag: reached ? "Budget reached" : "Budget runs out",
       bad: reached,
       text: [reached ? `${name}: no agent starts until it is raised · ` : `${name}: about ${day(budget.runs_out_at)} at the pace of the last days · `,
