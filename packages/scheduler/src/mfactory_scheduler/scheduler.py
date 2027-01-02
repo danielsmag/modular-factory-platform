@@ -87,7 +87,7 @@ from mfactory_core.jobs.comments import (
 from mfactory_core.jobs.engine import MERGED_BY_HAND
 from mfactory_core.jobs.model import job_key
 from mfactory_core.pipes.graph import END_STATES
-from mfactory_core.planner import Scans
+from mfactory_core.planner import Scans, Tasks
 from mfactory_core.projects import ProjectSet, Subscription
 from mfactory_core.users import Access, People
 from mfactory_scheduler.authors import AuthorGate
@@ -137,6 +137,7 @@ class Scheduler:
         people: People | None = None,
         authors: str = "anyone",
         scans: Scans | None = None,
+        tasks: Tasks | None = None,
     ) -> None:
         """``projects`` is asked on every tick, so a project added to the home is followed at once.
 
@@ -149,6 +150,7 @@ class Scheduler:
         ``people`` says which user a tracker's account is. None: sign-in is off, and the tracker says who may answer.
         ``authors`` is ``[issues] authors``: whose issues become jobs. It takes ``people``.
         ``scans`` says when the planner compares the open jobs. None: it is off.
+        ``tasks`` are the questions people have it answer on a schedule. None: it is off.
         """
         self._projects = projects
         self._github = github
@@ -156,6 +158,7 @@ class Scheduler:
         self._reader = reader
         self._people = people
         self._scans = scans
+        self._tasks = tasks
         self._gate: AuthorGate | None = (
             AuthorGate(people, "team" if authors == "team" else "users")
             if people is not None and authors != "anyone"
@@ -225,6 +228,7 @@ class Scheduler:
                         log.warning("%s", e)
                     self.prune_if_due()
                     self.scan_if_due()
+                    self.ask_if_due()
                 stop.wait(interval)
         finally:
             lock.release()
@@ -238,6 +242,16 @@ class Scheduler:
                 log.info("asked the planner to compare the open jobs")
         except FactoryError as e:  # the database is down: tried again on the next tick
             log.warning("cannot ask for a scan of the open jobs: %s", e)
+
+    def ask_if_due(self) -> None:
+        """Ask the planner the scheduled questions whose time has come. A worker answers them."""
+        if self._tasks is None:
+            return
+        try:
+            for task in self._tasks.ask_due():
+                log.info("asked the planner the scheduled question %s of %r", task.id, task.username)
+        except FactoryError as e:  # the database is down: tried again on the next tick
+            log.warning("cannot ask the scheduled questions: %s", e)
 
     def prune_if_due(self) -> None:
         """Remove the events of the runs older than ``keep_days``, on the first call and then once a day."""

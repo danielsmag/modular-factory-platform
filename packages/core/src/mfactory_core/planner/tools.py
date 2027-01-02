@@ -18,6 +18,7 @@ from mfactory_core.errors import FactoryError
 from mfactory_core.jobs import Job, JobActions, JobService
 from mfactory_core.planner.findings import FindingKind, Findings
 from mfactory_core.planner.messages import PlannerError
+from mfactory_core.planner.tasks import WEEKDAYS, Every, Schedule, SeenTask, Tasks, task_row
 from mfactory_core.reads import FactoryReads, quoted
 
 AGENT: Final = "planner"
@@ -56,10 +57,13 @@ CHANGE_TOOLS: Final = (
     "stop_job",
 )
 """Methods of ``PlannerTools``."""
+SCHEDULE_TOOLS: Final = ("schedule_question", "change_scheduled_question", "delete_scheduled_question")
+"""Methods of ``PlannerTools`` that change the person's own scheduled questions, and no job."""
 TOOLS: Final[Mapping[str, bool]] = (
-    dict.fromkeys((*READ_TOOLS, "who_can_hold", "report_finding"), False) | dict.fromkeys(CHANGE_TOOLS, True)
+    dict.fromkeys((*READ_TOOLS, "who_can_hold", "list_scheduled_questions", "report_finding"), False)
+    | dict.fromkeys((*CHANGE_TOOLS, *SCHEDULE_TOOLS), True)
 )
-"""Every tool the planner is ever given, and whether it changes a job. ``report_finding`` is a scan's, and only
+"""Every tool the planner is ever given, and whether it changes something. ``report_finding`` is a scan's, and only
 suggests."""
 
 
@@ -81,18 +85,34 @@ class PlannerTools:
     """One message's tools. Make a new one for each: it counts the message's changes."""
 
     def __init__(
-        self, reads: FactoryReads, actions: JobActions, jobs: JobService, check: ToolCheck = lambda *_: ""
+        self,
+        reads: FactoryReads,
+        actions: JobActions,
+        jobs: JobService,
+        tasks: Tasks,
+        username: str,
+        tz: str = "",
+        check: ToolCheck = lambda *_: "",
     ) -> None:
+        """``username`` is who asks, whose scheduled questions these are, and ``tz`` their time zone."""
         self._reads = reads
         self._actions = actions
         self._jobs = jobs
+        self._tasks = tasks
+        self._username = username
+        self._tz = tz
         self._check = check
         self._made = 0
         self._lock = threading.Lock()  # a model may ask for several calls at once, and they run on threads
 
     def all(self) -> list[Callable[..., str]]:
-        looking = [_looking(getattr(self._reads, name), self._check) for name in READ_TOOLS]
-        return [_as_tool(tool) for tool in (*looking, self.who_can_hold, *(getattr(self, n) for n in CHANGE_TOOLS))]
+        """What a person in the chat gets."""
+        changing = [_as_tool(getattr(self, name)) for name in (*CHANGE_TOOLS, *SCHEDULE_TOOLS)]
+        return [*self.reading(), _as_tool(self.who_can_hold), _as_tool(self.list_scheduled_questions), *changing]
+
+    def reading(self) -> list[Callable[..., str]]:
+        """What a question gets that is asked with nobody there: nothing that changes anything."""
+        return [_as_tool(_looking(getattr(self._reads, name), self._check)) for name in READ_TOOLS]
 
     def who_can_hold(self, job_id: int | str) -> dict[str, Any]:
         """The users and teams a job may be assigned to or wait for, by name and by the id the other tools take."""
@@ -103,7 +123,59 @@ class PlannerTools:
             "teams": [{"team": team.slug, "name": team.name} for team in self._actions.teams()],
         }
 
+    def list_scheduled_questions(self) -> list[dict[str, Any]]:
+        """The person's own scheduled questions, which you answer each hour, day or week: when each is asked, and what
+        you answered last."""
+        _allow(self._check, "list_scheduled_questions", False, Target())
+        return [task_row(seen) for seen in self._tasks.of(self._username)]
+
     # ---- the changes ----
+
+    def schedule_question(
+        self, question: str, every: Every, at: str = "09:00", weekday: str = "Monday", time_zone: str = ""
+    ) -> dict[str, Any]:
+        """Ask yourself a question for the person ``every`` hour, day or week. They find the answer on their home page.
+
+        Write ``question`` so that it stands on its own, as they would ask it then. You can only read when you answer
+        it, so it cannot be about a change. ``at`` is the time as ``HH:MM`` (of an hour only the minutes count), and
+        ``weekday`` is for ``week``. ``time_zone``, such as ``Europe/Paris``, is theirs when not given. Each answer
+        spends model tokens."""
+        schedule = Schedule(every, at, _weekday(weekday), time_zone or self._tz or "UTC")
+        with self._change("schedule_question", Target()):
+            return task_row(SeenTask(self._tasks.add(self._username, question, schedule), None))
+
+    def change_scheduled_question(
+        self,
+        question_id: int,
+        question: str = "",
+        every: Every | None = None,
+        at: str = "",
+        weekday: str = "",
+        time_zone: str = "",
+        paused: bool | None = None,
+    ) -> dict[str, Any]:
+        """Change one of the person's scheduled questions, by the id ``list_scheduled_questions`` gives: its words, when
+        it is asked, or both. What you leave out stays. ``paused`` true stops it until it is set to false."""
+        found: SeenTask | None = next((s for s in self._tasks.of(self._username) if s.task.id == question_id), None)
+        if found is None:
+            raise PlannerError(f"there is no scheduled question {question_id}")
+        now: Schedule = found.task.schedule
+        schedule = Schedule(
+            every or now.every,
+            at or now.at,
+            _weekday(weekday) if weekday else now.weekday,
+            time_zone or now.tz,
+        )
+        with self._change("change_scheduled_question", Target()):
+            on: bool | None = None if paused is None else not paused
+            return task_row(
+                self._tasks.change(self._username, question_id, question=question or None, schedule=schedule, on=on)
+            )
+
+    def delete_scheduled_question(self, question_id: int) -> str:
+        """Delete one of the person's scheduled questions, by the id ``list_scheduled_questions`` gives."""
+        with self._change("delete_scheduled_question", Target()):
+            return f"deleted: {self._tasks.delete(self._username, question_id).question}"
 
     def create_job(self, project: str, title: str, text: str = "", pipe: str | None = None) -> dict[str, Any]:
         """Start a job in a project. Its agents start on their own and spend model tokens.
@@ -240,6 +312,13 @@ class ScanTools:
             self._findings.report(kind, job.id, other.id, self._redact(summary), lines)
             self._found += 1
         return f"reported: {job.key}, {other.key}"
+
+
+def _weekday(name: str) -> int:
+    found: int | None = next((n for n, day in enumerate(WEEKDAYS) if day.lower() == name.strip().lower()), None)
+    if found is None:
+        raise PlannerError(f'"{name}" is no weekday. They are: {", ".join(WEEKDAYS)}')
+    return found
 
 
 def _allow(check: ToolCheck, tool: str, change: bool, target: Target) -> None:

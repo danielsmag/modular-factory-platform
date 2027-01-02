@@ -1,5 +1,7 @@
-// What the planner found in the open jobs: two that ask for the same work, or one that needs another. The Planner page
+// The Planner page. What the planner found in the open jobs: two that ask for the same work, or one that needs another. The Planner page
 // lists it all, and the alerts on the home page ask about what nobody has decided yet. The page polls it, as the sidebar counts it.
+//
+// Under it are the questions it answers on a schedule (planner-tasks.ts).
 //
 // Route: #/planner.
 import { el } from "../lib/dom";
@@ -10,6 +12,8 @@ import type { Alert } from "./alerts";
 import { refresh as refreshJobs } from "./job-data";
 import { jobHref } from "./job-route";
 import { askPlanner } from "./planner-chat";
+import { scheduleButton, taskAlerts, tasksBox } from "./planner-tasks";
+import type { Task } from "./planner-tasks";
 
 type Decision = "hold" | "stop" | "dismiss";
 type JobRef = { id: number; key: string; project: string; title: string; status: string };
@@ -27,7 +31,7 @@ type Finding = {
   /** What the reader may do about it. */
   decisions: Decision[];
 };
-type Found = { off: string | null; findings: Finding[]; open: number; scanned_at: string | null; error: string };
+type Found = { off: string | null; findings: Finding[]; open: number; scanned_at: string | null; error: string; tasks: Task[]; tasks_off: string };
 
 const POLL_MS = 15000;
 const STATUS: Record<Finding["status"], string> = {
@@ -54,11 +58,11 @@ async function load(): Promise<void> {
   }
   if (JSON.stringify([found, problem]) === before) return;
   const badge = document.getElementById("planner-badge");
-  const open = found?.open ?? 0;
+  const open = (found?.open ?? 0) + (found?.tasks.filter((task) => task.unread).length ?? 0);
   if (badge) {
     badge.hidden = open === 0;
     badge.textContent = String(open);
-    badge.setAttribute("aria-label", plural(open, "open planner finding"));
+    badge.setAttribute("aria-label", `${plural(open, "thing")} to look at`);
   }
   redraw();
 }
@@ -71,6 +75,8 @@ export function startFindings(onChange: () => void): void {
   void load();
   window.setInterval(() => void load(), POLL_MS);
 }
+
+const hooks = { redraw: () => redraw(), reload: load };
 
 async function decide(finding: Finding, decision: Decision): Promise<void> {
   acting.set(finding.id, { state: "sending" });
@@ -128,6 +134,9 @@ function actions(f: Finding): HTMLElement | null {
     failed);
 }
 
+/** The answers to the reader's scheduled questions that they have not read, as the home page's alerts. */
+export const scheduledAlerts = (): Alert[] => taskAlerts(found?.tasks ?? [], hooks);
+
 /** What the planner found that nobody has decided about, as the home page's alerts. */
 export function findingAlerts(): Alert[] {
   return (found?.findings ?? []).filter((f) => f.status === "open").map((f) => ({
@@ -150,8 +159,9 @@ function row(f: Finding): HTMLElement {
 
 export function plannerView(): HTMLElement[] {
   const head = el("div", { class: "head" }, el("div", {}, el("h1", { text: "Planner" }),
-    el("p", { class: "sub", text: "It compares the open jobs when one is new or has moved, and asks about those that are duplicates or depend on each other. It changes nothing by itself." })));
-  if (!found) return [head, el("p", { class: problem ? "error" : "dim", text: problem ? `Could not load the findings: ${problem}` : "Loading…" })];
+    el("p", { class: "sub", text: "It compares the open jobs when one is new or has moved, and asks about those that are duplicates or depend on each other. It also answers your questions on a schedule. It changes nothing by itself." })),
+    found && !found.tasks_off ? scheduleButton() : null);
+  if (!found) return [head, el("p", { class: problem ? "error" : "dim", text: problem ? `Could not load what the planner has: ${problem}` : "Loading…" })];
   const notes = [
     found.off ? el("div", { class: "notice", text: `The planner does not look for anything: ${found.off}.` }) : null,
     found.error ? el("div", { class: "notice" }, el("span", { class: "error", text: `The last scan failed: ${found.error}` })) : null,
@@ -169,5 +179,5 @@ export function plannerView(): HTMLElement[] {
       el("thead", {}, el("tr", {}, ["Finding", "Kind", "Status", "Found"].map((text) => el("th", { scope: "col", text })))),
       el("tbody", {}, shown.map(row)))),
   });
-  return [head, ...notes, box].filter((node) => node !== null);
+  return [head, ...tasksBox(found.tasks, found.tasks_off, hooks), ...notes, box].filter((node) => node !== null);
 }

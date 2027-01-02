@@ -69,6 +69,8 @@ it costs.
   who asks, at most 5 a message, and each change is logged
 - [0038-the-planner-compares-open-jobs.md](0038-the-planner-compares-open-jobs.md): the planner looks for duplicates and
   dependencies among the open jobs, and a person decides about each
+- [0039-scheduled-questions-to-the-planner.md](0039-scheduled-questions-to-the-planner.md): people have the planner answer
+  a question each hour, day or week, and it only reads for that
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

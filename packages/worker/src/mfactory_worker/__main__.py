@@ -32,10 +32,12 @@ from mfactory_core.planner import (
     MessageSource,
     PlannerStore,
     Scans,
+    Tasks,
     asker,
     finding_row,
     finding_store,
     planner_store,
+    task_store,
 )
 from mfactory_core.pricing import PriceBook
 from mfactory_core.projects import build_project_loader
@@ -190,7 +192,7 @@ def main() -> int:
             threads = [threading.Thread(target=answerer.run_forever, args=(stop,), name="answers")]
             messages: PlannerStore | None = planner_store(os.environ) if settings.planner.enabled else None
             if messages is not None:
-                sources: tuple[MessageSource, ...] = ("chat", "scan")
+                sources: tuple[MessageSource, ...] = ("chat", "scan", "task")
                 for asked in sources:
                     planner = Planner(
                         name,
@@ -207,6 +209,7 @@ def main() -> int:
                         keys,
                         Scans(messages, asked_jobs, settings.planner.scan_minutes),
                         findings,
+                        Tasks(task_store(os.environ), people, settings.planner.max_tasks),
                         asked,
                         PriceBook(settings.prices),
                         policies=lambda: load_policies(home, settings.policies.mode),

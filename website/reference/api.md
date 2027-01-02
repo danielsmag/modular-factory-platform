@@ -37,7 +37,8 @@ The API answers only a `Host` of `127.0.0.1` or `localhost` unless `MFACTORY_API
 | `PUT /api/v1/jobs/{id}/waiting`, `POST …/continue` | wait, and end the wait |
 | `POST /api/v1/planner/messages` | ask the planner; a worker answers |
 | `GET /api/v1/planner`, `GET …/conversations/{id}` | your conversations, and one with its answers |
-| `GET /planner.json` | what the planner found in the jobs you see |
+| `GET /planner.json` | what the planner found in the jobs you see, and your scheduled questions |
+| `PATCH`, `DELETE /api/v1/planner/tasks/{id}`, `POST …/read` | pause or continue a scheduled question, delete it, and mark its answer as read |
 | `POST /api/v1/planner/findings/{id}/decision` | hold the job, stop it, or turn the finding down |
 | `GET /api/v1/policies` | the home's policies |
 | `POST /mcp` | MCP tools |

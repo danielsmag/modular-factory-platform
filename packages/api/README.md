@@ -11,7 +11,7 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | --- | --- |
 | `GET /projects.json` | `projects`, `plan_usage` |
 | `GET /queue.json` | `rows`, `errors` |
-| `GET /planner.json` | what the planner found in the jobs you see ([ADR 0038](../../docs/adr/0038-the-planner-compares-open-jobs.md)): `findings` (the open ones first, each with its two jobs and the `decisions` you may take), `open` (how many), `scanned_at`, `error` of the last scan, and `off`, why it does not look |
+| `GET /planner.json` | what the planner found in the jobs you see ([ADR 0038](../../docs/adr/0038-the-planner-compares-open-jobs.md)): `findings` (the open ones first, each with its two jobs and the `decisions` you may take), `open` (how many), `scanned_at`, `error` of the last scan, and `off`, why it does not look. Also your scheduled questions: `tasks`, each with `when`, `next_due`, the `last` answer and whether it is `unread`, and `tasks_off`, why none is asked |
 | `GET /api/v1/health` | `status`, `version` |
 | `GET /api/v1/connections` | `configured`, `error`, `connections` (secrets masked), `stores`, `default`, `types` |
 | `POST /api/v1/connections`, `PUT`/`DELETE /api/v1/connections/{id}`, `POST …/{id}/test` | add, edit, delete, test. Writes need `X-Requested-By: mfactory`, as the agents' and evals' do |
@@ -35,8 +35,9 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | `PUT /api/v1/jobs/{id}/waiting`, `POST /api/v1/jobs/{id}/continue` | makes the job wait for a user or a team (`{"username" or "team", "reason"}`) or for another job (`{"job", "reason"?}`, ended by that job reaching `done`; no sign-in needed), and ends the wait (`{"text"?}`, saved as `waiting.md`). While it waits, no worker claims it and `outcome` answers 409. Waiting for a user or a team needs sign-in |
 | `GET /api/v1/planner` | your conversations with the planner, and `error` when it cannot be asked ([ADR 0036](../../docs/adr/0036-the-planner.md)) |
 | `GET /api/v1/planner/conversations/{id}` | its `messages`: `status`, `answer`, `error`, and `calls`, what the planner looked at and, with `change`, what it changed. 404 for another user's |
-| `POST /api/v1/planner/messages` | body `{"question", "conversation"?, "context"?}`. 202: a worker answers it, so read the conversation. 409 while its last message has no answer |
+| `POST /api/v1/planner/messages` | body `{"question", "conversation"?, "context"?, "tz"?}`. 202: a worker answers it, so read the conversation. 409 while its last message has no answer |
 | `POST /api/v1/planner/findings/{id}/decision` | body `{"decision"}`: `hold` the job until the other is done, `stop` it as a duplicate, or `dismiss` the finding. Done as you, and logged. 204; 403 when you may not stop it, 404 for a finding you do not see, 409 once it is decided |
+| `PATCH /api/v1/planner/tasks/{id}`, `DELETE`, `POST …/read` | your scheduled questions ([ADR 0039](../../docs/adr/0039-scheduled-questions-to-the-planner.md)), which are made and changed in the chat. Body `{"enabled"}` pauses one or lets it go on; the others delete it, and mark its answers as read. 204; 404 for another user's |
 | `GET /api/v1/docs` | the Swagger UI page. **Authorize** takes an API token, and `mfactory` as the write header |
 | `GET /api/v1/openapi.json` | the OpenAPI schema |
 | `POST /mcp` | the MCP tools over streamable HTTP; see `packages/mcp/README.md` |

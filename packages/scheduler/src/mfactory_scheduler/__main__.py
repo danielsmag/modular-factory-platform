@@ -19,7 +19,7 @@ from mfactory_core.home import PlatformSettings, find_home, load_platform_settin
 from mfactory_core.home_source import build_home_source, github_tokens
 from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs import JobService, job_store_state
-from mfactory_core.planner import PlannerStore, Scans, planner_store
+from mfactory_core.planner import PlannerStore, Scans, Tasks, planner_store, task_store
 from mfactory_core.projects import FOLDER, build_project_loader
 from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
 from mfactory_core.users import People, user_store_state
@@ -62,6 +62,7 @@ def main() -> int:
     users = user_store_state(os.environ).store if settings.auth.login else None
     jobs = JobService(build_home_source(home, os.environ, connection=tokens), state)
     messages: PlannerStore | None = planner_store(os.environ) if settings.planner.enabled else None
+    people: People | None = None if users is None else People(users)
     scheduler = Scheduler(
         lambda: loader.load(home / FOLDER, home),
         github,
@@ -73,9 +74,10 @@ def main() -> int:
         keep_days=settings.trace.keep_days,
         jira=JiraConnectionTickets(connections),
         jira_settings=settings.jira,
-        people=None if users is None else People(users),
+        people=people,
         authors=settings.issues.authors,
         scans=None if messages is None else Scans(messages, jobs, settings.planner.scan_minutes),
+        tasks=None if messages is None else Tasks(task_store(os.environ), people, settings.planner.max_tasks),
     )
     if users is None and settings.issues.authors != "anyone":
         logging.getLogger("mfactory.scheduler").warning(

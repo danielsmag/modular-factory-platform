@@ -26,7 +26,17 @@ from mfactory_core.jobs import (
 from mfactory_core.jobs.activity import Action
 from mfactory_core.jobs.comments import NOTE_PREFIX, TRACKERS, due
 from mfactory_core.jobs.sub_jobs import ends_wait, results
-from mfactory_core.planner import Conversation, Finding, FindingStatus, Message, MessageSource, PlannerCall
+from mfactory_core.planner import (
+    Conversation,
+    Finding,
+    FindingStatus,
+    Message,
+    MessageSource,
+    PlannerCall,
+    Schedule,
+    SeenTask,
+    Task,
+)
 from mfactory_core.planner.findings import FindingKind
 from mfactory_core.usage import TokenUsage
 from mfactory_core.users import ApiToken, Desk, Member, Team, User
@@ -407,9 +417,11 @@ class MemoryPlannerStore:
     def __init__(self) -> None:
         self.rows: dict[int, Message] = {}
 
-    def ask(self, username: str, question: str, context: str = "", conversation: int | None = None) -> Message:
+    def ask(
+        self, username: str, question: str, context: str = "", conversation: int | None = None, tz: str = ""
+    ) -> Message:
         new: int = len(self.rows) + 1
-        self.rows[new] = Message(new, conversation or new, username, context, question, datetime.now(UTC))
+        self.rows[new] = Message(new, conversation or new, username, context, question, datetime.now(UTC), tz=tz)
         return self.rows[new]
 
     def conversation(self, conversation: int) -> list[Message]:
@@ -443,6 +455,49 @@ class MemoryPlannerStore:
         status = "failed" if error else "answered"
         ended = datetime.now(UTC)
         self.rows[message_id] = replace(self.rows[message_id], status=status, error=error, ended_at=ended, **kept)
+        return True
+
+
+class MemoryTaskStore:
+    """A ``TaskStore`` in a dictionary, whose answers are in ``messages``."""
+
+    def __init__(self, messages: MemoryPlannerStore) -> None:
+        self.rows: dict[int, Task] = {}
+        self._messages = messages
+
+    def _asked(self, task_id: int) -> list[Message]:
+        return [m for m in self._messages.rows.values() if m.task_id == task_id]
+
+    def add(self, username: str, question: str, schedule: Schedule, next_due: datetime) -> Task:
+        new: int = max(self.rows, default=0) + 1
+        self.rows[new] = Task(new, username, question, schedule, True, next_due, None, datetime.now(UTC))
+        return self.rows[new]
+
+    def of(self, username: str) -> list[SeenTask]:
+        mine = [task for task in self.rows.values() if task.username == username]
+        return [SeenTask(task, next(iter(self._asked(task.id)[-1:]), None)) for task in mine]
+
+    def save(self, task: Task) -> bool:
+        self.rows[task.id] = task
+        return True
+
+    def delete(self, username: str, task_id: int) -> bool:
+        return self.rows.pop(task_id, None) is not None
+
+    def read(self, username: str, task_id: int) -> bool:
+        for message in self._asked(task_id):
+            self._messages.rows[message.id] = replace(message, read_at=datetime.now(UTC))
+        return True
+
+    def due(self, now: datetime) -> list[Task]:
+        return [task for task in self.rows.values() if task.enabled and task.next_due <= now]
+
+    def ask(self, task: Task, now: datetime, next_due: datetime, context: str) -> bool:
+        self.rows[task.id] = replace(task, next_due=next_due, last_asked=now)
+        if any(message.open for message in self._asked(task.id)):
+            return False
+        made: Message = self._messages.ask(task.username, task.question, context, tz=task.schedule.tz)
+        self._messages.rows[made.id] = replace(made, source="task", task_id=task.id)
         return True
 
 

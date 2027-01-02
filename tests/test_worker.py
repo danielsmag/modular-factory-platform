@@ -29,6 +29,7 @@ from fakes import (
     MemoryJobStore,
     MemoryPlannerStore,
     MemoryQuestionStore,
+    MemoryTaskStore,
     MemoryTraceStore,
     MemoryUserStore,
 )
@@ -79,8 +80,8 @@ from mfactory_core.jobs import (
 )
 from mfactory_core.jobs.proposals import Directory, Place
 from mfactory_core.pipes import Pipeline, load_pipes
-from mfactory_core.planner import Findings, MessageSource, PlannerNotFoundError, PlannerService, Scans, asker
-from mfactory_core.planner.tools import CHANGE_TOOLS
+from mfactory_core.planner import Findings, MessageSource, PlannerNotFoundError, PlannerService, Scans, Tasks, asker
+from mfactory_core.planner.tools import CHANGE_TOOLS, READ_TOOLS
 from mfactory_core.projects import Subscription
 from mfactory_core.reads import FactoryReads
 from mfactory_core.redact import Redactor
@@ -1216,7 +1217,9 @@ class Chat:
         self.scans = Scans(messages, service, 30, lambda: self.now)
         self.now = datetime.now(UTC)
         self.findings = MemoryFindingStore()
-        self.planner = Planner(
+        self.tasks = Tasks(MemoryTaskStore(messages), people, 2, clock=lambda: self.now)
+        self.answering = partial(
+            Planner,
             "w1",
             messages,
             lambda name: asker(people, owners, name),
@@ -1231,9 +1234,10 @@ class Chat:
             ModelKeys(ConnectionsState(None), env),
             self.scans,
             Findings(self.findings, service, partial(JobActions, service, people)),
-            takes,
+            self.tasks,
             policies=lambda: load_policies(folder),
         )
+        self.planner = self.answering(takes)
 
 
 def test_the_planner_answers_with_what_the_asker_sees(tmp_path: Path) -> None:
@@ -1321,6 +1325,49 @@ def test_the_planner_changes_nothing_its_asker_may_not_change(tmp_path: Path) ->
     assert [call.status for call in found.calls] == ["error"] * len(refused)
     assert "you may not answer the release step" in found.answer
     assert chat.jobs.rows == before and chat.log.of_job(1) == chat.log.of_job(2) == []
+
+
+def test_a_scheduled_question_is_asked_when_due_and_answered_with_reads_only(tmp_path: Path) -> None:
+    wanted: dict[str, object] = {"question": "Which of my jobs failed?", "every": "week", "weekday": "friday"}
+    runner = Calling(
+        ("schedule_question", wanted),
+        ("schedule_question", wanted | {"time_zone": "Mars/Base"}),
+        ("change_scheduled_question", {"question_id": 1, "at": "10:00"}),
+        ("change_scheduled_question", {"question_id": 1, "at": "09:00", "question": "What failed?"}),
+        ("list_scheduled_questions", {}),
+    )
+    chat = Chat(tmp_path, runner)
+    chat.now = datetime(2027, 3, 25, 12, 0, tzinfo=UTC)  # a Thursday, and the clocks in Israel change that night
+    asked = chat.asking.ask("dana", "Ask that each Friday at 9", tz="Asia/Jerusalem")
+    assert chat.planner.answer_one() is True
+    (found,) = chat.asking.conversation("dana", asked.id)
+    assert [(call.status, call.change) for call in found.calls] == [
+        ("ok", True), ("error", True), ("ok", True), ("ok", True), ("ok", False),
+    ]
+    assert "every Friday at 09:00 (Asia/Jerusalem)" in found.answer
+    (task,) = (seen.task for seen in chat.tasks.of("dana"))
+    assert task.question == "What failed?" and "every Friday at 10:00" in found.answer
+    assert task.next_due == datetime(2027, 3, 26, 6, 0, tzinfo=UTC) and chat.tasks.ask_due() == []
+
+    chat.now = datetime(2027, 4, 10, 0, 0, tzinfo=UTC)  # two weeks with no scheduler: it is asked once
+    assert [due.id for due in chat.tasks.ask_due()] == [task.id] and chat.tasks.ask_due() == []
+    assert chat.tasks.of("dana")[0].task.next_due == datetime(2027, 4, 16, 6, 0, tzinfo=UTC)
+    assert chat.planner.answer_one() is False  # a chat is another thread's
+    runner.calls = (("job_status", {"job_id": "MF-1"}), ("job_status", {"job_id": "MF-2"}))
+    assert chat.answering("task").answer_one() is True
+    assert runner.tools == list(READ_TOOLS) and "asked on a schedule" in runner.given[-1]
+    (seen,) = chat.tasks.of("dana")
+    assert seen.unread and seen.last is not None
+    assert "Printing fails" in seen.last.answer and "Rotate the keys" not in seen.last.answer
+    assert [c.id for c in chat.asking.conversations("dana")] == [asked.id]
+    chat.tasks.read("dana", task.id)
+    assert not chat.tasks.of("dana")[0].unread
+    with pytest.raises(PlannerNotFoundError):
+        chat.tasks.delete("eve", task.id)
+
+    chat.users.update_user(replace(chat.dana, active=False))
+    chat.now += timedelta(days=7)
+    assert chat.tasks.ask_due() == [] and not chat.tasks.of("dana")[0].task.enabled
 
 
 def test_a_scan_of_the_open_jobs_reports_what_it_finds_and_changes_nothing(tmp_path: Path) -> None:

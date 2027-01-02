@@ -139,6 +139,10 @@ People ask the planner about what the platform has ([ADR 0036](../../docs/adr/00
   ([ADR 0038](../../docs/adr/0038-the-planner-compares-open-jobs.md)). `ScanTools` in `tools.py` is all it may call then.
 - `planner/findings.py` (`Findings`) keeps what it found (`mfactory_planner_findings`), shows a person those whose two
   jobs they see, and carries out what they decide through `JobActions`.
+- `planner/tasks.py` (`Tasks`) keeps the questions people have answered each hour, day or week
+  (`mfactory_planner_tasks`), and asks those that are due
+  ([ADR 0039](../../docs/adr/0039-scheduled-questions-to-the-planner.md)). `Schedule` says when that is in the owner's
+  time zone. The planner only reads for them: `PlannerTools.reading`.
 
 ## Home repository and projects
 
