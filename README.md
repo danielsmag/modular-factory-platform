@@ -131,7 +131,8 @@ API_URL=http://127.0.0.1:4747 npm run dev
 
 ## Development
 
-How to work here:
+[CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the steps of a change, and [AGENTS.md](AGENTS.md) the rules that
+people and coding agents follow. In short:
 
 - Work on a branch named `<type>/<topic>` (`feat/…`, `fix/…`, `chore/…`, `docs/…` …) and open a pull
   request into `master`. CI rejects other branch names.

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: csv-revenue-summary
+expected_outcome: |
+  A short, fully typed function plus a test. Must stay simple: no gratuitous classes, factories, or abstract layers.

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "mfactory": {
+      "type": "http",
+      "url": "${MFACTORY_API_URL:-http://127.0.0.1:4747}/mcp",
+      "headers": {
+        "Authorization": "Bearer ${MFACTORY_API_TOKEN}"
+      }
+    }
+  }
+}
