@@ -182,7 +182,7 @@ class LangGraphRunner:
         if own or key not in self._graphs:
             functions: list[Any] = self._tools(agent)
             built: Any = create_agent(
-                init_chat_model(agent.model, **_client_options(credentials)),
+                init_chat_model(agent.model, **_client_options(agent, credentials)),
                 tools=[*functions, *map(_as_langchain, tools)],
                 system_prompt=system_prompt(agent),
                 middleware=[] if guard is None else [_guarding(guard, _writing(functions, tools))],
@@ -241,13 +241,17 @@ def _as_langchain(tool: AgentTool) -> Any:
     )
 
 
-def _client_options(credentials: ModelCredentials | None) -> dict[str, str]:
+def _client_options(agent: AgentSpec, credentials: ModelCredentials | None) -> dict[str, Any]:
     """The key and the address as the chat model's constructor takes them (both providers use these names)."""
     if credentials is None:
         return {}
-    options: dict[str, str] = {"api_key": credentials.api_key}
+    options: dict[str, Any] = {"api_key": credentials.api_key}
     if credentials.base_url:
         options["base_url"] = credentials.base_url
+        if agent.provider == "openai":
+            # LangChain asks only OpenAI's own server for the tokens of a streamed answer. Without them a run has no
+            # cost, and neither its max_tokens_total nor a budget can stop anything.
+            options["stream_usage"] = True
     return options
 
 
