@@ -12,7 +12,7 @@ On a running platform:
 
 ## Auth
 
-With sign-in on, a script sends an API token as `Authorization: Bearer <token>`, in place of the session cookie. A write needs `X-Requested-By: mfactory` as well. A token cannot make or remove tokens.
+With sign-in on, a script sends an API token as `Authorization: Bearer <token>`, in place of the session cookie. A write needs `X-Requested-By: mfactory` as well. A token cannot make or remove tokens. After its expiry date it gets 401.
 
 The API answers only a `Host` of `127.0.0.1` or `localhost` unless `MFACTORY_API_ALLOWED_HOSTS` (in a home's `.env`, `MFACTORY_DOMAIN`) says otherwise.
 

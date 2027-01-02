@@ -87,3 +87,5 @@ it costs.
   only a model known to take an effort is sent one
 - [0047-audit-log.md](0047-audit-log.md): who changed users, teams, desks, tokens and connections is logged, without
   secrets, for the organization's admin
+- [0048-api-tokens-expire.md](0048-api-tokens-expire.md): a new API token works for a year at most, 90 days by default; those
+  from before keep working

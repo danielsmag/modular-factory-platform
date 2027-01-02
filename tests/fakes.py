@@ -647,8 +647,8 @@ class MemoryUserStore:
     def end_sessions(self, user_id: int, keep: str | None = None) -> None:
         self.sessions = {k: v for k, v in self.sessions.items() if v[0] != user_id or k == keep}
 
-    def add_token(self, user_id: int, name: str, token_hash: str) -> ApiToken:
-        token = ApiToken(len(self.token_rows) + 1, name, datetime.now(UTC))
+    def add_token(self, user_id: int, name: str, token_hash: str, expires_at: datetime | None) -> ApiToken:
+        token = ApiToken(len(self.token_rows) + 1, name, datetime.now(UTC), expires_at=expires_at)
         self.token_rows[token_hash] = (user_id, token)
         return token
 
@@ -661,8 +661,10 @@ class MemoryUserStore:
             del self.token_rows[key]
         return bool(found)
 
-    def token_user(self, token_hash: str) -> User | None:
-        owner, _ = self.token_rows.get(token_hash, (0, None))
+    def token_user(self, token_hash: str, now: datetime) -> User | None:
+        owner, token = self.token_rows.get(token_hash, (0, None))
+        if token is None or (token.expires_at is not None and token.expires_at <= now):
+            return None
         return next((u for u, _ in self.users_by_name.values() if u.id == owner and u.active), None)
 
     def users(self) -> list[User]:

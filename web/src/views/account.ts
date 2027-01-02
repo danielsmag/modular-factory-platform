@@ -1,16 +1,20 @@
 // User settings: a user's own name and tracker accounts, password and API tokens, a page each.
 import { el } from "../lib/dom";
 import { tableBox } from "../lib/table-box";
-import { input } from "./connections";
+import { input, select } from "./connections";
 import { Loaded, PROVIDERS, call, formPanel, messageOf, type Person } from "./people-common";
 
-type Token = { id: number; name: string; created_at: string; last_used_at: string | null };
+/** `expires_at` is null only for a token from before they had an end. */
+type Token = { id: number; name: string; created_at: string; last_used_at: string | null; expires_at: string | null };
 
 export const account = new Loaded<Person>("/account");
 const tokens = new Loaded<{ tokens: Token[] }>("/account/tokens");
+const TOKEN_DAYS = ["7", "30", "90", "365"];
+const DEFAULT_DAYS = "90";
 let tokenName = "";
-/** The secret of the token just made. The API gives it once. */
-let made: { name: string; token: string } | null = null;
+let tokenDays = DEFAULT_DAYS;
+/** The token just made, with its secret. The API gives it once. */
+let made: (Token & { token: string }) | null = null;
 let profile: { name: string; accounts: Record<string, string> } | null = null;
 let passwords = { current: "", new: "" };
 
@@ -32,8 +36,9 @@ async function savePassword(): Promise<void> {
 
 async function createToken(): Promise<void> {
   try {
-    made = (await call("POST", "/account/tokens", { name: tokenName })) as { name: string; token: string };
+    made = (await call("POST", "/account/tokens", { name: tokenName, expires_in_days: Number(tokenDays) })) as Token & { token: string };
     tokenName = "";
+    tokenDays = DEFAULT_DAYS;
     tokens.error = "";
     tokens.notice = "";
     await tokens.load();
@@ -51,16 +56,23 @@ async function removeToken(token: Token): Promise<void> {
 
 const day = (at: string): string => new Date(at).toLocaleString();
 
+function expiry(token: Token): HTMLElement {
+  if (!token.expires_at) return el("td", { text: "Never" });
+  const ended = Date.parse(token.expires_at) <= Date.now();
+  return el("td", ended ? { class: "dim", title: `Since ${day(token.expires_at)}`, text: "Expired" } : { text: day(token.expires_at) });
+}
+
 function tokenTable(all: Token[]): HTMLElement {
   return tableBox<Token>({
     id: "tokens", title: "API tokens", items: all, rerender: tokens.redraw, paged: true,
     empty: "No tokens. A script or an MCP client needs one.", text: (t) => t.name,
     table: (shown) => el("div", { class: "scroll" }, el("table", { class: "conn-table" },
-      el("thead", {}, el("tr", {}, ["Name", "Made", "Last used", ""].map((t) => el("th", { scope: "col", text: t })))),
+      el("thead", {}, el("tr", {}, ["Name", "Made", "Last used", "Expires", ""].map((t) => el("th", { scope: "col", text: t })))),
       el("tbody", {}, shown.map((t) => el("tr", {},
         el("td", { text: t.name }),
         el("td", { text: day(t.created_at) }),
         el("td", { text: t.last_used_at ? day(t.last_used_at) : "Never" }),
+        expiry(t),
         el("td", { class: "conn-row-actions" },
           el("button", { type: "button", class: "btn", onclick: () => void removeToken(t), text: "Remove" }))))))),
   });
@@ -71,11 +83,13 @@ function tokenBody(data: { tokens: Token[] }): (HTMLElement | null)[] {
   return [
     made ? el("div", { class: "panel conn-form" },
       el("p", { class: "good", role: "status", text: `Token ${made.name} made. Copy it now: it is not shown again.` }),
+      made.expires_at ? el("p", { text: `It works until ${day(made.expires_at)}.` }) : null,
       el("p", {}, el("code", { text: made.token })),
       el("p", { class: "dim" }, "For Claude Code: ",
         el("code", { text: `claude mcp add --transport http mfactory ${url} --header "Authorization: Bearer <token>"` }))) : null,
     formPanel("New API token", [
       input("Name", tokenName, (v) => { tokenName = v; }, { required: true, help: "What will use it, such as the laptop it is on" }),
+      select("Expires in", tokenDays, TOKEN_DAYS.map((d) => ({ value: d, text: `${d} days` })), (v) => { tokenDays = v; }),
     ], () => void createToken(), undefined, "Create token"),
     tokenTable(data.tokens),
   ];
@@ -136,6 +150,7 @@ export function resetAccount(): void {
   profile = null;
   passwords = { current: "", new: "" };
   tokenName = "";
+  tokenDays = DEFAULT_DAYS;
   made = null;
   account.reset();
   tokens.reset();

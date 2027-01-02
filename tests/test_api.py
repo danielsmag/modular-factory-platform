@@ -1,7 +1,7 @@
 """The platform API: the dashboard's routes, /api/v1 and the host check."""
 
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Self
 
@@ -30,6 +30,7 @@ from mfactory_core.pipes import Pipeline, PipeSet, load_pipes
 from mfactory_core.planner import Findings, PlannerError, PlannerService, Scans, Schedule, Tasks
 from mfactory_core.redact import Redactor
 from mfactory_core.users import AuditLog, UserStoreState, hash_password
+from mfactory_core.users.auth import token_digest
 
 
 class FakeSource:
@@ -362,6 +363,11 @@ def test_with_users_every_page_of_data_needs_a_sign_in() -> None:
     made = client.post("/api/v1/account/tokens", json={"name": "script"}).json()
     listed = client.get("/api/v1/account/tokens").json()["tokens"]
     assert [t["name"] for t in listed] == ["script"] and "token" not in listed[0]  # the secret is given once
+    lasts = datetime.fromisoformat(made["expires_at"]) - datetime.fromisoformat(made["created_at"])
+    assert round(lasts / timedelta(days=1)) == 90
+    for days in (0, 366):  # a year at most, and never without an end
+        refused = client.post("/api/v1/account/tokens", json={"name": "script", "expires_in_days": days})
+        assert refused.status_code == 400
     assert made["token"] not in Redactor()(f"used {made['token']}")
     assert client.post("/api/v1/auth/logout").status_code == 204
     assert client.get("/projects.json").status_code == 401
@@ -374,6 +380,13 @@ def test_with_users_every_page_of_data_needs_a_sign_in() -> None:
     assert client.get("/projects.json", headers={"Authorization": "Bearer mfp_wrong"}).status_code == 401  # no fallback
     assert client.delete(f"/api/v1/account/tokens/{made['id']}").status_code == 204
     assert client.get("/projects.json", headers=bearer).status_code == 401
+
+    # One that has run out is refused, and stays listed. One from before tokens had an end goes on working.
+    users.add_token(1, "ended", token_digest("mfp_ended"), datetime.now(UTC) - timedelta(seconds=1))
+    users.add_token(1, "old", token_digest("mfp_old"), None)
+    used = [client.get("/projects.json", headers={"Authorization": f"Bearer mfp_{t}"}) for t in ("ended", "old")]
+    assert [answer.status_code for answer in used] == [401, 200]
+    assert [t["name"] for t in client.get("/api/v1/account/tokens").json()["tokens"]] == ["ended", "old"]
 
 
 def test_a_team_admin_manages_their_own_team_and_no_other() -> None:
@@ -527,7 +540,7 @@ def test_the_audit_log_says_who_changed_people_and_connections_and_no_secret(tmp
     admin.put("/api/v1/teams/web/members/dana", json={"admin": True})
     dana = signed_in("dana")
     dana.put("/api/v1/teams/web/members/noa", json={})
-    dana.post("/api/v1/account/tokens", json={"name": "laptop"})
+    laptop = dana.post("/api/v1/account/tokens", json={"name": "laptop", "expires_in_days": 7}).json()
     dana.post("/api/v1/desks", json={"name": "Shop", "projects": ["shop"], "users": ["noa"]})
     edit = {"name": "noa", "org_admin": True, "password": "0ther-pw", "accounts": {"github": "@Noa", "jira": ""}}
     for _ in range(2):  # the second time only the password is new: the form sends every field
@@ -549,7 +562,7 @@ def test_the_audit_log_says_who_changed_people_and_connections_and_no_secret(tmp
         ("admin", "team.add", "web", {"name": "web"}),
         ("admin", "team.member.add", "web/dana", {"admin": True}),
         ("dana", "team.member.add", "web/noa", {"admin": False}),
-        ("dana", "token.add", "dana", {"token": "laptop"}),
+        ("dana", "token.add", "dana", {"token": "laptop", "expires": laptop["expires_at"][:10]}),
         ("dana", "desk.add", "Shop", {"projects": ["shop"], "teams": [], "users": ["noa"]}),
         ("admin", "account.change", "noa", {"github": {"from": "", "to": "noa"}}),
         ("admin", "user.change", "noa", {"org_admin": {"from": False, "to": True}}),

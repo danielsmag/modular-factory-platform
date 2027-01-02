@@ -28,6 +28,7 @@ from mfactory_core.users.model import (
 )
 from mfactory_core.users.passwords import hash_password, verify_password
 from mfactory_core.users.people import (
+    DEFAULT_TOKEN_DAYS,
     NotAllowedError,
     People,
     PeopleError,
@@ -41,6 +42,7 @@ from mfactory_core.users.store import PostgresUserStore, UserStore, UserStoreSta
 from mfactory_core.users.viewer import Viewer, viewer_of
 
 __all__ = [
+    "DEFAULT_TOKEN_DAYS",
     "PROVIDERS",
     "Access",
     "ApiToken",

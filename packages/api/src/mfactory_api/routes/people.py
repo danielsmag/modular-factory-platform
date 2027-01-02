@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from mfactory_api.routes.guards import require_write_header, session_cookie
 from mfactory_core.users import (
+    DEFAULT_TOKEN_DAYS,
     ApiToken,
     NotAllowedError,
     People,
@@ -64,6 +65,7 @@ class AccountEdit(BaseModel):
 
 class NewToken(BaseModel):
     name: str
+    expires_in_days: int = DEFAULT_TOKEN_DAYS
 
 
 class NewPassword(BaseModel):
@@ -99,8 +101,13 @@ def _profile(profile: Profile) -> dict[str, Any]:
 
 
 def _token(token: ApiToken) -> dict[str, Any]:
-    used: str | None = token.last_used_at.isoformat() if token.last_used_at else None
-    return {"id": token.id, "name": token.name, "created_at": token.created_at.isoformat(), "last_used_at": used}
+    return {
+        "id": token.id,
+        "name": token.name,
+        "created_at": token.created_at.isoformat(),
+        "last_used_at": token.last_used_at.isoformat() if token.last_used_at else None,
+        "expires_at": token.expires_at.isoformat() if token.expires_at else None,
+    }
 
 
 def _with_session(request: Request) -> None:
@@ -202,7 +209,7 @@ def people_router(people: People | None) -> APIRouter:
     def add_token(body: NewToken, response: Response, a: tuple[People, User] = Depends(asking)) -> dict[str, Any]:
         response.headers["Cache-Control"] = "no-store"
         with answered():
-            token, secret = a[0].add_token(a[1], body.name)
+            token, secret = a[0].add_token(a[1], body.name, body.expires_in_days)
         return _token(token) | {"token": secret}
 
     @router.delete("/account/tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=session)
