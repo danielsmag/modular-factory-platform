@@ -23,7 +23,9 @@ ACTIVITY_TABLE: Final = "mfactory_job_activity"
 type Via = Literal["page", "mcp", "planner", "finding"]
 """The way in a change came through. ``planner``: a person asked the planner in the chat, and it made the change.
 ``finding``: a person decided about something the planner had found."""
-type Action = Literal["create", "assign", "wait", "continue", "sub_job", "outcome", "pipe", "stop", "turn_down"]
+type Action = Literal[
+    "create", "assign", "priority", "wait", "continue", "sub_job", "outcome", "pipe", "stop", "turn_down"
+]
 """``turn_down``: what the planner found about the job was said not to be so. The job itself did not change."""
 
 

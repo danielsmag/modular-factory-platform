@@ -1,7 +1,7 @@
 // What the Jobs pages share: how a job's status looks, the links to its issue and pull request, and the small parts of
 // a form.
 import { el } from "../lib/dom";
-import type { HistoryEntry, IssueRef, Job, JobDetail, Status } from "./job-data";
+import type { HistoryEntry, IssueRef, Job, JobDetail, Priority, Status } from "./job-data";
 import * as data from "./job-data";
 
 /** A job as people name it: its key, as `MF-57`, unique across the platform. */
@@ -29,6 +29,22 @@ export function prLink(job: Job): HTMLElement | null {
   if (!pr || !pr.url || !/^https?:\/\//i.test(pr.url)) return null;
   return el("a", { class: "issue-link", href: pr.url, target: "_blank", rel: "noopener noreferrer", title: job.branch ? `Branch ${job.branch}` : "", text: `PR #${pr.number}` });
 }
+
+// ---- how urgent a job is ----
+export const PRIORITY_NAME: Record<Priority, string> = { urgent: "Urgent", high: "High", normal: "Normal", low: "Low" };
+/** 0 for the most urgent. */
+export const urgency = (job: Job): number => data.PRIORITIES.indexOf(job.priority);
+
+/** The badge of a job that is not normal: most are, and a badge on each would say nothing. */
+export function priorityChip(job: Job): HTMLElement | null {
+  if (job.priority === "normal") return null;
+  const tone = { urgent: " bad", high: " warn", low: "" }[job.priority];
+  return el("span", { class: `chip${tone}`, title: "Priority", text: PRIORITY_NAME[job.priority] });
+}
+
+/** The levels as the options of a dropdown. */
+export const priorityOptions = (chosen: Priority | "", prefix = ""): HTMLElement[] =>
+  data.PRIORITIES.map((value) => el("option", { value, text: `${prefix}${PRIORITY_NAME[value]}`, selected: value === chosen }));
 
 // ---- how a status looks ----
 export type Look = { cls: string; text: string; hint: string };

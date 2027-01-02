@@ -103,6 +103,7 @@ const LOOKS: Record<string, string> = {
   who_can_hold: "Listed who can have a job",
   create_job: "Started a job",
   assign_job: "Assigned a job",
+  set_priority: "Changed the priority of a job",
   make_job_wait: "Made a job wait",
   continue_job: "Continued a job",
   open_sub_job: "Opened a sub job",

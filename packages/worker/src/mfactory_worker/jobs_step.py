@@ -81,6 +81,7 @@ class JobsStep:
             parent_id=job.id,
             holds_parent=True,
             parent_version=job.version,
+            priority=job.priority,
         )
         # With no step, so an agent is given it as data (inputs.py): the parent's request may have shaped it.
         given = [JobFile(file.name, "", file.body, at) for file in files if file.name == entry.get("shows")]

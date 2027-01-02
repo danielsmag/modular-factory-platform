@@ -11,10 +11,10 @@ import { noPanel } from "../lib/side-panel";
 import { tableBox } from "../lib/table-box";
 import type { Choice } from "../lib/table-box";
 import { keepTraces } from "../lib/trace-view";
-import { BLOCKED, STATUS, decisionLine, deciderName, displayStatus, failure, field, issueLink, issueText, jobLabel, look, notice, prLink, statusPill, stopped } from "./job-common";
+import { BLOCKED, STATUS, decisionLine, deciderName, displayStatus, failure, field, issueLink, issueText, jobLabel, look, notice, priorityChip, priorityOptions, prLink, statusPill, stopped } from "./job-common";
 import type { Shown } from "./job-common";
 import * as data from "./job-data";
-import type { Job, Listing, ProjectChoice, Slot, Status } from "./job-data";
+import type { Job, Listing, Priority, ProjectChoice, Slot, Status } from "./job-data";
 import { jobPage } from "./job-page";
 import { jobHref, jobsRoute } from "./job-route";
 import type { JobsRoute } from "./job-route";
@@ -155,9 +155,9 @@ function newJobForm(choices: ProjectChoice[], options: Options): HTMLElement {
   const sending = data.pendingOf("new")?.state === "sending";
   const canMake = (): boolean => !sending && form.project !== "" && form.title.trim() !== "" && !chosen?.problem;
   const create = async (): Promise<void> => {
-    const id = await data.createJob(form.project, form.pipe, form.title.trim(), form.text);
+    const id = await data.createJob(form.project, form.pipe, form.title.trim(), form.text, form.priority);
     if (id === null) return;
-    Object.assign(form, { open: false, pipe: "", title: "", text: "" });
+    Object.assign(form, { open: false, pipe: "", title: "", text: "", priority: "normal" });
     location.hash = jobHref(id);
   };
   // The button follows the title as it is typed: nothing redraws the page under the cursor.
@@ -181,6 +181,12 @@ function newJobForm(choices: ProjectChoice[], options: Options): HTMLElement {
       }, el("option", { value: "", selected: form.pipe === "", text: chosen?.default ? `${chosen.default} (the project's default)` : "The project's default" }),
       (chosen?.pipes ?? []).filter((p) => p !== chosen?.default).map((p) => el("option", { value: p, selected: p === form.pipe, text: p }))),
       "The pipe is read now, and the job keeps it."),
+      field("Priority", el("select", {
+        "data-focus": "job-priority",
+        onchange: (ev: Event) => {
+          form.priority = (ev.target as HTMLSelectElement).value as Priority;
+        },
+      }, priorityOptions(form.priority)), "Agents take the most urgent job first."),
       field("Title", el("input", {
         type: "text", value: form.title, maxlength: 200, "data-focus": "job-title", placeholder: "Printing fails on page 2",
         oninput: (ev: Event) => {
@@ -236,7 +242,7 @@ function listView(slot: Slot<Listing>, options: Options): HTMLElement[] {
   },
     el("td", { class: "wrap" },
       el("a", { class: "pname", href: jobHref(job.id) }, el("span", { class: "mono dim", text: `${jobLabel(job)} ` }), job.title),
-      " ", issueLink(job), " ", prLink(job),
+      " ", priorityChip(job), " ", issueLink(job), " ", prLink(job),
       stopped(job) ? el("div", { class: "dim job-note", text: stopped(job) }) : null),
     el("td", { class: "mono", text: job.project }),
     el("td", { class: "mono", text: job.team || "-" }),

@@ -18,6 +18,11 @@ type JobStatus = Literal["running", "waiting", "done", "rejected", "failed"]
 type IssueSource = Literal["github", "jira"]
 """The tracker a job's issue or ticket is in."""
 
+type Priority = Literal["urgent", "high", "normal", "low"]
+"""How urgent a job is: the order in which workers take jobs and people see them."""
+PRIORITIES: Final[tuple[Priority, ...]] = ("urgent", "high", "normal", "low")
+"""The most urgent first."""
+
 JOB_HOLDER: Final = "job:"
 """``waiting_for`` of a job that waits for another job: this and that job's id. No username has a colon."""
 
@@ -201,6 +206,8 @@ class Job:
     """The parent's present wait is for this job too. Never changed by its own moves."""
     parent_version: int | None = None
     """The parent's ``version`` at the ``jobs`` step that opened this one. None when a person opened it."""
+    priority: Priority = "normal"
+    """Set when the job is made and by ``JobStore.prioritize``, never by a move. A sub job starts with its parent's."""
     private_text: bool = False
     """An agent of this job read other systems and the repository is public, so what the agents write is not put on
     GitHub. Set by ``JobStore.keep_text_private``, never cleared."""

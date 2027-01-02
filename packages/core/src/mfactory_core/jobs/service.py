@@ -17,6 +17,7 @@ from mfactory_core.jobs.engine import by_a_person, move, outcomes, pr_closed, st
 from mfactory_core.jobs.inputs import input_text, latest_files, without_proposal
 from mfactory_core.jobs.model import (
     JOBS_STEP,
+    PRIORITIES,
     REMOTE_NOTE,
     SUB_JOBS,
     HistoryEntry,
@@ -27,6 +28,7 @@ from mfactory_core.jobs.model import (
     JobNotFoundError,
     JobPausedError,
     OutcomeError,
+    Priority,
     Ticket,
     job_key,
     waited_job,
@@ -67,10 +69,13 @@ class JobService:
         """The log of what people did to the jobs. None when there is no database."""
         return self._state.activity
 
-    def create(self, project: str, pipe: str | None, title: str, text: str) -> Job:
+    def create(
+        self, project: str, pipe: str | None, title: str, text: str, priority: Priority = "normal"
+    ) -> Job:
         """A job on the project's pipe as it is now. Raises ProjectNotFoundError, ProjectError, PipeNotFoundError."""
         pipeline: Pipeline = self._source.pipeline(project, pipe)
-        created: Job | None = self.store.create(start(pipeline, project=project, title=title.strip(), text=text))
+        made: Job = replace(start(pipeline, project=project, title=title.strip(), text=text), priority=priority)
+        created: Job | None = self.store.create(made)
         assert created is not None  # only a job from an issue can be refused
         return created
 
@@ -83,9 +88,19 @@ class JobService:
         title: str = ticket.title.strip() or f"Issue {ticket.ref.key}"
         return self.store.create(start(pipeline, project=project, title=title, text=ticket.text, issue=ticket.ref))
 
-    def open_sub_job(self, job_id: int, pipe: str | None, title: str, text: str, assignee: str, by: str) -> Job:
+    def open_sub_job(
+        self,
+        job_id: int,
+        pipe: str | None,
+        title: str,
+        text: str,
+        assignee: str,
+        by: str,
+        priority: Priority | None = None,
+    ) -> Job:
         """A job opened for another one of the project, which waits for it, and for the sub jobs it already waits for,
-        until all are ``done``. With no ``pipe`` a person answers it once and no agent runs. Returns the new job.
+        until all are ``done``. With no ``pipe`` a person answers it once and no agent runs. With no ``priority`` it has
+        its parent's. Returns the new job.
 
         ``by`` is the username of who asks, "" with sign-in off. Who may be assigned is the caller's to check. Raises
         JobError for a job that has finished, is itself a sub job or waits for something else, and what ``create``
@@ -106,7 +121,9 @@ class JobService:
         job: Job = start(pipeline, project=parent.project, title=title.strip(), text=text.strip())
         if not job.open:
             raise JobError(f'the pipe "{pipeline.name}" has no step switched on: there is nothing to wait for')
-        job = replace(job, assignee=assignee, parent_id=job_id, holds_parent=True)
+        job = replace(
+            job, assignee=assignee, parent_id=job_id, holds_parent=True, priority=priority or parent.priority
+        )
         return self.store.create_sub_job(job, by, datetime.now(UTC))
 
     def proposed(self, job: Job) -> list[Proposal]:
@@ -127,7 +144,8 @@ class JobService:
             team: str = each.team or owners.get(each.project, "")
             made: Job = start(ONE_ANSWER, project=project, title=each.title, text=each.text)
             holder: str = team_holder(team) if team else ""
-            opened.append((replace(made, assignee=holder, parent_id=job.id, holds_parent=True), given))
+            made = replace(made, assignee=holder, parent_id=job.id, holds_parent=True, priority=job.priority)
+            opened.append((made, given))
         return opened
 
     def can_run_pipe(self, job: Job) -> bool:
@@ -217,6 +235,16 @@ class JobService:
         """Assign the job to a user or team, or with "" to nobody. Who may be assigned is the caller's to check."""
         self.get(job_id)  # raises for a job that is not there
         self.store.assign(job_id, holder)
+        return self.get(job_id)
+
+    def prioritize(self, job_id: int, priority: Priority) -> Job:
+        """Say how urgent the job is. Its sub jobs keep theirs. Raises OutcomeError for a job that has finished."""
+        job: Job = self.get(job_id)
+        if not job.open:
+            raise OutcomeError(f"job {job_key(job_id)} has finished ({job.status})")
+        if priority not in PRIORITIES:  # a model may have written it
+            raise JobError(f'"{priority}" is no priority: it is one of {", ".join(PRIORITIES)}')
+        self.store.prioritize(job_id, priority)
         return self.get(job_id)
 
     def wait(self, job_id: int, holder: str, reason: str, by: str) -> Job:
@@ -466,6 +494,7 @@ class JobService:
             "issue_note": job.issue_note,
             "attempts": job.attempts,
             "assignee": job.assignee,
+            "priority": job.priority,
             "waiting_for": job.waiting_for,
             "waiting_reason": job.waiting_reason,
             "waiting_by": job.waiting_by,

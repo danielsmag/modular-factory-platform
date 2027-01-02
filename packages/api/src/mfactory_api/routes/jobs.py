@@ -16,6 +16,9 @@ Anyone who sees the job may do all three. A user must see the project or be in a
 be named. While a job waits, no worker claims it and no outcome is taken. A wait for a job ends by itself when that
 job is ``done``, and needs no sign-in.
 
+``PUT /jobs/{id}/priority`` says how urgent an open job is, which anyone who sees it may do, also with sign-in off.
+Workers take the most urgent job first. A sub job opened with no priority has its parent's.
+
 ``POST /jobs/{id}/stop`` ends a job as ``rejected`` at any step, with a reason or the job it duplicates. Who may answer
 a maintainer's step of the job may stop it.
 
@@ -50,6 +53,7 @@ from mfactory_api.trace_hub import TraceHub
 from mfactory_api.viewer import Viewers
 from mfactory_core.dashboard import ProjectError, ProjectNotFoundError
 from mfactory_core.jobs import (
+    PRIORITIES,
     SUB_JOBS,
     Job,
     JobActions,
@@ -58,6 +62,7 @@ from mfactory_core.jobs import (
     JobNotFoundError,
     JobService,
     JobStoreError,
+    Priority,
     Run,
     TraceEvent,
     Via,
@@ -74,6 +79,7 @@ class NewJob(BaseModel):
     """The project's default pipe when not given."""
     title: str = Field(min_length=1)
     text: str = ""
+    priority: Priority = "normal"
 
 
 class ProposedJob(BaseModel):
@@ -107,6 +113,10 @@ class Assignment(BaseModel):
     """A team's id, in place of ``username``."""
 
 
+class Urgency(BaseModel):
+    priority: Priority
+
+
 class NewSubJob(Assignment):
     """``username`` or ``team`` is who it is assigned to."""
 
@@ -114,6 +124,8 @@ class NewSubJob(Assignment):
     text: str = ""
     pipe: str | None = None
     """One of the project's pipes. When not given a person answers the job once, and no agent runs."""
+    priority: Priority | None = None
+    """The priority of the job that opens it when not given."""
 
 
 class Wait(Assignment):
@@ -281,7 +293,8 @@ def jobs_router(
     @router.post("/jobs", status_code=status.HTTP_201_CREATED, dependencies=write)
     def create_job(body: NewJob, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
         try:
-            return detail(as_viewer(viewer).create(body.project, body.pipe, body.title, body.text), viewer)
+            made: Job = as_viewer(viewer).create(body.project, body.pipe, body.title, body.text, body.priority)
+            return detail(made, viewer)
         except REFUSED as e:
             raise refused(e) from None
 
@@ -318,7 +331,7 @@ def jobs_router(
 
     @router.get("/alerts")
     def alerts(response: Response, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
-        """The open jobs that need something of you, newest first."""
+        """The open jobs that need something of you: the most urgent first, and of those the newest."""
         response.headers["Cache-Control"] = "no-store"
         if jobs.error is not None:
             return {"jobs": [], "error": jobs.error}
@@ -331,7 +344,7 @@ def jobs_router(
                 for job in jobs.jobs(None, state, MAX_OPEN, viewer.projects(), None, viewer.holders())
             ]
             needs = [(job, need) for job in open_jobs if (need := asker.need(job)) is not None]
-            needs.sort(key=lambda each: each[0].id, reverse=True)
+            needs.sort(key=lambda each: (PRIORITIES.index(each[0].priority), -each[0].id))
             rows = [jobs.summary(job) | shown(job, viewer, names) | {"need": need} for job, need in needs]
         except REFUSED as e:
             raise refused(e) from None
@@ -436,11 +449,20 @@ def jobs_router(
         except REFUSED as e:
             raise refused(e) from None
 
+    @router.put("/jobs/{job_id}/priority", dependencies=write)
+    def set_priority(job_id: int, body: Urgency, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
+        try:
+            return detail(as_viewer(viewer).prioritize(job_id, body.priority), viewer)
+        except REFUSED as e:
+            raise refused(e) from None
+
     @router.post("/jobs/{job_id}/sub-jobs", status_code=status.HTTP_201_CREATED, dependencies=write)
     def open_sub_job(job_id: int, body: NewSubJob, viewer: Viewer = Depends(viewers.of)) -> dict[str, Any]:
         """Open a job this one waits for. Answers this one, with the new job in ``sub_jobs``."""
         try:
-            as_viewer(viewer).open_sub_job(job_id, body.pipe or None, body.title, body.text, body.username, body.team)
+            as_viewer(viewer).open_sub_job(
+                job_id, body.pipe or None, body.title, body.text, body.username, body.team, body.priority
+            )
             return detail(jobs.get(job_id), viewer)
         except REFUSED as e:
             raise refused(e) from None

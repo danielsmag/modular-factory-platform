@@ -5,7 +5,7 @@
 // findings (planner.ts), the answers to scheduled questions that are not read yet, and the problems of the projects.
 import { el } from "../lib/dom";
 import { plural } from "../lib/format";
-import { jobLabel, stopped } from "./job-common";
+import { jobLabel, priorityChip, stopped, urgency } from "./job-common";
 import * as data from "./job-data";
 import type { JobAlert } from "./job-data";
 import { jobHref } from "./job-route";
@@ -32,11 +32,12 @@ function reason(job: JobAlert): string {
 }
 
 function jobAlert(job: JobAlert): Alert {
+  const badge = priorityChip(job);
   return {
     tag: tagOf(job),
     bad: job.need === "stuck",
     text: [
-      el("a", { class: "plink", href: jobHref(job.id), text: jobLabel(job) }), ` ${job.title} `,
+      el("a", { class: "plink", href: jobHref(job.id), text: jobLabel(job) }), ` ${job.title} `, ...(badge ? [badge, " "] : []),
       el("span", { class: "dim", text: [job.project, reason(job)].filter(Boolean).join(" · ") }),
     ],
     actions: el("a", { class: "btn", href: jobHref(job.id), "aria-label": `${ACTION[job.need]} ${jobLabel(job)}`, text: ACTION[job.need] }),
@@ -54,11 +55,13 @@ function line(alert: Alert): HTMLElement {
 export function alertLines(problems: HTMLElement[], rerender: () => void): HTMLElement | null {
   const slot = data.alerts();
   const jobs = slot.state === "ready" ? slot.data.jobs : [];
-  const of = (need: JobAlert["need"]): Alert[] => jobs.filter((job) => job.need === need).map(jobAlert);
+  // Only some lines show at first, so an urgent or high job comes before the rest, whatever it needs.
+  const raised = (job: JobAlert): boolean => urgency(job) < data.PRIORITIES.indexOf("normal");
+  const of = (need: JobAlert["need"]): Alert[] => jobs.filter((job) => job.need === need && !raised(job)).map(jobAlert);
   const alerts: Alert[] = [
     ...(slot.state === "failed" ? [{ tag: "Alerts", bad: true, text: [`Could not load the jobs that need you: ${slot.message}`], actions: null }] : []),
     ...problems.map((problem) => ({ tag: "Project", bad: true, text: [problem], actions: el("a", { class: "btn", href: "#/projects", text: "See projects" }) })),
-    ...of("wait"), ...scheduledAlerts(), ...findingAlerts(), ...of("stuck"), ...of("answer"),
+    ...jobs.filter(raised).map(jobAlert), ...of("wait"), ...scheduledAlerts(), ...findingAlerts(), ...of("stuck"), ...of("answer"),
   ];
   if (!alerts.length) return null;
   const toggle = alerts.length > SHOWN

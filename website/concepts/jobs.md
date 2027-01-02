@@ -40,6 +40,12 @@ approvals:
 
 With `choose`, an earlier agent step picks which entries are opened.
 
+## Priority
+
+A job is urgent, high, normal or low, and normal unless you say otherwise. Anyone who sees an open job may change it. Workers take the most urgent job first, and of those the one that has been ready longest; an agent already at work is not interrupted. While urgent jobs keep coming, a low one may wait long.
+
+A sub job starts with the priority of the job that opened it. Changing that job later does not change its sub jobs. A job from an issue or a ticket starts as normal.
+
 ## Wait, assignee, continue
 
 A job can wait for a user, a team, or another job. While it waits, no worker claims it. Waiting for a user or a team needs sign-in.

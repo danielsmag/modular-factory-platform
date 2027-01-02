@@ -675,15 +675,16 @@ pipes:
     jobs = JobService(EmptyDashboardSource(), JobStoreState(store))
     store.create(start(pipes.get("reviewed"), project="shop", title="New checkout", text="Take cards"))
     jobs.report(1, "spec", "DONE", "Use the new gateway")
+    jobs.prioritize(1, "high")
 
     assert worker.run_one() is True
     assert store.rows[1].note.startswith('there is no team "ciso"') and not jobs.sub_jobs(1)  # none, not just one
     teams.add("ciso")
     clock.now += timedelta(minutes=6)
     assert worker.run_one() is True and worker.run_one() is False
-    assert [(s.title, s.assignee) for s in jobs.sub_jobs(1)] == [
-        ("DNS", "team:devops"),
-        ("Security review", "team:ciso"),
+    assert [(s.title, s.assignee, s.priority) for s in jobs.sub_jobs(1)] == [
+        ("DNS", "team:devops", "high"),
+        ("Security review", "team:ciso", "high"),
     ]
     assert "```text\nUse the new gateway\n```" in jobs.input_for(jobs.get(2))
     with pytest.raises(JobError, match="PASS or FAIL"):
@@ -1313,6 +1314,7 @@ def test_the_planner_changes_nothing_its_asker_may_not_change(tmp_path: Path) ->
     refused: list[tuple[str, dict[str, object]]] = [
         ("create_job", {"project": "vault", "title": "Mine"}),
         ("assign_job", hidden | {"username": "dana"}),
+        ("set_priority", hidden | {"priority": "urgent"}),
         ("make_job_wait", hidden | {"username": "dana", "reason": "Mine"}),
         ("continue_job", hidden),
         ("open_sub_job", hidden | {"title": "Mine"}),

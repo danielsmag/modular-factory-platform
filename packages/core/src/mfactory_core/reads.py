@@ -194,10 +194,10 @@ class FactoryReads:
         return job
 
     def list_jobs(self, project: str | None = None, status: str | None = None, limit: int = 50) -> dict[str, Any]:
-        """Jobs, newest first: id, key (``MF-57``), project, pipe, title, status, step and why it
-        waits. ``status`` is running, waiting (for a person), done, rejected or failed. ``failure`` says why an agent
-        failed: such a job is mostly running (it is tried again) or waiting (a person has to look), and seldom failed,
-        so ask without ``status`` for what failed."""
+        """Jobs, newest first: id, key (``MF-57``), project, pipe, title, status, step, priority and why it waits.
+        ``status`` is running, waiting (for a person), done, rejected or failed. ``failure`` says why an agent failed:
+        such a job is mostly running (it is tried again) or waiting (a person has to look), and seldom failed, so ask
+        without ``status`` for what failed."""
         if self._jobs.error is not None:
             raise JobError(self._jobs.error)
         found: list[Job] = self._jobs.jobs(
@@ -219,9 +219,10 @@ class FactoryReads:
         return found
 
     def job_log(self, job_id: int | str) -> dict[str, Any]:
-        """What people did to a job, oldest first: who made, assigned, paused, continued, answered or stopped it, when,
-        and through what: the page, a coding tool (``mcp``), the planner, or a ``finding`` of the planner's. What agents
-        did is in ``job_status`` and ``list_runs``. A change from before the log began is not in it."""
+        """What people did to a job, oldest first: who made, assigned, paused, continued, answered or stopped it, or
+        changed its priority, when, and through what: the page, a coding tool (``mcp``), the planner, or a ``finding``
+        of the planner's. What agents did is in ``job_status`` and ``list_runs``. A change from before the log began is
+        not in it."""
         job: Job = self.job(job_id)
         if self._jobs.activity is None:
             raise ReadError("there is no log of changes: it needs the platform database")

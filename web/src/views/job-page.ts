@@ -8,9 +8,9 @@ import { ago, between, plural, tokensShort, when } from "../lib/format";
 import { mdPreview } from "../lib/markdown-view";
 import { layoutClass, noPanel } from "../lib/side-panel";
 import { drawTraces } from "../lib/trace-view";
-import { byPerson, byText, ended, failure, field, issueLink, jobLabel, notice, pill, prLink, STATUS, statusPill, tokenTotal, whoText } from "./job-common";
+import { byPerson, byText, ended, failure, field, issueLink, jobLabel, notice, pill, priorityChip, PRIORITY_NAME, priorityOptions, prLink, STATUS, statusPill, tokenTotal, whoText } from "./job-common";
 import * as data from "./job-data";
-import type { Graph, JobDetail, Slot } from "./job-data";
+import type { Graph, JobDetail, Priority, Slot } from "./job-data";
 import { filesSidebarOpen, setFilesSidebarOpen } from "./job-files";
 import { detailsHref, go, jobHref, jobKey, stepHref } from "./job-route";
 import type { Panel } from "./job-route";
@@ -136,6 +136,16 @@ function assigneeSelect(job: JobDetail): HTMLElement | null {
   holderOptions(job, job.assignee, job.assignee_name));
 }
 
+/** How urgent the job is. Anyone who sees it may change that, until it has finished. */
+function prioritySelect(job: JobDetail): HTMLElement | null {
+  if (!open(job)) return null;
+  return el("select", {
+    class: "tbox-select", "aria-label": "Priority", title: "Priority", "data-focus": "job-priority",
+    disabled: data.pendingOf(`priority:${job.id}`)?.state === "sending",
+    onchange: (ev: Event) => void data.prioritize(job.id, (ev.target as HTMLSelectElement).value as Priority),
+  }, priorityOptions(job.priority, "Priority: "));
+}
+
 /** What is typed about one job's wait, kept across redraws. */
 function waitDraft(job: JobDetail): typeof data.drafts.wait {
   const draft = data.drafts.wait;
@@ -204,7 +214,7 @@ function waitForm(job: JobDetail, redraw: () => void): HTMLElement | null {
 
 function subDraft(job: JobDetail): typeof data.drafts.sub {
   const draft = data.drafts.sub;
-  if (draft.jobId !== job.id) Object.assign(draft, { jobId: job.id, open: false, title: "", text: "", to: "", pipe: "" });
+  if (draft.jobId !== job.id) Object.assign(draft, { jobId: job.id, open: false, title: "", text: "", to: "", pipe: "", priority: "" });
   return draft;
 }
 
@@ -231,7 +241,7 @@ function subJobForm(job: JobDetail, redraw: () => void): HTMLElement | null {
   const ready = (): boolean => !sending && draft.title.trim() !== "";
   const send = el("button", { type: "button", class: "btn primary", disabled: !ready(), "data-focus": "job-sub-send", text: "Open sub job", onclick: async () => {
     // Left open: a job that needs one team's answer often needs another's.
-    if (await data.openSubJob(job.id, draft)) Object.assign(draft, { title: "", text: "", to: "", pipe: "" });
+    if (await data.openSubJob(job.id, draft)) Object.assign(draft, { title: "", text: "", to: "", pipe: "", priority: "" });
     redraw();
   } });
   return el("div", { class: "panel conn-form sub-job-form" },
@@ -258,7 +268,14 @@ function subJobForm(job: JobDetail, redraw: () => void): HTMLElement | null {
         },
       }, el("option", { value: "", text: "One answer (no agent)", selected: !draft.pipe }),
       pipes.map((name) => el("option", { value: name, text: name, selected: draft.pipe === name }))),
-      "One answer: a person does it and answers DONE or REJECT.")),
+      "One answer: a person does it and answers DONE or REJECT."),
+      field("Priority", el("select", {
+        "data-focus": "job-sub-priority",
+        onchange: (ev: Event) => {
+          draft.priority = (ev.target as HTMLSelectElement).value as Priority | "";
+        },
+      }, el("option", { value: "", text: `As this job (${PRIORITY_NAME[job.priority]})`, selected: !draft.priority }),
+      priorityOptions(draft.priority)))),
     field("What is needed", el("textarea", {
       rows: 3, "data-focus": "job-sub-text",
       oninput: (ev: Event) => {
@@ -402,8 +419,9 @@ export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, 
     const main = el("div", { class: "job-main" },
       crumbs,
       el("div", { class: "head agent-head" },
-        el("div", {}, el("div", { class: "pipe-title" }, el("h1", { text: job.title }), statusPill(job)), summaryLine(job, visits)),
+        el("div", {}, el("div", { class: "pipe-title" }, el("h1", { text: job.title }), statusPill(job), priorityChip(job)), summaryLine(job, visits)),
         el("div", { class: "job-actions" },
+          prioritySelect(job),
           assigneeSelect(job),
           waitButton(job, redraw),
           subJobButton(job, redraw),
@@ -415,6 +433,7 @@ export function jobPage(slot: Slot<JobDetail>, id: number, panel: Panel | null, 
           el("button", { type: "button", class: "btn", "aria-pressed": String(panel?.kind === "job"), "data-focus": "job-details", text: "Details",
             onclick: () => go(panel?.kind === "job" ? jobHref(job.id) : detailsHref(job.id), true) }))),
       failure(`assign:${job.id}`, "The job was not assigned"),
+      failure(`priority:${job.id}`, "The priority was not changed"),
       failure(`wait:${job.id}`, "The job's wait was not changed"),
       failure(`sub:${job.id}`, "The sub job was not opened"),
       failure(`stop:${job.id}`, "The job was not stopped"),

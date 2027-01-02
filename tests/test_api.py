@@ -744,6 +744,28 @@ def test_a_job_waits_for_its_sub_jobs_and_gets_what_they_wrote(tmp_path: Path) -
     assert "TTL 300" in written and "No findings" in written
 
 
+def test_the_most_urgent_job_comes_first_and_a_sub_job_starts_as_urgent_as_its_parent(tmp_path: Path) -> None:
+    container = Container(env={})
+    container.job_store.override(providers.Object(JobStoreState(MemoryJobStore())))
+    container.source.override(providers.Object(TeamSource(tmp_path)))
+    client = TestClient(container.app(), base_url="http://127.0.0.1", headers={"X-Requested-By": "mfactory"})
+    for title, priority in (("Plain", {}), ("Hurry", {"priority": "high"})):
+        made = client.post("/api/v1/jobs", json={"project": "shop", "title": title} | priority)
+        assert made.status_code == 201
+    for body in ({"title": "DNS"}, {"title": "Docs", "priority": "low"}):
+        assert client.post("/api/v1/jobs/2/sub-jobs", json=body).status_code == 201
+
+    assert client.put("/api/v1/jobs/1/priority", json={"priority": "now"}).status_code == 422
+    assert client.put("/api/v1/jobs/1/priority", json={"priority": "urgent"}).json()["priority"] == "urgent"
+    assert client.put("/api/v1/jobs/2/priority", json={"priority": "normal"}).status_code == 200
+    shown = {job["id"]: job["priority"] for job in client.get("/api/v1/jobs").json()["jobs"]}
+    assert shown == {1: "urgent", 2: "normal", 3: "high", 4: "low"}  # the sub jobs keep what they had
+    assert [job["id"] for job in client.get("/api/v1/alerts").json()["jobs"]] == [3, 4]  # the others are agents' work
+
+    assert client.post("/api/v1/jobs/4/outcome", json={"step": "answer", "outcome": "DONE"}).status_code == 200
+    assert client.put("/api/v1/jobs/4/priority", json={"priority": "high"}).status_code == 409
+
+
 def test_the_approver_changes_what_is_proposed_and_the_owner_runs_their_pipe(tmp_path: Path) -> None:
     users = MemoryUserStore()
     dana = users.create("dana", "Dana", hash_password("s3cret-pw"))
@@ -764,7 +786,8 @@ def test_the_approver_changes_what_is_proposed_and_the_owner_runs_their_pipe(tmp
         return client
 
     author, owner = signed_in("dana"), signed_in("omer")
-    author.post("/api/v1/jobs", json={"project": "shop", "title": "Export", "text": "Export invoices"})
+    request: dict[str, str] = {"project": "shop", "title": "Export", "text": "Export invoices", "priority": "high"}
+    author.post("/api/v1/jobs", json=request)
     spec = "The spec.\n```sub-jobs\n- project: bank\n  title: Endpoint\n- team: pay\n  title: Check it\n```"
     outcome = "/api/v1/jobs/1/outcome"
     author.post(outcome, json={"step": "intake", "outcome": "ACCEPT"})
@@ -783,7 +806,8 @@ def test_the_approver_changes_what_is_proposed_and_the_owner_runs_their_pipe(tmp
     assert (approved["step"], approved["waiting_name"]) == ("build", "MF-2 Export endpoint (bank)")
     assert [(s["id"], s["project"], s["assignee_name"]) for s in approved["sub_jobs"]] == [(None, "bank", "Pay")]
 
-    assert owner.get("/api/v1/jobs/2").json()["may_run_pipe"] is True
+    given = owner.get("/api/v1/jobs/2").json()
+    assert (given["may_run_pipe"], given["priority"]) == (True, "high")  # as urgent as the job it is for
     assert author.put("/api/v1/jobs/2/pipe", json={}).status_code == 404  # not a job they see
     begun = owner.put("/api/v1/jobs/2/pipe", json={}).json()
     assert (begun["pipe"], begun["step"], begun["may_run_pipe"]) == ("default", "intake", False)

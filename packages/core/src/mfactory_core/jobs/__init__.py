@@ -16,6 +16,7 @@ from mfactory_core.jobs.engine import (
 from mfactory_core.jobs.inputs import fenced, input_text, latest_files
 from mfactory_core.jobs.model import (
     JOBS_STEP,
+    PRIORITIES,
     SUB_JOBS,
     Asked,
     HistoryEntry,
@@ -31,6 +32,7 @@ from mfactory_core.jobs.model import (
     JobStatus,
     OutcomeError,
     Outgoing,
+    Priority,
     Ticket,
     job_holder,
     waited_job,
@@ -78,6 +80,7 @@ __all__ = [
     "MAX_TOOL_OUTPUT_CHARS",
     "MERGED_BY_HAND",
     "JOBS_STEP",
+    "PRIORITIES",
     "SUB_JOBS",
     "WORKER_STEP_TYPES",
     "Asked",
@@ -99,6 +102,7 @@ __all__ = [
     "JobStoreState",
     "OutcomeError",
     "Outgoing",
+    "Priority",
     "PostgresActivityStore",
     "PostgresJobStore",
     "REMOTE_MODEL",
