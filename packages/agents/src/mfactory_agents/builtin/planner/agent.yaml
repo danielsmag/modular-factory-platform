@@ -4,7 +4,8 @@
 # home. To add to it, make agents/planner/ in the home with `extends: planner`.
 #
 # It is not a step of a pipe: a worker runs it on what a person writes in the page's Planner panel, and gives it tools
-# that read the platform and change jobs as that person.
+# that read the platform and change jobs as that person. The scheduler also has it compare the open jobs, with tools
+# that change none.
 
 schema: 1
 description: Answers people's questions about their projects, jobs and runs, and changes jobs when they ask.

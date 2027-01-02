@@ -1,6 +1,6 @@
 """What the dashboard reads, and where it comes from.
 
-The shapes are the dashboard's ``/projects.json``, ``/queue.json`` and ``/planner.json``. Only the fields the
+The shapes are the dashboard's ``/projects.json`` and ``/queue.json``. Only the fields the
 page needs to open are modelled; the rest arrive with the data. Callers ask a ``DashboardSource`` and never read
 a project's files themselves: it also gives the pipe a new job runs (``pipeline``). ``EmptyDashboardSource``
 answers with no projects.
@@ -36,27 +36,10 @@ class Queue:
     errors: list[str] = field(default_factory=list)
 
 
-@dataclass(frozen=True, slots=True)
-class PlannerCounts:
-    open: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class Planner:
-    findings: list[dict[str, Any]] = field(default_factory=list)
-    counts: PlannerCounts = field(default_factory=PlannerCounts)
-    alert_at: str = "high"
-    scanned_at: str | None = None
-    next_due: str | None = None
-    errors: list[str] = field(default_factory=list)
-
-
 class DashboardSource(Protocol):
     def projects(self) -> Projects: ...
 
     def queue(self) -> Queue: ...
-
-    def planner(self) -> Planner: ...
 
     def file(self, project: str, path: str) -> bytes | None:
         """One of the files a project row lists in ``files``, or None when the row lists no such file."""
@@ -82,16 +65,13 @@ class DashboardSource(Protocol):
 
 
 class EmptyDashboardSource:
-    """A workspace with no projects, no queue and no findings."""
+    """A workspace with no projects and no queue."""
 
     def projects(self) -> Projects:
         return Projects()
 
     def queue(self) -> Queue:
         return Queue()
-
-    def planner(self) -> Planner:
-        return Planner()
 
     def file(self, project: str, path: str) -> bytes | None:
         return None

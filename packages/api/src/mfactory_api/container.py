@@ -51,11 +51,11 @@ from mfactory_connections import (
 from mfactory_connections.a2a import SdkA2AClient
 from mfactory_core import DashboardSource, EmptyDashboardSource, RepoDashboardSource, Settings
 from mfactory_core.github import GitHubIssueFeed, HttpGitHubClient
-from mfactory_core.home import AuthSettings, GitHubSettings, load_platform_settings
+from mfactory_core.home import AuthSettings, GitHubSettings, PlannerSettings, load_platform_settings
 from mfactory_core.home_source import build_home_source, github_tokens
 from mfactory_core.init import DATABASE_ENV
 from mfactory_core.jobs import JobActions, JobService, JobStoreState, job_store_state
-from mfactory_core.planner import PlannerService, planner_store
+from mfactory_core.planner import Findings, PlannerService, Scans, finding_row, finding_store, planner_store
 from mfactory_core.projects import build_project_loader
 from mfactory_core.projects.connections import GITHUB_ROLE, ProjectConnections
 from mfactory_core.reads import FactoryReads
@@ -125,15 +125,35 @@ def reads_for(
     desks: Desks | None,
     connections: ConnectionsState,
     policies: abc.Callable[[], PolicyReport],
+    findings: Findings,
 ) -> abc.Callable[[Viewer], FactoryReads]:
     """Called with who asks, it gives what they read, for the MCP tools."""
-    return partial(FactoryReads, source, jobs, desks, connections.rows, lambda: policies().listing())
+
+    def reads(viewer: Viewer) -> FactoryReads:
+        return FactoryReads(
+            source,
+            jobs,
+            desks,
+            connections.rows,
+            lambda: policies().listing(),
+            viewer,
+            lambda viewer: [finding_row(seen) for seen in findings.seen_by(viewer)],
+        )
+
+    return reads
 
 
 def planner_for(settings: Settings, env: Mapping[str, str], redact: Redactor) -> PlannerService:
     """What people ask the planner. A worker answers it."""
     enabled: bool = load_platform_settings(settings.home, env).planner.enabled if settings.home else True
     return PlannerService(planner_store(env), enabled=enabled, redact=redact)
+
+
+def scans_for(settings: Settings, env: Mapping[str, str], jobs: JobService) -> Scans | None:
+    """How the planner's scans go. The scheduler asks for them, and a worker does them. None without a database."""
+    messages = planner_store(env)
+    planner = load_platform_settings(settings.home, env).planner if settings.home else PlannerSettings()
+    return None if messages is None else Scans(messages, jobs, planner.scan_minutes)
 
 
 def auth_for(settings: Settings, env: Mapping[str, str], users: UserStoreState) -> Auth | None:
@@ -244,10 +264,16 @@ class Container(containers.DeclarativeContainer):
     planner: Singleton[PlannerService] = providers.Singleton(
         planner_for, settings=settings, env=env, redact=redact
     )
-    planner_routes: Singleton[APIRouter] = providers.Singleton(planner_router, planner=planner, viewers=viewers)
+    findings: Singleton[Findings] = providers.Singleton(
+        Findings, store=providers.Singleton(finding_store, env=env), jobs=jobs, actions=job_actions
+    )
+    scans: Singleton[Scans | None] = providers.Singleton(scans_for, settings=settings, env=env, jobs=jobs)
+    planner_routes: Singleton[APIRouter] = providers.Singleton(
+        planner_router, planner=planner, findings=findings, scans=scans, viewers=viewers
+    )
 
     reads = providers.Singleton(
-        reads_for, source=source, jobs=jobs, desks=desks, connections=connections, policies=policies
+        reads_for, source=source, jobs=jobs, desks=desks, connections=connections, policies=policies, findings=findings
     )
     mcp = providers.Singleton(
         partial,

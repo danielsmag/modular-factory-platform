@@ -85,7 +85,8 @@ mode = "log"   # a new home starts so; change to "enforce" after you read the tr
 
 ```toml
 [planner]
-# enabled = true   # false turns the Planner panel off
+# enabled = true      # false turns the planner off, the panel and the scans
+# scan_minutes = 30   # how long after one comparison of the open jobs the next may start; 0 never compares them
 ```
 
 ## prices

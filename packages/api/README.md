@@ -11,7 +11,7 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | --- | --- |
 | `GET /projects.json` | `projects`, `plan_usage` |
 | `GET /queue.json` | `rows`, `errors` |
-| `GET /planner.json` | `findings`, `counts`, `alert_at`, `scanned_at`, `next_due`, `errors` |
+| `GET /planner.json` | what the planner found in the jobs you see ([ADR 0038](../../docs/adr/0038-the-planner-compares-open-jobs.md)): `findings` (the open ones first, each with its two jobs and the `decisions` you may take), `open` (how many), `scanned_at`, `error` of the last scan, and `off`, why it does not look |
 | `GET /api/v1/health` | `status`, `version` |
 | `GET /api/v1/connections` | `configured`, `error`, `connections` (secrets masked), `stores`, `default`, `types` |
 | `POST /api/v1/connections`, `PUT`/`DELETE /api/v1/connections/{id}`, `POST …/{id}/test` | add, edit, delete, test. Writes need `X-Requested-By: mfactory`, as the agents' and evals' do |
@@ -25,6 +25,7 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | `POST /api/v1/evals` | the CLI posts a finished run. The pass count is worked out again from its cases |
 | `POST /api/v1/jobs` | body `{"project", "pipe"?, "title", "text"}`: a job on the project's pipe (its default when not named), as it is now. 404 for an unknown project or a pipe that cannot run |
 | `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}` | jobs, newest first (`?project=&status=`), and one job: its `history`, its `runs` (each try of a step by a worker: `status`, `started_at`, `ended_at`, `usage`), its `files`, and what its step takes now (`outcomes`, `who`, `ask`, `shows`) |
+| `GET /api/v1/alerts` | the open jobs that need something of you, newest first, as in the list, each with `need`: `wait` (it waits for you or a team of yours), `answer` (its step takes your answer) or `stuck` (it goes on only when somebody sees to the cause). A job assigned to someone else is not among them |
 | `GET /api/v1/jobs/{id}/runs/{run}/events` | what the agent did in one run: `?after=<rev>` gives only what changed since, and `cursor` is what to ask with next. Each event is a `text` (a turn of the model's answer), a `tool` call with its answer, a `note` or an `error`; one that is still live is updated in place, so it keeps its `seq` and gets a new `rev` |
 | `GET /api/v1/jobs/{id}/runs/{run}/stream` | the same as server-sent events that go on while the run does (`event`, `run`, `end`; the browser's `Last-Event-ID` resumes). 503 when the API cannot listen to the database: ask for the events instead |
 | `GET /api/v1/jobs/{id}/files/{name}` | the newest file of that name, such as `intake.md`, as text |
@@ -35,6 +36,7 @@ the store are still empty. `DashboardSource` (in `mfactory_core`) is where they 
 | `GET /api/v1/planner` | your conversations with the planner, and `error` when it cannot be asked ([ADR 0036](../../docs/adr/0036-the-planner.md)) |
 | `GET /api/v1/planner/conversations/{id}` | its `messages`: `status`, `answer`, `error`, and `calls`, what the planner looked at and, with `change`, what it changed. 404 for another user's |
 | `POST /api/v1/planner/messages` | body `{"question", "conversation"?, "context"?}`. 202: a worker answers it, so read the conversation. 409 while its last message has no answer |
+| `POST /api/v1/planner/findings/{id}/decision` | body `{"decision"}`: `hold` the job until the other is done, `stop` it as a duplicate, or `dismiss` the finding. Done as you, and logged. 204; 403 when you may not stop it, 404 for a finding you do not see, 409 once it is decided |
 | `GET /api/v1/docs` | the Swagger UI page. **Authorize** takes an API token, and `mfactory` as the write header |
 | `GET /api/v1/openapi.json` | the OpenAPI schema |
 | `POST /mcp` | the MCP tools over streamable HTTP; see `packages/mcp/README.md` |

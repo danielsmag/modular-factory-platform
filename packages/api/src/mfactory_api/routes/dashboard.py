@@ -6,7 +6,7 @@ from dataclasses import replace
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from mfactory_api.viewer import Viewers
-from mfactory_core import DashboardSource, Planner, Projects, Queue
+from mfactory_core import DashboardSource, Projects, Queue
 from mfactory_core.users import Viewer
 
 
@@ -43,12 +43,6 @@ def dashboard_router(
         no_store(response)
         found: Queue = source.queue()
         return replace(found, rows=[row for row in found.rows if viewer.sees(row.get("project", ""))])
-
-    @router.get("/planner.json")
-    def planner(response: Response, viewer: Viewer = Depends(viewers.of)) -> Planner:
-        no_store(response)
-        found: Planner = source.planner()
-        return replace(found, findings=[f for f in found.findings if viewer.sees(f.get("project", ""))])
 
     @router.get("/projects/{project}/files/{path:path}")
     def project_file(project: str, path: str, viewer: Viewer = Depends(viewers.of)) -> Response:

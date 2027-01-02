@@ -18,7 +18,7 @@ from mfactory_core.config import (
     load_settings,
     setting_specs,
 )
-from mfactory_core.dashboard import Planner, ProjectError, ProjectNotFoundError, Projects, Queue
+from mfactory_core.dashboard import ProjectError, ProjectNotFoundError, Projects, Queue
 from mfactory_core.factory_files import list_factory_files, read_factory_file
 from mfactory_core.pipes import (
     Pipeline,
@@ -121,7 +121,7 @@ def _default_pipe(loaded: LoadedSettings | None) -> str:
 
 
 class RepoDashboardSource:
-    """A workspace of one project, the repository at ``repo``. No queue and no planner findings yet."""
+    """A workspace of one project, the repository at ``repo``. No queue yet."""
 
     def __init__(self, repo: Path, env: Mapping[str, str], rows: ProjectRows | None = None) -> None:
         self._repo = repo
@@ -135,9 +135,6 @@ class RepoDashboardSource:
 
     def queue(self) -> Queue:
         return Queue()
-
-    def planner(self) -> Planner:
-        return Planner()
 
     def file(self, project: str, path: str) -> bytes | None:
         return read_factory_file(self._repo, path) if project == self._repo.name else None

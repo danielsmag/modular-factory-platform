@@ -18,6 +18,7 @@ import { el, svg } from "../lib/dom";
 import { ago, inTimeRange, plural, stamp, TIME_RANGES, when } from "../lib/format";
 import type { User } from "../lib/session";
 import { searchIcon } from "../lib/table-box";
+import { alertLines } from "./alerts";
 import { decisionLine, displayStatus, failure, issueLink, issueText, jobLabel, prLink, stopped } from "./job-common";
 import * as data from "./job-data";
 import type { Job } from "./job-data";
@@ -26,7 +27,7 @@ import { jobHref } from "./job-route";
 
 type Options = {
   rerender: () => void;
-  /** What is wrong with the projects in view, shown above the board. */
+  /** What is wrong with the projects in view, shown with the alerts on top. */
   problems: HTMLElement[];
   /** Null where there is no sign-in: there are no desks then, and the board holds every job. */
   user: User | null;
@@ -554,7 +555,7 @@ export function jobDesk(options: Options): HTMLElement[] {
   const people = desk && peopleOf === chosen?.key && listed?.state === "ready"
     ? [failure(`desk:${desk.id}`, "The desk was not changed"), peoplePanel(desk, listed.data.choices)]
     : [];
-  const page = (...kids: (HTMLElement | null)[]): HTMLElement[] => [el("div", { class: "desk" }, head, options.problems, people, kids)];
+  const page = (...kids: (HTMLElement | null)[]): HTMLElement[] => [el("div", { class: "desk" }, alertLines(options.problems, options.rerender), head, people, kids)];
   const note = (...kids: (Node | string)[]): HTMLElement => el("p", { class: "dim" }, ...kids);
   if (listed?.state === "failed") return page(el("p", { class: "error", text: `Could not load your desks: ${listed.message}` }));
   if (listed?.state === "loading") return page(note("Loading…"));

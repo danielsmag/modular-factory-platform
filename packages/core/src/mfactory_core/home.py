@@ -125,7 +125,9 @@ class PoliciesSettings:
 @dataclass(frozen=True, slots=True)
 class PlannerSettings:
     enabled: bool = True
-    """False: nobody can ask the planner, and the worker answers nothing for it."""
+    """False: nobody can ask the planner, it looks for nothing, and the worker answers nothing for it."""
+    scan_minutes: int = 30
+    """How long after one comparison of the open jobs the next may start, when a job is new or has moved. 0: never."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,6 +290,8 @@ def load_platform_settings(home: Path, env: Mapping[str, str]) -> PlatformSettin
         raise HomeError(f'issues.authors must be "anyone", "users" or "team", not {settings.issues.authors!r}')
     if settings.policies.mode not in ("enforce", "log"):
         raise HomeError(f'policies.mode must be "enforce" or "log", not {settings.policies.mode!r}')
+    if settings.planner.scan_minutes < 0:
+        raise HomeError(f"planner.scan_minutes must be 0 or more, not {settings.planner.scan_minutes}")
     if settings.jira.sprint not in ("", "open"):
         raise HomeError(f'jira.sprint must be "open" or left out, not {settings.jira.sprint!r}')
     return settings

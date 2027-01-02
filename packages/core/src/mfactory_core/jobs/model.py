@@ -27,6 +27,8 @@ JOBS_STEP: Final = "jobs"
 """The type of a step that opens sub jobs. A worker does it, with no agent."""
 
 
+RETRY_NOTE: Final = ". Trying again"
+"""The end of the ``note`` of a job whose failed step the worker runs again by itself."""
 REMOTE_NOTE: Final = "waiting for the remote agent "
 """What a job's ``note`` starts with while an agent that runs elsewhere works on its step: the job is not stuck."""
 

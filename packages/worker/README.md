@@ -67,6 +67,10 @@ The home's policies are asked about each call, a change's with the project, pipe
 kept on the message as it is made, for the page to show. A message is tried once: one that fails, or that a stopped worker held for 15 minutes, is `failed`
 with the reason. `[planner] enabled = false` starts no thread.
 
+The scheduler also asks it to compare the open jobs ([ADR 0038](../../docs/adr/0038-the-planner-compares-open-jobs.md)).
+Such a scan has a thread of its own, so a chat does not wait for it. It sees every job, and its tools only read jobs and
+report findings. A failed scan is asked for again when the next one is due.
+
 ## An agent that uses other systems
 
 For an agent with `connections` in its `agent.yaml`, the worker opens each one's MCP server for the run

@@ -7,15 +7,16 @@ from typing import Any
 
 import pytest
 from dependency_injector import providers
-from fakes import MemoryActivityStore, MemoryJobStore, MemoryUserStore
+from fakes import MemoryActivityStore, MemoryFindingStore, MemoryJobStore, MemoryPlannerStore, MemoryUserStore
 from fastapi.testclient import TestClient
 
 from mfactory_agents.store import AgentStoreState, Deployment
 from mfactory_api import Container, build_app
-from mfactory_core import DashboardSource, Planner, Projects, Queue
+from mfactory_core import DashboardSource, Projects, Queue
 from mfactory_core.home import init_home
 from mfactory_core.jobs import IssueRef, JobStoreState, Ticket
 from mfactory_core.pipes import Pipeline, PipeSet, load_pipes
+from mfactory_core.planner import Findings, PlannerError, PlannerService, Scans
 from mfactory_core.redact import Redactor
 from mfactory_core.users import UserStoreState, hash_password
 
@@ -26,9 +27,6 @@ class FakeSource:
 
     def queue(self) -> Queue:
         return Queue(rows=[{"project": "demo", "job": "001"}])
-
-    def planner(self) -> Planner:
-        return Planner(findings=[{"id": "P1"}])
 
     def file(self, project: str, path: str) -> bytes | None:
         return None
@@ -61,18 +59,10 @@ def test_queue_is_empty_by_default(client: TestClient) -> None:
     assert client.get("/queue.json").json() == {"rows": [], "errors": []}
 
 
-def test_planner_has_no_findings_by_default(client: TestClient) -> None:
-    body = client.get("/planner.json").json()
-    assert body["findings"] == []
-    assert body["counts"] == {"open": 0}
-    assert body["scanned_at"] is None
-
-
 def test_routes_serve_whatever_the_source_gives() -> None:
     client = make_client("localhost", source=FakeSource())
     assert client.get("/projects.json").json()["projects"] == [{"id": "demo", "jobs": []}]
     assert client.get("/queue.json").json()["rows"] == [{"project": "demo", "job": "001"}]
-    assert client.get("/planner.json").json()["findings"] == [{"id": "P1"}]
 
 
 def test_health(client: TestClient) -> None:
@@ -550,6 +540,15 @@ def test_a_job_that_waits_for_a_team_is_paused_and_theirs_until_it_goes_on(tmp_p
     assert [j["id"] for j in ops.get("/api/v1/jobs").json()["jobs"]] == [1]
     assert ops.get("/api/v1/jobs/2").status_code == 404
     assert store.claim("worker", ["agent"], 60).id == 2  # type: ignore[union-attr]
+
+    def alerts(client: TestClient) -> list[tuple[str, str]]:
+        return [(job["key"], job["need"]) for job in client.get("/api/v1/alerts").json()["jobs"]]
+
+    assert alerts(ops) == [("MF-1", "wait")] and alerts(author) == []
+    for note, need in (("the build failed. Trying again", []), ("no model key", [("MF-2", "stuck")])):
+        store.release(2, "worker", note=note, run_after=datetime.now(UTC), attempts=0)
+        assert alerts(author) == need and alerts(ops) == [("MF-1", "wait")]
+        assert store.claim("worker", ["agent"], 60) is not None
     answer: dict[str, str] = {"step": "intake", "outcome": "ACCEPT"}
     assert author.post("/api/v1/jobs/1/outcome", json=answer).status_code == 409
 
@@ -557,6 +556,7 @@ def test_a_job_that_waits_for_a_team_is_paused_and_theirs_until_it_goes_on(tmp_p
     assert ops.get("/api/v1/jobs/1").status_code == 404
     assert "done, TTL 300" in author.get("/api/v1/jobs/1/files/waiting.md").text
     assert author.post("/api/v1/jobs/1/outcome", json=answer).status_code == 200
+    assert alerts(ops) == []
 
 
 def test_a_person_stops_a_job_and_the_log_says_who(tmp_path: Path) -> None:
@@ -595,6 +595,64 @@ def test_a_person_stops_a_job_and_the_log_says_who(tmp_path: Path) -> None:
     assert [(a.username, a.via, a.action) for a in log.of_job(2)] == [
         ("dana", "page", "create"), ("dana", "page", "wait"), ("dana", "page", "stop"),
     ]
+
+
+def test_a_finding_shows_to_who_sees_both_jobs_and_a_decision_is_theirs(tmp_path: Path) -> None:
+    users = MemoryUserStore()
+    for username in ("dana", "omer"):
+        user = users.create(username, username.title(), hash_password("s3cret-pw"))
+        team = users.create_team({"dana": "web", "omer": "pay"}[username], "")
+        assert user is not None and team is not None
+        users.set_member(team.id, user.id, admin=False)
+    log, messages = MemoryActivityStore(), MemoryPlannerStore()
+    container = Container(env={})
+    container.user_store.override(providers.Object(UserStoreState(users)))
+    container.job_store.override(providers.Object(JobStoreState(MemoryJobStore(), activity=log)))
+    container.source.override(providers.Object(TeamSource(tmp_path)))
+    container.planner.override(providers.Object(PlannerService(messages)))
+    container.scans.override(providers.Object(Scans(messages, container.jobs(), 30)))
+    findings = Findings(MemoryFindingStore(), container.jobs(), container.job_actions())
+    container.findings.override(providers.Object(findings))
+
+    def signed_in(username: str) -> TestClient:
+        client = TestClient(container.app(), base_url="http://127.0.0.1", headers={"X-Requested-By": "mfactory"})
+        body: dict[str, str] = {"username": username, "password": "s3cret-pw"}
+        assert client.post("/api/v1/auth/login", json=body).status_code == 200
+        return client
+
+    def decide(client: TestClient, finding: int, decision: str) -> int:
+        return client.post(f"/api/v1/planner/findings/{finding}/decision", json={"decision": decision}).status_code
+
+    dana, omer = signed_in("dana"), signed_in("omer")
+    for client, project, title in (
+        (dana, "shop", "Retry uploads"), (dana, "shop", "Retry the upload"), (dana, "shop", "Show the retries"),
+        (omer, "bank", "Retry payments"),
+    ):
+        assert client.post("/api/v1/jobs", json={"project": project, "title": title}).status_code == 201
+    findings.report("duplicate", 2, 1, "Both ask for a retry on uploads.")
+    findings.report("depends", 3, 1, "It shows what the other one counts.")
+    findings.report("duplicate", 4, 1, "Both ask for a retry.")
+    with pytest.raises(PlannerError, match="reported before"):
+        findings.report("duplicate", 1, 2, "The same pair, the other way round.")
+
+    seen = dana.get("/planner.json").json()
+    assert (seen["open"], [(f["job"]["key"], f["other"]["key"], f["decisions"]) for f in seen["findings"]]) == (
+        2, [("MF-3", "MF-1", ["hold", "dismiss"]), ("MF-2", "MF-1", ["hold", "stop", "dismiss"])],
+    )
+    assert omer.get("/planner.json").json()["findings"] == []  # he sees only one of the two jobs
+    assert decide(omer, 3, "stop") == 404 and decide(dana, 3, "dismiss") == 404
+    assert decide(dana, 2, "stop") == 409  # it is no duplicate
+    assert decide(dana, 1, "stop") == 204 and decide(dana, 2, "hold") == 204
+    assert decide(dana, 1, "dismiss") == 409  # decided
+    stopped, held = (dana.get(f"/api/v1/jobs/{n}").json() for n in (2, 3))
+    assert (stopped["status"], stopped["history"][-1]["reason"]) == ("rejected", "duplicate of MF-1")
+    assert (held["waiting_for"], held["waiting_reason"]) == ("job:1", "depends on MF-1")
+    assert [(a.username, a.via, a.action) for a in log.of_job(2) + log.of_job(3)] == [
+        ("dana", "page", "create"), ("dana", "finding", "stop"),
+        ("dana", "page", "create"), ("dana", "finding", "wait"),
+    ]
+    left = dana.get("/planner.json").json()
+    assert (left["open"], {f["status"] for f in left["findings"]}) == (0, {"stopped", "held"})
 
 
 def test_a_job_that_waits_for_another_job_goes_on_when_that_one_is_done(tmp_path: Path) -> None:
