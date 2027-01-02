@@ -1297,6 +1297,7 @@ source = { virtual = "." }
 
 [package.dev-dependencies]
 dev = [
+    { name = "botocore" },
     { name = "httpx" },
     { name = "pytest" },
     { name = "pytest-xdist" },
@@ -1308,6 +1309,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "botocore", specifier = ">=1.35" },
     { name = "httpx", specifier = ">=0.29" },
     { name = "pytest", specifier = ">=9" },
     { name = "pytest-xdist", specifier = ">=3.8" },

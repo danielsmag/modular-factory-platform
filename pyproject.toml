@@ -27,6 +27,7 @@ members = [
 
 [dependency-groups]
 dev = [
+    "botocore>=1.35",  # signs the calls to AgentCore: the `aws` extra, which a plain sync leaves out
     "httpx>=0.29",
     "pytest>=9",
     "pytest-xdist>=3.8",

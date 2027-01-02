@@ -5,12 +5,16 @@ import json
 import os
 import threading
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, ClassVar, Self
+from urllib.parse import quote
 
+import httpx
 import pytest
+from botocore.credentials import ReadOnlyCredentials
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
@@ -34,6 +38,9 @@ from mfactory_connections import (
     StoreContext,
     generate_key,
 )
+from mfactory_connections.a2a import RemoteAddress, RemoteAgent, SdkA2AClient
+from mfactory_connections.agentcore import SESSION_HEADER, AgentCoreAuth
+from mfactory_connections.remote_address import remote_address
 from mfactory_connections.stores import AwsSecretsManagerStore, EnvStore, PostgresStore
 from mfactory_core.github import GitHubError
 
@@ -290,3 +297,39 @@ def test_a_remote_agents_connection_reads_its_card_and_refuses_one_that_calls_an
         refused = service.test("ciso")
         assert not refused.ok and "https://elsewhere.example.com/rpc" in refused.message
         server.shutdown()
+
+
+def test_an_agentcore_agent_is_asked_at_its_runtimes_address_in_the_session_it_was_sent_in() -> None:
+    arn = "arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/spec-abc"
+    calls: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if request.method == "GET":  # the card still says where the container listens
+            local = {"url": "http://127.0.0.1:9000/", "preferredTransport": "JSONRPC", "protocolVersion": "0.3.0"}
+            return httpx.Response(200, json={"name": "Spec", "version": "1", "skills": [], **local})
+        if len(calls) == 2:
+            return httpx.Response(409, json={"message": "Session operation in progress, please retry"})
+        task = {"kind": "task", "id": "t1", "contextId": "c1", "status": {"state": "working"}}
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": json.loads(request.content)["id"], "result": task})
+
+    async def no_wait(seconds: float) -> None: ...
+
+    values = {"runtime_arn": arn, "access_key_id": "AKIA1", "secret_access_key": "s3cret"}
+    address: RemoteAddress = remote_address("spec", "agentcore", values)
+    assert address.secrets == ("s3cret",) and "s3cret" not in repr(address)
+    credentials = ReadOnlyCredentials("AKIA1", "s3cret", None)
+    address = replace(address, auth=AgentCoreAuth(credentials, "us-west-2", no_wait))
+
+    client = SdkA2AClient(httpx.MockTransport(answer))
+    agent: RemoteAgent = client.card(address).in_session("session-of-run-1")
+    assert client.send(agent, "Write the spec").id == "t1"
+    assert client.get(agent, "t1").state == "working"
+
+    base = f"/runtimes/{quote(arn, safe='')}/invocations/"
+    paths: list[str] = [call.url.raw_path.decode() for call in calls]
+    assert paths == [f"{base}.well-known/agent-card.json?qualifier=DEFAULT", *[f"{base}?qualifier=DEFAULT"] * 3]
+    assert {call.url.host for call in calls} == {"bedrock-agentcore.us-west-2.amazonaws.com"}
+    assert all("/us-west-2/bedrock-agentcore/aws4_request" in call.headers["Authorization"] for call in calls)
+    sessions: list[str] = [call.headers[SESSION_HEADER] for call in calls]
+    assert sessions[1:] == ["session-of-run-1"] * 3 and len(sessions[0]) >= 33

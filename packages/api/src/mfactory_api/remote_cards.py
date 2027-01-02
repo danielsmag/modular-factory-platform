@@ -1,4 +1,4 @@
-"""The cards of remote agents, for their pages: who answers at each ``a2a`` connection."""
+"""The cards of remote agents, for their pages: who answers at each connection to one."""
 
 import threading
 import time
@@ -8,7 +8,7 @@ from typing import Any, Final
 
 from mfactory_connections import ConnectionsError, ConnectionsState
 from mfactory_connections.a2a import A2AClient, RemoteAgent, RemoteAgentError
-from mfactory_core.endpoint import Endpoint, EndpointError, endpoint
+from mfactory_connections.remote_address import remote_address
 
 KEEP_SECONDS: Final = 300.0
 """An open page asks every few seconds: the agent is asked at most this often."""
@@ -40,11 +40,9 @@ class RemoteCards:
             if self._connections.service is None:
                 raise ConnectionsError(self._connections.error or "connections are not set up")
             connection = self._connections.service.get(conn_id)
-            if connection.conn_type != "a2a":
-                raise ConnectionsError(f'the connection "{conn_id}" is of type {connection.conn_type}, not a2a')
-            at: Endpoint = endpoint(conn_id, connection.to_record()["values"])
-            agent: RemoteAgent = self._client.card(at.url, at.headers)
-        except (ConnectionsError, EndpointError, RemoteAgentError) as e:
+            values: dict[str, str] = connection.to_record()["values"]
+            agent: RemoteAgent = self._client.card(remote_address(conn_id, connection.conn_type, values))
+        except (ConnectionsError, RemoteAgentError) as e:
             return {"error": str(e)}
         return {
             "error": None,
