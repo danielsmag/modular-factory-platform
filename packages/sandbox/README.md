@@ -41,7 +41,15 @@ The worker finds what a build changed by comparing `tree` with `tree?base=1`, an
   process 1 to reap what a killed command leaves behind.
 
 It is a Unix-user boundary, not a VM. A container or microVM per job is later work ([ADR 0005](../../docs/adr/0005-executors.md)).
-The network is open, since installing packages needs it.
+
+## The way out
+
+The sandbox's network has no route to the internet. `mfactory-egress` (`egress.py`), a second service, is an HTTPS proxy to
+PyPI's and npm's registries and the hosts in `MFACTORY_SANDBOX_EXTRA_HOSTS`: `github.com,*.example.com`, or `*` for every
+public host. It allows port 443 and public addresses only, and answers anything else with the reason, which it also logs
+(`docker compose logs mfactory-egress`). Commands find it through `HTTPS_PROXY`, which the sandbox sets from
+`MFACTORY_SANDBOX_PROXY`. It does not open the encryption, so it narrows where code can send things and does not close it
+([ADR 0034](../../docs/adr/0034-sandbox-egress.md)).
 
 ## Running it
 

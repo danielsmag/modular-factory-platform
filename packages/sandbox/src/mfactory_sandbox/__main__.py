@@ -15,6 +15,8 @@ from mfactory_sandbox.workspaces import Workspaces
 
 log = logging.getLogger("mfactory.sandbox")
 TOKEN_ENV = "MFACTORY_SANDBOX_TOKEN"
+PROXY_ENV = "MFACTORY_SANDBOX_PROXY"
+"""The egress proxy's URL, which commands get as their proxy. Empty: they use the network as it is."""
 SWEEP_SECONDS = 600
 
 
@@ -33,7 +35,7 @@ def main() -> int:
     if not isolate:
         log.warning("not running as root: every workspace belongs to this user, and commands run without limits")
     try:
-        workspaces = Workspaces(options.root, isolate=isolate)
+        workspaces = Workspaces(options.root, isolate=isolate, proxy=os.environ.get(PROXY_ENV) or None)
     except SandboxError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1

@@ -27,6 +27,12 @@
 #   MFACTORY_PORT          the port on this machine (default 4747)
 #   MFACTORY_IMAGE         another image, such as one built from a checkout: docker build -t mfactory:dev .
 #   MFACTORY_SANDBOX_IMAGE another sandbox image: make sandbox-image, or one built FROM the release's with more tools
+#   MFACTORY_WORKERS       how many agents run at once: one worker runs one step at a time (default 2)
+#   MFACTORY_SANDBOX_MEMORY, MFACTORY_SANDBOX_CPUS
+#                          what all the builds and checks may use together (default 6g and 4). Raise them with the workers
+#   MFACTORY_SANDBOX_EXTRA_HOSTS
+#                          hosts that builds and checks may reach besides PyPI's and npm's, with commas between them:
+#                          github.com,*.example.com (* is every public host)
 #   POSTGRES_PASSWORD      the database password (default mfactory; only these containers reach it)
 name: mfactory
 
@@ -87,10 +93,12 @@ services:
     restart: unless-stopped
 
   mfactory-worker:
-    # Runs the deployed agent of each job step. More of them: docker compose up -d --scale mfactory-worker=2
+    # Runs the deployed agent of each job step, one at a time in each worker. MFACTORY_WORKERS in .env says how many.
     # It is the one service on both networks: it holds the secrets, and sends the repository's code to the sandbox.
     <<: *mfactory-common
     command: mfactory-worker
+    deploy:
+      replicas: ${MFACTORY_WORKERS:-2}
     environment:
       <<: *mfactory-env
       MFACTORY_SANDBOX_TOKEN: ${MFACTORY_SANDBOX_TOKEN:-}
@@ -133,12 +141,14 @@ services:
     # network is not the platform's, and its one secret is the token the worker sends. It runs as root because it
     # gives each workspace its user, with only the capabilities that needs: switching to the user (SETUID, SETGID),
     # owning its files (CHOWN, DAC_OVERRIDE) and stopping its processes (KILL).
-    # It reaches the internet, so a build can install packages. More tools: build FROM the image (MFACTORY_SANDBOX_IMAGE).
+    # Its network has no way to the internet: it reaches the hosts mfactory-egress allows.
+    # More tools: build FROM the image (MFACTORY_SANDBOX_IMAGE).
     image: ${MFACTORY_SANDBOX_IMAGE:-ghcr.io/danielsmag/mfactory-sandbox:@VERSION@}
     command: mfactory-sandbox
     user: "0:0"
     environment:
       MFACTORY_SANDBOX_TOKEN: ${MFACTORY_SANDBOX_TOKEN:-}
+      MFACTORY_SANDBOX_PROXY: http://mfactory-egress:8791
     volumes:
       - workspaces:/workspaces
     tmpfs:
@@ -147,15 +157,36 @@ services:
     cap_drop: [ALL]
     cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE, KILL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 6g
-    cpus: 4
+    mem_limit: ${MFACTORY_SANDBOX_MEMORY:-6g}
+    cpus: ${MFACTORY_SANDBOX_CPUS:-4}
     pids_limit: 8192
     networks: [sandbox]
+    restart: unless-stopped
+
+  mfactory-egress:
+    # The sandbox's only way out: an HTTPS proxy to the package registries and MFACTORY_SANDBOX_EXTRA_HOSTS. It gets no
+    # secret, no home folder and no database, since the code in the sandbox talks to it.
+    image: ${MFACTORY_IMAGE:-ghcr.io/danielsmag/mfactory:@VERSION@}
+    command: mfactory-egress
+    user: "50000:0"
+    working_dir: /
+    environment:
+      MFACTORY_SANDBOX_EXTRA_HOSTS: ${MFACTORY_SANDBOX_EXTRA_HOSTS:-}
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 64
+    networks: [sandbox, egress]
     restart: unless-stopped
 
 networks:
   platform:
   sandbox:
+    internal: true                      # no route to the internet
+  egress:
 
 volumes:
   postgres-data:
