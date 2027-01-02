@@ -78,7 +78,7 @@ The token is `MFACTORY_SANDBOX_TOKEN` in `.env`.
 
 ```toml
 [policies]
-mode = "log"   # a new home starts so; change to "enforce" after you read the traces
+# mode = "enforce"   # "log" refuses nothing, and a run's trace says what would have been refused
 ```
 
 ## planner

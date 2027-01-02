@@ -244,9 +244,10 @@ forbid:
   `<connection id>__<tool>`. `writing: true` keeps the ones that can change something; every `tools.py` function counts.
 - The `planner`'s tools are the platform's own, such as `stop_job`; its page lists them. To let it only read, forbid
   `"*"` with `writing: true` for `agents: [planner]`.
-- A refused call is answered with the policy's name and description, and the run goes on.
+- A refused call is answered with the policy's name and description, and the run goes on. The trace shows it as failed.
 - `mode: log` in a file, or `[policies] mode = "log"` in `platform.toml` for all, refuses nothing and notes in the
-  run's trace what it would have. A new home starts so.
+  run's trace what it would have. The default is `enforce`, in a new home too: to try a policy first, put `mode: log` in
+  its file ([ADR 0041](../../docs/adr/0041-policies-enforce-in-a-new-home.md)).
 - The folder is read when a run starts. A file that cannot be read parks the step.
 - A pipe's name is chosen in the project's repository, so attach what must hold by `teams`, `projects` or `agents`.
 - The **Policies** page (under Agents) lists them and what looks wrong in them, such as a misspelled tool; an agent's

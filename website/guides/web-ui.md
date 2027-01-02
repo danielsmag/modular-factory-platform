@@ -51,7 +51,7 @@ forbid:
     writing: true
 ```
 
-A new home starts with `[policies] mode = "log"`, which refuses nothing. Set it to `enforce` first.
+If `platform.toml` has `[policies] mode = "log"`, as homes made by release 0.49.0 or earlier may, this refuses nothing. Set it to `enforce` first.
 
 ## What the planner finds
 

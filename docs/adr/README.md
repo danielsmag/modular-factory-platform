@@ -73,6 +73,8 @@ it costs.
   a question each hour, day or week, and it only reads for that
 - [0040-ask-the-planner-over-mcp.md](0040-ask-the-planner-over-mcp.md): a coding tool may ask the planner, which only
   reads there, in conversations apart from the page's chat
+- [0041-policies-enforce-in-a-new-home.md](0041-policies-enforce-in-a-new-home.md): a new home enforces its policies, and one
+  policy can be tried with `mode: log` in its file
 
 The numbers are this repository's. The ADRs that `components-plan.md` cites by number (0004, 0006,
 0007) are modular-factory's, in its

@@ -71,8 +71,9 @@ forbid:
     writing: true             # that is not marked as read-only
 ```
 
-A new home has `mode = "log"` under `[policies]`: nothing is refused, and each run's trace says what would have been. **A
-policy protects nothing until it is `"enforce"`**, so say that. Look at a few runs, and change it when the user agrees.
+A policy holds from the next run. To try one first, put `mode: log` in its file: it refuses nothing, and each run's trace
+says what it would have. Look at a few runs, and take the line out when the user agrees. A home made before this was the
+default may have `mode = "log"` under `[policies]` in `platform.toml`: **there no policy protects anything**, so say that.
 
 A repository's own pipe chooses its pipe names, so attach what must hold by `teams`, `projects` or `agents`, not by `pipes`.
 `list_policies` says what looks wrong, such as a misspelled tool.

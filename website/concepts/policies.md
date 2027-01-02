@@ -19,13 +19,17 @@ A policy that names two attachments applies when both match. One that names none
 
 A tool is named as the model sees it: a workspace tool (`read_file`, `run`), a function of `tools.py`, or `<connection id>__<tool>`. The `planner`'s tools are the platform's own, such as `stop_job`; its page under **Agents** lists them.
 
-A refused call is answered with the policy's name and description, and the run goes on.
+A refused call is answered with the policy's name and description, and the run goes on. The run's trace shows the call as failed.
 
 ## Log mode
 
-A new home starts with `[policies] mode = "log"` in `platform.toml`. Log mode refuses nothing and notes in the run's trace what it would have refused. Look there first, then change it to `enforce`.
+A policy holds from the next run. To try one first, put `mode: log` in its file: it refuses nothing, and the run's trace notes what it would have refused. Take the line out when the trace looks right.
 
-A file may also set `mode: log` for that policy alone.
+`[policies] mode = "log"` in `platform.toml` does the same for every policy.
+
+::: warning Check an older home
+A home made by release 0.49.0 or earlier may have `mode = "log"` in its `platform.toml`. Nothing is refused there until you change it to `enforce`.
+:::
 
 ## Where to look
 
