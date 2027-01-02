@@ -4,6 +4,8 @@ mfactory is a platform for running agent pipelines: one core
 library and the ways in to it — MCP tools, workers, an API and a web frontend. It runs in Docker,
 as Airflow does.
 
+Documentation: [danielsmag.github.io/modular-factory-platform](https://danielsmag.github.io/modular-factory-platform/).
+
 > **Status: skeleton.** The frontend, a first core library, a first API and read-only MCP tools are
 > here. Jobs can be created and moved through the API, and a worker runs the deployed agents of their
 > steps ([docs/jobs-plan.md](docs/jobs-plan.md)). The Jobs page makes a job and answers a person's step, and
@@ -53,6 +55,9 @@ It reaches the platform at `http://127.0.0.1:4747`; set `MFACTORY_API_URL` if yo
 `MFACTORY_PORT`. Install the version the platform runs (`pip install mfactory-cli==X.Y.Z`): see
 [`packages/cli/README.md`](packages/cli/README.md).
 
+The long form of install, first job, pipes, agents, CLI, MCP and operations is on the
+[documentation site](https://danielsmag.github.io/modular-factory-platform/).
+
 To use the platform from Claude Code, add its MCP tools (Cursor and Codex take the same URL):
 
 ```bash
@@ -91,6 +96,7 @@ job; the image and the GitHub release are not affected, and a rerun uploads it l
 | `plugin` | The Claude Code plugin |
 | `deploy` | The home's `docker-compose.yaml` (the image is the root `Dockerfile`; the sandbox's is `sandbox/Dockerfile`) |
 | `docs` | Architecture notes |
+| `website` | User documentation, published on GitHub Pages |
 | `tests` | Tests for every package |
 
 The steps that need a checkout are being given executors in the worker, which runs their code in the sandbox ([ADR 0005](docs/adr/0005-executors.md)). `build` is done: the default agent makes the change in a workspace, commits it to `factory/<project>-<number>` and opens a draft pull request. Checks, merge and verify follow; see [docs/components-plan.md](docs/components-plan.md).

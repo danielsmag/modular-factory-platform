@@ -8,6 +8,8 @@ build/
 !packages/agents/src/mfactory_agents/builtin/build/
 *.egg-info/
 node_modules/
+website/.vitepress/cache/
+website/.vitepress/dist/
 .env
 .env.*
 .DS_Store

@@ -10,7 +10,7 @@ function TopbarView({ user }: { user: User | null }) {
       </button>
       <div className="tools">
         <div className="live" id="live"><span className="live-k">Factory</span><span id="live-readout"><span id="live-status" role="status">connecting</span><span id="clock" aria-hidden="true"></span></span></div>
-        <a className="cta" href="https://github.com/danielsmag/modular-factory-platform/tree/master/docs" target="_blank" rel="noopener noreferrer">Docs</a>
+        <a className="cta" href="https://danielsmag.github.io/modular-factory-platform/" target="_blank" rel="noopener noreferrer">Docs</a>
         {user && (
           <div className="user-menu">
             <button type="button" className="cta" aria-haspopup="true">{user.name}</button>

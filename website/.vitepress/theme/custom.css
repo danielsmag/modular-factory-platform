@@ -1,0 +1,265 @@
+:root {
+  --side-w: 248px;
+  --bg: #04060c;
+  --side: #03050a;
+  --top: #05080f;
+  --panel: #111215;
+  --panel-2: #17191d;
+  --panel-line: #2a2e36;
+  --row-line: #22252b;
+  --th: #141519;
+  --field: #0a0b0d;
+  --hover: rgba(110, 140, 190, .10);
+  --line: #1c2536;
+  --line-2: #2c3850;
+  --text: #ffffff;
+  --text-2: #d0dae8;
+  --muted: #9fadc2;
+  --accent: #4a8fe0;
+  --accent-fill: #1b4a8a;
+  --accent-deep: #123a70;
+  --accent-edge: #1b4a8a;
+  --nav-on: rgba(40, 100, 190, .22);
+  --nav-bar: #2f6fc4;
+  --btn: #0b111c;
+  --btn-hover: #131b2a;
+  --good: #3fb950;
+  --bad: #f85149;
+  --warn: #d29922;
+  --code: #8ccaff;
+  --code-dim: rgba(140, 202, 255, .45);
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  --fs-floor: 12px;
+  --fs-body: 14px;
+  --radius: 4px;
+  --measure: 75ch;
+
+  --vp-font-family-base: var(--sans);
+  --vp-font-family-mono: var(--mono);
+
+  --vp-c-bg: var(--bg);
+  --vp-c-bg-alt: var(--side);
+  --vp-c-bg-elv: var(--panel);
+  --vp-c-bg-soft: var(--panel-2);
+
+  --vp-c-text-1: var(--text);
+  --vp-c-text-2: var(--text-2);
+  --vp-c-text-3: var(--muted);
+
+  --vp-c-divider: var(--line);
+  --vp-c-gutter: var(--line);
+  --vp-c-border: var(--line-2);
+  --vp-c-border-hard: var(--panel-line);
+
+  --vp-c-brand-1: var(--accent);
+  --vp-c-brand-2: #6aa3ec;
+  --vp-c-brand-3: var(--accent-fill);
+  --vp-c-brand-soft: var(--nav-on);
+
+  --vp-c-tip-1: var(--accent);
+  --vp-c-tip-2: var(--accent-fill);
+  --vp-c-tip-3: var(--accent-deep);
+  --vp-c-tip-soft: var(--nav-on);
+
+  --vp-c-warning-1: var(--warn);
+  --vp-c-warning-soft: rgba(210, 153, 34, .14);
+  --vp-c-danger-1: var(--bad);
+  --vp-c-danger-soft: rgba(248, 81, 73, .14);
+  --vp-c-success-1: var(--good);
+  --vp-c-success-soft: rgba(63, 185, 80, .14);
+
+  --vp-c-default-1: var(--muted);
+  --vp-c-default-2: var(--line-2);
+  --vp-c-default-3: var(--panel-2);
+  --vp-c-default-soft: var(--hover);
+
+  --vp-nav-bg-color: var(--top);
+  --vp-sidebar-bg-color: var(--side);
+  --vp-local-nav-bg-color: var(--top);
+
+  --vp-code-bg: var(--field);
+  --vp-code-block-bg: var(--field);
+  --vp-code-color: var(--code);
+  --vp-code-link-color: var(--code);
+  --vp-code-link-hover-color: #b7dcff;
+  --vp-code-copy-code-bg: var(--btn);
+  --vp-code-copy-code-hover-bg: var(--btn-hover);
+  --vp-code-copy-code-active-text: var(--text);
+  --vp-code-tab-divider: var(--line);
+  --vp-code-tab-text-color: var(--muted);
+  --vp-code-tab-active-text-color: var(--text);
+  --vp-code-tab-active-bar-color: var(--accent);
+
+  --vp-button-brand-bg: var(--accent-fill);
+  --vp-button-brand-hover-bg: #235aa3;
+  --vp-button-brand-active-bg: var(--accent-deep);
+  --vp-button-brand-border: #2a62ad;
+  --vp-button-brand-hover-border: #2a62ad;
+  --vp-button-brand-text: var(--text);
+
+  --vp-button-alt-bg: var(--btn);
+  --vp-button-alt-hover-bg: var(--btn-hover);
+  --vp-button-alt-border: var(--line-2);
+  --vp-button-alt-text: var(--text);
+
+  --vp-custom-block-tip-bg: var(--nav-on);
+  --vp-custom-block-tip-border: var(--accent-fill);
+  --vp-custom-block-tip-text: var(--text-2);
+  --vp-custom-block-warning-bg: rgba(210, 153, 34, .12);
+  --vp-custom-block-warning-border: var(--warn);
+  --vp-custom-block-danger-bg: rgba(248, 81, 73, .12);
+  --vp-custom-block-danger-border: var(--bad);
+
+  --vp-home-hero-name-color: var(--text);
+  --vp-home-hero-name-background: none;
+  --vp-home-hero-image-background-image: none;
+  --vp-home-hero-image-filter: none;
+
+  --vp-input-bg-color: var(--field);
+  --vp-input-border-color: var(--line-2);
+  --vp-input-switch-bg-color: var(--panel-2);
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: var(--fs-body)/20px var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: rgba(68, 147, 248, .4);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.VPNavBar,
+.VPNavBar .content,
+.VPNavBar .curtain {
+  background: var(--top) !important;
+  border-bottom: 1px solid var(--line);
+}
+
+.VPNavBarTitle .title {
+  font: 600 14px/20px var(--sans);
+  letter-spacing: 0;
+}
+
+.VPNavBarTitle .logo {
+  width: 20px;
+  height: 20px;
+}
+
+.VPHero .image-src {
+  max-width: 160px;
+  max-height: 160px;
+}
+
+.VPSidebar {
+  background: var(--side) !important;
+  border-right: 1px solid var(--line);
+}
+
+.VPSidebarItem.level-0 > .item > .text,
+.VPSidebarItem .text {
+  font-size: 14px;
+}
+
+.VPSidebarItem.level-0 > .item > .text {
+  font: 600 11px/20px var(--sans);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.VPSidebarItem.is-active > .item .link,
+.VPSidebarItem .link:hover {
+  background: var(--nav-on);
+}
+
+.VPSidebarItem.is-active > .item .link {
+  box-shadow: inset 2px 0 0 var(--nav-bar);
+  font-weight: 600;
+}
+
+.VPDoc .content-container {
+  max-width: var(--measure);
+}
+
+.vp-doc h1 {
+  font: 600 20px/1.25 var(--sans);
+  letter-spacing: -.01em;
+}
+
+.vp-doc h2 {
+  font: 600 16px/1.3 var(--sans);
+  border-top: 0;
+  padding-top: 8px;
+}
+
+.vp-doc a {
+  color: var(--accent);
+}
+
+.vp-doc div[class*="language-"],
+.vp-doc [class*="language-"] code {
+  background: var(--field);
+}
+
+.vp-doc div[class*="language-"] {
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius);
+}
+
+.vp-doc table {
+  display: table;
+  width: 100%;
+}
+
+.vp-doc th {
+  background: var(--th);
+}
+
+.vp-doc tr {
+  border-color: var(--row-line);
+}
+
+.vp-doc tr:nth-child(2n) {
+  background: transparent;
+}
+
+.custom-block {
+  border-radius: var(--radius);
+}
+
+.VPFeature {
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-top: 2px solid var(--accent-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 2px 6px rgba(0, 0, 0, .6);
+}
+
+.VPButton.brand {
+  border-radius: var(--radius);
+}
+
+.DocSearch-Button,
+.VPNavBarSearch button {
+  background: var(--btn);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+}
+
+.VPFooter {
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
