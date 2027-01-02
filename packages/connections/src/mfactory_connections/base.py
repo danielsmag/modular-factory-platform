@@ -115,7 +115,7 @@ class Connection(ABC):
         unknown: list[str] = sorted(set(values) - set(known))
         if unknown:
             raise ConnectionsError(
-                f"{conn_id}: {', '.join(unknown)} is not a field of a {self.conn_type} connection. "
+                f"{conn_id}: {', '.join(unknown)} is not a field of the {self.conn_type} connection. "
                 f"Fields: {', '.join(known)}"
             )
         self.conn_id = conn_id
@@ -123,7 +123,7 @@ class Connection(ABC):
         self._values: dict[str, str] = {f.name: str(values.get(f.name) or f.default) for f in self.fields}
         missing: list[str] = [f.name for f in self.fields if f.required and not self._values[f.name]]
         if missing:
-            raise ConnectionsError(f"{conn_id}: a {self.conn_type} connection needs {', '.join(missing)}")
+            raise ConnectionsError(f"{conn_id}: the {self.conn_type} connection needs {', '.join(missing)}")
 
     def value(self, name: str) -> str:
         return self._values[name]
