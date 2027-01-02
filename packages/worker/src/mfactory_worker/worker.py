@@ -36,7 +36,7 @@ from mfactory_agents.policies import Decision, PolicyError, PolicySet, RunScope,
 from mfactory_agents.runner import AgentResult, AgentTool, RunListener, parse_outcome
 from mfactory_agents.snapshot import running_agent
 from mfactory_agents.store import AgentStore
-from mfactory_connections import ConnectionsError, ConnectionsState, ModelKeys, advice, needs_key
+from mfactory_connections import ConnectionsError, ConnectionsState, ModelKeys, needs_key
 from mfactory_core.errors import FactoryError
 from mfactory_core.jobs import (
     JOBS_STEP,
@@ -532,7 +532,7 @@ class Worker:
         except ConnectionsError as e:
             return f"cannot get its model key: {e}"
         if found is None and needs_key(agent.provider):
-            return f"needs a key for {agent.provider}: {advice(agent.provider)}"
+            return f"needs a key for {agent.provider}: {self._keys.advice(agent.provider)}"
         return None
 
     def _workspace_problem(self, job: Job, agent: AgentSpec) -> str | None:

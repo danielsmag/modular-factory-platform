@@ -216,7 +216,7 @@ def _writing(own: Sequence[Any], tools: Sequence[AgentTool]) -> dict[str, bool]:
 
 
 def _guarding(guard: ToolGuard, writing: Mapping[str, bool]) -> Any:
-    """The middleware that asks ``guard`` before each tool call. A refused call is answered, and not made."""
+    """The middleware that asks ``guard`` before each tool call. A refused one is not made: its answer is an error."""
 
     @wrap_tool_call
     def policies(request: Any, handler: Callable[[Any], Any]) -> Any:
@@ -224,7 +224,7 @@ def _guarding(guard: ToolGuard, writing: Mapping[str, bool]) -> Any:
         decision: Decision = guard(call["name"], writing.get(call["name"], True))
         if decision.allowed:
             return handler(request)
-        return ToolMessage(decision.message, tool_call_id=call["id"], name=call["name"])
+        return ToolMessage(decision.message, tool_call_id=call["id"], name=call["name"], status="error")
 
     return policies
 

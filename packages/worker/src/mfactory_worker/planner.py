@@ -38,7 +38,7 @@ from mfactory_agents import (
 from mfactory_agents.model import AgentError
 from mfactory_agents.policies import Decision, PolicySet, RunScope
 from mfactory_agents.store import AgentStore
-from mfactory_connections import ModelKeys, advice, needs_key
+from mfactory_connections import ModelKeys, needs_key
 from mfactory_core.errors import FactoryError
 from mfactory_core.jobs import MAX_TEXT_CHARS, JobActions, JobService, clip
 from mfactory_core.planner import (
@@ -238,7 +238,7 @@ class Planner:
         if found is not None:
             secrets.append(found.api_key)
         elif needs_key(agent.provider):
-            raise AgentError(f"the planner needs a key for {agent.provider}: {advice(agent.provider)}")
+            raise AgentError(f"the planner needs a key for {agent.provider}: {self._keys.advice(agent.provider)}")
         return agent
 
     def _text(self, message: Message, viewer: Viewer) -> str:

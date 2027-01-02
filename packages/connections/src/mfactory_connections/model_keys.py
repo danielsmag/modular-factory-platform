@@ -44,7 +44,8 @@ def needs_key(provider: str) -> bool:
 
 
 def advice(provider: str) -> str:
-    """What to do when there is no key for ``provider``."""
+    """What to do when there is no key for ``provider``. It says nothing of the platform's own state, so it may go on an
+    issue; ``ModelKeys.advice`` also says when the connections cannot be read."""
     name: str = default_key_id(provider)
     variable: str = KEY_ENV.get(provider, f"{provider.upper()}_API_KEY")
     return f"add a connection named {name} in Settings (an llm connection, or an anthropic one), or set {variable}"
@@ -78,6 +79,14 @@ class ModelKeys:
         if variable and self._env.get(variable):
             return ModelKey(self._env[variable], source=variable)
         return None
+
+    def advice(self, provider: str) -> str:
+        """What to do when ``find`` gave None: repair the connections when they cannot be read, else add a key."""
+        try:
+            self._lookup(default_key_id(provider), wanted=True)
+        except ConnectionsError as e:
+            return str(e)
+        return advice(provider)
 
     def _lookup(self, conn_id: str, *, wanted: bool) -> Listed | None:
         service = self._state.service

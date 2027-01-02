@@ -784,7 +784,7 @@ def test_the_approver_changes_what_is_proposed_and_the_owner_runs_their_pipe(tmp
 
 
 def test_an_agents_policies_show_what_is_refused_and_where(tmp_path: Path) -> None:
-    init_home(tmp_path)  # platform.toml in log mode, and policies/base.yaml
+    init_home(tmp_path)  # platform.toml, and policies/base.yaml
     (tmp_path / "policies" / "legal.yaml").write_text("teams: [legal]\nforbid:\n  - tools: [write_file, writ_file]\n")
     client = TestClient(build_app({"MFACTORY_HOME": str(tmp_path)}), base_url="http://127.0.0.1")
 
@@ -792,6 +792,7 @@ def test_an_agents_policies_show_what_is_refused_and_where(tmp_path: Path) -> No
     written = tools["write_file"]
     assert (written["status"], written["notes"][0]["where"]) == ("allowed", "the legal team's jobs")
     listing = client.get("/api/v1/policies").json()
+    assert listing["mode"] == "enforce"  # a policy of a new home holds at once
     assert [p["name"] for p in listing["policies"]] == ["base", "legal"]
     assert listing["problems"] == ['policies/legal: no agent has a tool "writ_file"']
 
