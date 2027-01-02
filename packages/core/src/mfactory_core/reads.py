@@ -195,13 +195,15 @@ class FactoryReads:
 
     def list_jobs(self, project: str | None = None, status: str | None = None, limit: int = 50) -> dict[str, Any]:
         """Jobs, newest first: id, key (``MF-57``), project, pipe, title, status, step and why it
-        waits. ``status`` is running, waiting (for a person), done, rejected or failed."""
+        waits. ``status`` is running, waiting (for a person), done, rejected or failed. ``failure`` says why an agent
+        failed: such a job is mostly running (it is tried again) or waiting (a person has to look), and seldom failed,
+        so ask without ``status`` for what failed."""
         if self._jobs.error is not None:
             raise JobError(self._jobs.error)
         found: list[Job] = self._jobs.jobs(
             project, status, limit, self._viewer.projects(), also_held_by=self._viewer.holders()
         )
-        return {"jobs": [self._jobs.summary(job) for job in found]}
+        return {"jobs": [self._jobs.summary(job) | {"failure": job.failure} for job in found]}
 
     def job_status(self, job_id: int | str) -> dict[str, Any]:
         """One job, named by its key (``MF-57``) or id, as every ``job_id`` here may be: where it is, its history,

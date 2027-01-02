@@ -220,6 +220,17 @@ class Job:
         """Every approval and rejection a person gave, the oldest first."""
         return tuple(entry for entry in self.history if entry.is_decision)
 
+    @property
+    def failure(self) -> str:
+        """Why the work on its step failed, "" when it did not. Such a job is seldom ``failed``: it is ``running`` while
+        a worker tries again, and then ``waiting`` for the person it was escalated to."""
+        if self.status == "running":
+            return self.note if self.note.endswith(RETRY_NOTE) else ""
+        last: HistoryEntry | None = self.history[-1] if self.history else None
+        if last is None or not (self.status == "failed" or (self.status == "waiting" and last.outcome is None)):
+            return ""
+        return last.reason
+
 
 @dataclass(frozen=True, slots=True)
 class JobFile:

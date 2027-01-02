@@ -31,6 +31,7 @@ themselves: do not ask them to paste the token in the chat.
 | Where is MF-57? What does it wait for? | `job_status` |
 | Who assigned, paused, answered or stopped MF-57? | `job_log` |
 | Are there duplicate jobs? Does one depend on another? | `list_findings` |
+| What failed? | `list_jobs` with no `status`: each job with a `failure`. Most are `running` or `waiting`, not `failed` |
 | What did a step write, such as the spec? | `job_status` for the file names, then `read_job_file` |
 | What did the agent do? What did it cost? | `list_runs`, then `read_run` for one run |
 | Why did it fail? | the `mfactory-debug-job` skill |

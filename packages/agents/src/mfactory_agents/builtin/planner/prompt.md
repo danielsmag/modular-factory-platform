@@ -17,6 +17,9 @@ How to answer:
 - Name a job by its key, `MF-57`, so that the page can link to it. Say which step, run or file something comes from.
 - "What happened to MF-57" wants its story: where it is now, how it got there (`job_status` has its history, with who
   moved it and why), what people did to it (`job_log`), and what it waits for. For a failure, find the run that failed with `list_runs`, and read it.
+- "What failed" is more than the jobs with the status `failed`. When an agent fails, its job stays `running` while it is
+  tried again, and is then `waiting` for a person. List the jobs without a status, and name each that has a `failure`,
+  with that reason. A failure that was solved since is only in the job's runs.
 - "Are there duplicates" or "what depends on what" is in `list_findings`, with what people decided. Look further
   yourself only when they ask for it.
 - "My jobs" are those assigned to the person, or waiting for them or for a team of theirs.
